@@ -12,6 +12,28 @@
 #define COLOR_RED "\033[31m"
 #define COLOR_NC "\033[0m"
 
+inline const std::string json_escape(const std::string& input) {
+    static const char* hex = "0123456789abcdef";
+    std::ostringstream ss;
+    for (const auto it : input) {
+        switch (it) {
+            case '"': ss << "\\\""; break;
+            case '\\': ss << "\\\\"; break;
+            case '\b': ss << "\\b"; break;
+            case '\f': ss << "\\f"; break;
+            case '\n': ss << "\\n"; break;
+            case '\r': ss << "\\r"; break;
+            case '\t': ss << "\\t"; break;
+            default: {
+                if ((uint8_t) it < 0x20) ss << "\\u00" << hex[((uint8_t) it) >> 4] << hex[((uint8_t) it) & 0xf];
+                else ss << it;
+                break;
+            }
+        }
+    }
+    return ss.str();
+}
+
 struct CSTError {
     enum Code {
         REQUIRED_TERM = 0x00,
@@ -21,6 +43,24 @@ struct CSTError {
     uint16_t pi;
     uint8_t ti;
     std::string message;
+
+    const char* code_str() const {
+        switch (this->code) {
+            case Code::REQUIRED_TERM: return "REQUIRED_TERM";
+            case Code::PARSING_FAILED: return "PARSING_FAILED";
+        }
+        return "";
+    }
+
+    const std::string to_json() const {
+        std::ostringstream ss;
+        ss << "{\"code\":\"" << this->code_str() << '"';
+        ss << ",\"pos\":" << this->pos;
+        ss << ",\"pi\":" << +this->pi;
+        ss << ",\"ti\":" << +this->ti;
+        ss << ",\"message\":\"" << json_escape(this->message) << "\"}";
+        return ss.str();
+    }
 };
 
 struct CSTNode {
@@ -41,6 +81,16 @@ struct CSTNode {
 
     // For identation-sensitive languages
     uint8_t tab = 0;
+
+    const char* kind_str() const {
+        switch (this->kind) {
+            case Kind::GRAMMAR: return "GRAMMAR";
+            case Kind::LITERAL: return "LITERAL";
+            case Kind::GROUP: return "GROUP";
+            case Kind::RULE: return "RULE";
+        }
+        return "";
+    }
     
     std::string text(std::string file) const {
         return file.substr(this->start, this->end-this->start);
@@ -83,6 +133,34 @@ struct CSTNode {
             if (child.rule == "eol") continue;
             ss << child.to_str(file, depth+1);
         }
+        return ss.str();
+    }
+
+    std::string to_json(std::string file) const {
+        std::ostringstream ss;
+        ss << "{\"kind\":\"" << this->kind_str() << '"';
+        ss << ",\"rule\":\"" << json_escape(this->rule) << '"';
+        ss << ",\"term\":" << +this->term;
+        ss << ",\"start\":" << this->start;
+        ss << ",\"end\":" << this->end;
+        ss << ",\"text\":\"" << json_escape(this->text(file)) << '"';
+        if (this->errors.size() > 0) {
+            ss << ",\"errors\":[";
+            for (size_t i = 0; i < this->errors.size(); i++) {
+                if (i > 0) ss << ',';
+                ss << this->errors[i].to_json();
+            }
+            ss << ']';
+        }
+        if (this->children.size() > 0) {
+            ss << ",\"children\":[";
+            for (size_t i = 0; i < this->children.size(); i++) {
+                if (i > 0) ss << ',';
+                ss << this->children[i].to_json(file);
+            }
+            ss << ']';
+        }
+        ss << '}';
         return ss.str();
     }
 };

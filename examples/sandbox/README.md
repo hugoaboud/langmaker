@@ -16,11 +16,48 @@ From the repository root, after building the project (see [Setup](../../README.m
 
 ```sh
 ./build/langmaker sandbox examples/sandbox/syntax.ebnf examples/sandbox/semantics.gsf
-sh sandbox/build.sh
+sh sandbox/build.sh 3
 ./sandbox/build/sandbox-cli "$(cat examples/sandbox/example.sandbox)"
 ```
 
 The first command generates a `sandbox/` project (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
+
+`build.sh` asks what to build, and accepts the answer as an argument too:
+
+| Choice | Artifacts |
+| --- | --- |
+| `1` | `include/sandbox.h` + `build/libsandbox.a` |
+| `2` | `include/sandbox.h` + `build/libsandbox.so` |
+| `3` | `build/sandbox-cli` |
+| `4` | `build/sandbox.wasm` + `build/sandbox.ts` (requires `em++` on the `PATH`) |
+
+The CLI prints the AST as a string, or as JSON with `--json`:
+
+```sh
+./sandbox/build/sandbox-cli --json "$(cat examples/sandbox/example.sandbox)"
+```
+
+It exits with a non-zero code when the input has errors, which are printed to `stderr`. Under `OnError::STOP` (the default) the partially built AST is still printed; under `OnError::FAIL` nothing is printed.
+
+## WASM
+
+Building choice `4` emits `sandbox.ts`, which types the module and every node:
+
+```ts
+import load from "./sandbox";
+
+const sandbox = await load();
+
+const ast = sandbox.parse(input);    // AST root
+const cst = sandbox.parseCst(input); // CST root
+
+console.log(ast.toJson());           // same JSON the CLI prints
+console.log(ast.allErrors().size());
+console.log(cst.toJson(input));
+
+ast.delete();
+cst.delete();
+```
 
 ## The input language
 
@@ -73,7 +110,7 @@ The `//` comments in the file are line comments; they are dropped from the AST.
 
 ## The AST
 
-Parsing `example.sandbox` prints (trimmed for brevity):
+Parsing `example.sandbox` prints (trimmed for brevity; `--json` prints the same tree as JSON):
 
 ```
 Config{

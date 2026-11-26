@@ -11,6 +11,9 @@ A C++ tool for building language parsers from metasyntax notations.
     - [What does it build?](#what-does-it-build)
     - [Setup](#setup)
     - [Usage](#usage)
+      - [CLI](#cli)
+      - [AST Errors](#ast-errors)
+      - [WASM and TypeScript](#wasm-and-typescript)
   - [Notations](#notations)
     - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
       - [Example](#example)
@@ -68,8 +71,10 @@ After building the project, the `langmaker` binary is available on the `build` f
 
 Create a `.ebnf` and a `.gsf` file with the language definitions, then run:
 ```
-langmaker LANGUAGE_NAME EBNF_PATH GSF_PATH
+langmaker LANGUAGE_NAME EBNF_PATH GSF_PATH [--on-error=fail|stop|continue]
 ```
+
+The optional `--on-error` flag sets how the generated parser reacts to a property that does not resolve: `fail` builds nothing, `stop` (the default) stops the node at the failing property, and `continue` keeps every property that resolves. It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
 
 This will create a new `LANGUAGE_NAME` directory on the current working dir.
 ```
@@ -78,7 +83,9 @@ mylang/
         mylang.h
     src/
         mylang.cpp
+        wasm.cpp
         cli.cpp
+    mylang.ts
     CMakeLists.txt
     build.sh
 ```
@@ -91,15 +98,87 @@ For building your language project, enter the language folder and run:
 sh build.sh
 ```
 
-This will generate a new folder `LANGUAGE_NAME/build`, where your parser libraries and binaries will be located:
+It asks which of the formats you want to build:
 
 ```
-lmylang.a
-lmylang.so
+What do you want to build?
+  1) Static library    include/mylang.h + libmylang.a
+  2) Dynamic library   include/mylang.h + libmylang.so
+  3) Binary            mylang-cli
+  4) WASM + TypeScript mylang.wasm + mylang.ts
+Choice [1-4]:
+```
+
+The choice can also be passed as an argument, which is handy for scripts and CI:
+
+```
+sh build.sh 3
+```
+
+The artifacts are written to the `build` folder:
+
+```
+libmylang.a
+libmylang.so
 mylang-cli
 mylang.wasm
+mylang.mjs
 mylang.ts
 ```
+
+### CLI
+
+`mylang-cli` parses the text passed as argument and prints the AST, either as a string (`to_str`) or as JSON (`to_json`):
+
+```
+./build/mylang-cli "$(cat example.txt)"
+./build/mylang-cli --json "$(cat example.txt)"
+```
+
+When the input has errors, they are printed to `stderr` and the exit code is non-zero. What is printed to `stdout` on error depends on the `on_error` mode the parser was generated with:
+
+| `OnError` | On error |
+| --- | --- |
+| `FAIL` | nothing is built, nothing is printed |
+| `STOP` | the partially built AST is printed |
+| `CONTINUE` | the fully attempted AST is printed |
+
+### AST Errors
+
+Every AST node carries the errors of the CST node it was built from, plus the errors of the semantics parsing (a required property that did not resolve). `all_errors()` gathers the errors of a node and of all of its children:
+
+```cpp
+auto ast = mylang::build(input);
+
+for (const auto& it : ast.all_errors()) {
+    std::cerr << it.to_str() << std::endl;
+}
+```
+
+An `ASTError` has a `kind` (`SYNTAX` or `SEMANTICS`), the position in the input, and a message.
+
+### WASM and TypeScript
+
+The WASM module requires [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (`em++` on the `PATH`). `mylang.ts` declares the module and every CST and AST structure:
+
+```ts
+import load from "./mylang";
+
+const mylang = await load();
+
+const ast = mylang.parse(input);    // AST root
+const cst = mylang.parseCst(input); // CST root
+
+console.log(ast.toJson());
+console.log(cst.toJson(input));
+
+ast.delete(); // objects returned by the module own C++ memory
+cst.delete();
+```
+
+AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()` and `allErrors()`. CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
+
+Properties are exposed as properties when they hold a single value, and as accessors when they hold a node or a collection: `pick()`, `entries()`, `bykeyKeys()` and `bykeyAt(key)`. Rulesets expose `kind()` plus one `as<Rule>()` per alternative.
 
 
 ## Notations

@@ -17,6 +17,9 @@ struct DocNode : public ASTNode {
     const std::string to_str() const {
         return text;
     }
+    const std::string to_json() const {
+        return "{\"text\":\"" + json_escape(this->text) + "\"}";
+    }
 };
 
 enum SampleKind {

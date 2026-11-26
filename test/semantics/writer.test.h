@@ -150,8 +150,40 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.header, "enum StateEnum { on, off, NONE };"))
-            qb_assert(contains(semantics.header, "StateEnum state = NONE;"))
+            qb_assert(contains(semantics.header, "enum class StateEnum { on, off, NONE };"))
+            qb_assert(contains(semantics.header, "StateEnum state = StateEnum::NONE;"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("Choice enums do not collide", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  state = choice({\n"
+                "    on: 0\n"
+                "    off: 2\n"
+                "  })\n"
+                "  kind = choice({\n"
+                "    on: 0\n"
+                "    off: 2\n"
+                "  })\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            qb_assert(contains(semantics.header, "enum class StateEnum { on, off, NONE };"))
+            qb_assert(contains(semantics.header, "enum class KindEnum { on, off, NONE };"))
+            qb_assert(contains(semantics.header, "StateEnum state = StateEnum::NONE;"))
+            qb_assert(contains(semantics.header, "KindEnum kind = KindEnum::NONE;"))
+            qb_assert(contains(semantics.cpp, "_state_labels[(size_t) state]"))
+            qb_assert(contains(semantics.cpp, "_kind_labels[(size_t) kind]"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -368,7 +400,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             })
 
             qb_assert(contains(semantics.cpp, "ss << \"  key: \" << \"'\" << key << \"'\" << std::endl;"))
-            qb_assert(contains(semantics.cpp, "ss << \"  state: \" << _state_labels[state] << std::endl;"))
+            qb_assert(contains(semantics.cpp, "ss << \"  state: \" << _state_labels[(size_t) state] << std::endl;"))
             qb_assert(contains(semantics.cpp, "static const char* const _state_labels[] = { \"on\", \"off\", \"NONE\" };"))
 
             delete syntax.schema;
@@ -388,9 +420,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             })
 
             qb_assert(!contains(semantics.cpp, "ASTNode(cst) {\n  if (!("))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"key\", 0}}) != nullptr)) return;"))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"number\", 0}}) != nullptr)) return;"))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select_all(cst, {{\"entry\", 0}}).size() > 0)) return;"))
+            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"key\", 0}}) != nullptr)) { ast_error(this->errors, cst.start, \"Entry.key: no match\"); return; }"))
+            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"number\", 0}}) != nullptr)) { ast_error(this->errors, cst.start, \"Entry.number: no match\"); return; }"))
+            qb_assert(contains(semantics.cpp, "if (!(smt::select_all(cst, {{\"entry\", 0}}).size() > 0)) { ast_error(this->errors, cst.start, \"Config.entries: no match\"); return; }"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -407,7 +439,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             qb_assert(contains(semantics.cpp, "ASTNode(cst) {\n  if (!("))
             qb_assert(contains(semantics.cpp, " != nullptr && smt::select(cst, {{"))
-            qb_assert(contains(semantics.cpp, ")) return;"))
+            qb_assert(contains(semantics.cpp, ")) { ast_error(this->errors, cst.start, \"Entry: required props did not resolve\"); return; }"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -531,6 +563,48 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             delete semantics.schema;
         })
 
+        qb_test("JSON", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "  bykey{} = {key} #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  index = value_of(2)\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            bundle("mylang", syntax, semantics, "tmp/", "tmp/");
+
+            std::ofstream main_file("tmp/main.cpp");
+            main_file << "#include <iostream>" << std::endl;
+            main_file << "#include \"mylang.h\"" << std::endl;
+            main_file << "int main(int argc, char* argv[]) {" << std::endl;
+            main_file << "  auto ast = mylang::build(argv[1]);" << std::endl;
+            main_file << "  std::cout << ast.to_json() << std::endl;" << std::endl;
+            main_file << "  return ast.has_errors() ? 1 : 0;" << std::endl;
+            main_file << "}" << std::endl;
+            main_file.close();
+
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp -o tmp/lang");
+            qb_assert(compiled.exitstatus == 0)
+
+            auto out = run("age : 42\n");
+            qb_assert(contains(out, "{\"$\":\"Config\""))
+            qb_assert(contains(out, "\"entries\":[{\"$\":\"Entry\""))
+            qb_assert(contains(out, "\"bykey\":{\"age\":{\"$\":\"Entry\""))
+            qb_assert(contains(out, "\"key\":\"age\""))
+            qb_assert(contains(out, "\"index\":"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
         qb_test("value_of and exists", {
             auto syntax = write_syntax("mylang");
             qb_assert_or(syntax.code == 0, { delete syntax.schema; })
@@ -583,6 +657,44 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             auto out = run("debug : on\n");
             qb_assert(contains(out, "state: flag"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("choice enums do not collide", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  state = choice({\n"
+                "    on: 4\n"
+                "    off: 6\n"
+                "  })\n"
+                "  kind = choice({\n"
+                "    on: 4\n"
+                "    off: 6\n"
+                "  })\n"
+                "  other = choice({\n"
+                "    on: 4\n"
+                "    off: 6\n"
+                "  })\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto out = run("debug : on\n");
+            qb_assert(contains(out, "state: on"))
+            qb_assert(contains(out, "kind: on"))
+            qb_assert(contains(out, "other: on"))
 
             delete syntax.schema;
             delete semantics.schema;

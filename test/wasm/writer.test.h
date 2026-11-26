@@ -1,0 +1,283 @@
+#pragma once
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include "util/command.h"
+#include "syntax/writer.h"
+#include "semantics/writer.h"
+#include "wasm.h"
+
+/*
+    Fixtures
+*/
+
+static const std::string WASM_SYNTAX =
+    "grammar ::= entry+\n"
+    "entry ::= key ws ':' ws value eol\n"
+    "key ::= word\n"
+    "value ::= number | flag | words\n"
+    "number ::= [0-9]+\n"
+    "flag ::= 'on' | 'off'\n"
+    "words ::= word (ws? ',' ws? word)*\n"
+    "word ::= letter+\n"
+    "letter ::= [a-zA-Z]\n"
+    "ws ::= [#x20#x09]+\n"
+    "eol ::= ws? [#x0A#x0D#x00]\n";
+
+static const std::string WASM_GSF =
+    "[Config]:\n"
+    "  entries[] = #Entry(entry)\n"
+    "  bykey{} = {key} #Entry(entry)\n"
+    "  debug? = exists(entry[1])\n"
+    "  tags[] = text_of(entry)\n"
+    "Entry:\n"
+    "  key = text_of(key)\n"
+    "  index = value_of(2)\n"
+    "  value = #Value(value)\n"
+    "Value<Number, Flag, Words>\n"
+    "Number:\n"
+    "  digits = text_of(number)\n"
+    "Flag:\n"
+    "  raw = text_of(flag)\n"
+    "  state = choice({\n"
+    "    on: 0\n"
+    "    off: 2\n"
+    "  })\n"
+    "Words:\n"
+    "  raw = text_of(words)\n"
+    "  second? = text_of(1.3)\n";
+
+// Stub of the emscripten interface, enough to type-check the generated bindings
+static const std::string EMSCRIPTEN_BIND_STUB =
+    "#pragma once\n"
+    "#include <cstddef>\n"
+    "#include <string>\n"
+    "#include <vector>\n"
+    "\n"
+    "#define EMSCRIPTEN_BINDINGS(NAME) static void __emscripten_bindings_##NAME()\n"
+    "\n"
+    "namespace emscripten {\n"
+    "\n"
+    "struct policy {};\n"
+    "inline policy allow_raw_pointers() { return {}; }\n"
+    "\n"
+    "template <typename T>\n"
+    "struct enum_ {\n"
+    "  enum_(const char*) {}\n"
+    "  enum_& value(const char*, T) { return *this; }\n"
+    "};\n"
+    "\n"
+    "template <typename T>\n"
+    "struct value_object {\n"
+    "  value_object(const char*) {}\n"
+    "  template <typename M> value_object& field(const char*, M T::*) { return *this; }\n"
+    "};\n"
+    "\n"
+    "template <typename T, typename B = void>\n"
+    "struct class_ {\n"
+    "  class_(const char*) {}\n"
+    "  template <typename M> class_& property(const char*, M T::*) { return *this; }\n"
+    "  template <typename F> class_& function(const char*, F) { return *this; }\n"
+    "  template <typename F> class_& function(const char*, F, policy) { return *this; }\n"
+    "};\n"
+    "\n"
+    "template <typename T> struct base {};\n"
+    "\n"
+    "template <typename T> void register_vector(const char*) {}\n"
+    "\n"
+    "template <typename F> void function(const char*, F) {}\n"
+    "template <typename F> void function(const char*, F, policy) {}\n"
+    "\n"
+    "}\n";
+
+static const bool wasm_contains(const std::string& haystack, const std::string& needle) {
+    return haystack.find(needle) != std::string::npos;
+}
+
+// Placeholders used when a fixture fails, so the suite can keep running
+static const semantics::writer::res_t wasm_no_semantics() {
+    return semantics::writer::res_t{ .code = semantics::writer::res_t::Code::SEMANTICS_ERROR, .semantics_error_code = 0, .schema = nullptr, .header = "", .cpp = "" };
+}
+
+static const wasm::res_t wasm_no_module() {
+    return wasm::res_t{ .code = wasm::res_t::Code::NO_ROOT_RULE, .cpp = "", .ts = "" };
+}
+
+/*
+    Suite
+*/
+
+qb_suite(test_wasm_writer, "wasm > writer", {
+
+    auto syntax = syntax::write_parser("wlang", WASM_SYNTAX);
+    auto semantics = syntax.schema == nullptr
+        ? wasm_no_semantics()
+        : semantics::write_parser("wlang", *syntax.schema, WASM_GSF);
+    auto module = semantics.schema == nullptr
+        ? wasm_no_module()
+        : wasm::write_module("wlang", *semantics.schema);
+
+    // Fixtures, reported as a single test each
+    qb_describe("Fixtures", {
+
+        qb_test("EBNF", {
+            qb_assert(syntax.code == syntax::writer::res_t::Code::OK)
+        })
+
+        qb_test("GSF", {
+            qb_assert(semantics.code == semantics::writer::res_t::Code::OK)
+        })
+
+        qb_test("Module", {
+            qb_assert(module.code == wasm::res_t::Code::OK)
+        })
+    })
+
+    if (module.code != wasm::res_t::Code::OK) {
+        delete syntax.schema;
+        delete semantics.schema;
+        return;
+    }
+
+    qb_describe("Bindings", {
+
+        qb_test("CST", {
+            qb_assert(wasm_contains(module.cpp, "class_<CSTNode>(\"CSTNode\")"))
+            qb_assert(wasm_contains(module.cpp, "enum_<CSTNode::Kind>(\"CSTKind\")"))
+            qb_assert(wasm_contains(module.cpp, "value_object<CSTError>(\"CSTError\")"))
+            qb_assert(wasm_contains(module.cpp, "register_vector<CSTNode*>(\"CSTNodeVector\")"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"children\", &cst_children)"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"toJson\", &cst_to_json)"))
+        })
+
+        qb_test("AST", {
+            qb_assert(wasm_contains(module.cpp, "class_<ASTNode>(\"ASTNode\")"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"toStr\", +[](const ASTNode& node) -> std::string { return node.to_str(); })"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"allErrors\", &ast_all_errors)"))
+            qb_assert(wasm_contains(module.cpp, "value_object<ASTError>(\"ASTError\")"))
+        })
+
+        qb_test("Rules", {
+            qb_assert(wasm_contains(module.cpp, "class_<wlang::Entry, base<ASTNode>>(\"Entry\")"))
+            qb_assert(wasm_contains(module.cpp, ".property(\"key\", &wlang::Entry::key)"))
+            qb_assert(wasm_contains(module.cpp, ".property(\"index\", &wlang::Entry::index)"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"value\", &wlang_entry_value, allow_raw_pointers())"))
+            qb_assert(wasm_contains(module.cpp, "auto wlang_entry_value(const wlang::Entry& node) { return node.value; }"))
+        })
+
+        qb_test("Lists", {
+            qb_assert(wasm_contains(module.cpp, ".function(\"entries\", &wlang_config_entries)"))
+            qb_assert(wasm_contains(module.cpp, "auto wlang_config_entries(const wlang::Config& node) { return node.entries; }"))
+            qb_assert(wasm_contains(module.cpp, "register_vector<wlang::Entry*>(\"EntryVector\")"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"tags\", &wlang_config_tags)"))
+            qb_assert(wasm_contains(module.cpp, "std::vector<std::string> wlang_config_tags(const wlang::Config& node)"))
+            qb_assert(wasm_contains(module.cpp, "register_vector<std::string>(\"StringVector\")"))
+        })
+
+        qb_test("Maps", {
+            qb_assert(wasm_contains(module.cpp, ".function(\"bykeyKeys\", &wlang_config_bykey_keys)"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"bykeyAt\", &wlang_config_bykey_at, allow_raw_pointers())"))
+            qb_assert(wasm_contains(module.cpp, "std::vector<std::string> wlang_config_bykey_keys(const wlang::Config& node)"))
+            qb_assert(wasm_contains(module.cpp, "wlang::Entry* wlang_config_bykey_at(const wlang::Config& node, const std::string& key)"))
+        })
+
+        qb_test("Scalars are properties", {
+            qb_assert(wasm_contains(module.cpp, ".property(\"debug\", &wlang::Config::debug)"))
+            qb_assert(!wasm_contains(module.cpp, "wlang_config_debug("))
+        })
+
+        qb_test("Rulesets", {
+            qb_assert(wasm_contains(module.cpp, "class_<wlang::Value, base<ASTNode>>(\"Value\")"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"kind\", &wlang_value_kind)"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"asNumber\", &wlang_value_as_number, allow_raw_pointers())"))
+            qb_assert(wasm_contains(module.cpp, "std::string wlang_value_kind(const wlang::Value& node) {"))
+            qb_assert(wasm_contains(module.cpp, "case 1: return \"Flag\";"))
+        })
+
+        qb_test("Choice enums", {
+            qb_assert(wasm_contains(module.cpp, "enum_<wlang::Flag::StateEnum>(\"FlagStateEnum\")"))
+            qb_assert(wasm_contains(module.cpp, ".value(\"on\", wlang::Flag::StateEnum::on)"))
+            qb_assert(wasm_contains(module.cpp, ".value(\"NONE\", wlang::Flag::StateEnum::NONE);"))
+        })
+
+        qb_test("Entry points", {
+            qb_assert(wasm_contains(module.cpp, "wlang::Config* parse(const std::string& input) {"))
+            qb_assert(wasm_contains(module.cpp, "return new wlang::Config(wlang::build(input));"))
+            qb_assert(wasm_contains(module.cpp, "CSTNode* parse_cst(const std::string& input) { return new CSTNode(wlang::parse(input)); }"))
+            qb_assert(wasm_contains(module.cpp, "function(\"parse\", &parse, allow_raw_pointers());"))
+            qb_assert(wasm_contains(module.cpp, "function(\"parseCst\", &parse_cst, allow_raw_pointers());"))
+        })
+    })
+
+    qb_describe("Typescript", {
+
+        qb_test("CST", {
+            qb_assert(wasm_contains(module.ts, "export enum CSTKind { GRAMMAR = 0, LITERAL = 1, GROUP = 2, RULE = 3 }"))
+            qb_assert(wasm_contains(module.ts, "export interface CSTNode {"))
+            qb_assert(wasm_contains(module.ts, "children(): Vector<CSTNode>;"))
+            qb_assert(wasm_contains(module.ts, "errors(): Vector<CSTError>;"))
+            qb_assert(wasm_contains(module.ts, "text(input: string): string;"))
+        })
+
+        qb_test("AST", {
+            qb_assert(wasm_contains(module.ts, "export interface ASTNode {"))
+            qb_assert(wasm_contains(module.ts, "hasErrors(): boolean;"))
+            qb_assert(wasm_contains(module.ts, "errors(): Vector<ASTError>;"))
+            qb_assert(wasm_contains(module.ts, "allErrors(): Vector<ASTError>;"))
+        })
+
+        qb_test("Rules", {
+            qb_assert(wasm_contains(module.ts, "export interface Entry extends ASTNode {"))
+            qb_assert(wasm_contains(module.ts, "key: string;"))
+            qb_assert(wasm_contains(module.ts, "index: number;"))
+            qb_assert(wasm_contains(module.ts, "value(): Value | null;"))
+            qb_assert(wasm_contains(module.ts, "second: string;"))
+        })
+
+        qb_test("Lists and maps", {
+            qb_assert(wasm_contains(module.ts, "entries(): Vector<Entry>;"))
+            qb_assert(wasm_contains(module.ts, "tags(): Vector<string>;"))
+            qb_assert(wasm_contains(module.ts, "bykeyKeys(): Vector<string>;"))
+            qb_assert(wasm_contains(module.ts, "bykeyAt(key: string): Entry | null;"))
+            qb_assert(wasm_contains(module.ts, "debug: boolean;"))
+        })
+
+        qb_test("Rulesets and enums", {
+            qb_assert(wasm_contains(module.ts, "export interface Value extends ASTNode {"))
+            qb_assert(wasm_contains(module.ts, "kind(): \"Number\" | \"Flag\" | \"Words\" | \"\";"))
+            qb_assert(wasm_contains(module.ts, "asNumber(): Number | null;"))
+            qb_assert(wasm_contains(module.ts, "export enum FlagStateEnum { on = 0, off = 1, NONE = 2 }"))
+            qb_assert(wasm_contains(module.ts, "state: FlagStateEnum;"))
+        })
+
+        qb_test("Module", {
+            qb_assert(wasm_contains(module.ts, "export interface Wlang {"))
+            qb_assert(wasm_contains(module.ts, "parse(input: string): Config;"))
+            qb_assert(wasm_contains(module.ts, "parseCst(input: string): CSTNode;"))
+            qb_assert(wasm_contains(module.ts, "export default async function load(module: string = \"./wlang.mjs\"): Promise<Wlang> {"))
+        })
+    })
+
+    qb_describe("Compile", {
+
+        qb_test("Bindings", {
+            std::filesystem::create_directories("tmp/emscripten");
+            std::ofstream stub("tmp/emscripten/bind.h");
+            stub << EMSCRIPTEN_BIND_STUB;
+            stub.close();
+
+            bundle("wlang", syntax, semantics, "tmp/", "tmp/");
+            std::ofstream cpp("tmp/wasm.cpp");
+            cpp << module.cpp;
+            cpp.close();
+
+            auto res = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/wasm.cpp -fsyntax-only");
+            qb_assert(res.exitstatus == 0)
+        })
+    })
+
+    delete syntax.schema;
+    delete semantics.schema;
+})

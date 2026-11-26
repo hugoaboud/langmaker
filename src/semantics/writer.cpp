@@ -109,7 +109,7 @@ const std::string write_header_prop_enum(const semantics::Prop& prop) {
     if (!is_choice_prop(prop)) return "";
 
     std::ostringstream ss;
-    ss << "enum " << prop_enum(prop) << " { ";
+    ss << "enum class " << prop_enum(prop) << " { ";
     for (const auto& it : std::get<semantics::ChoiceTransform>(first_transform(prop)).shaper.props) {
         ss << it.first << ", ";
     }
@@ -140,7 +140,7 @@ const std::string write_header_prop_default(const semantics::Prop& prop) {
         case 0: return "\"\"";
         case 1: return "0x0";
         case 2: return "false";
-        case 3: return "NONE";
+        case 3: return prop_enum(prop) + "::NONE";
         case 4: return "nullptr";
     }
     return "{}";
@@ -307,7 +307,7 @@ const std::string write_cpp_print_value(const semantics::Prop& prop, const std::
         case 0: ss << "\"'\" << " << value << " << \"'\""; break;
         case 1: ss << value; break;
         case 2: ss << '(' << value << " ? \"true\" : \"false\")"; break;
-        case 3: ss << '_' << prop.key << "_labels[" << value << ']'; break;
+        case 3: ss << '_' << prop.key << "_labels[(size_t) " << value << ']'; break;
         case 4: ss << '(' << value << " != nullptr ? pad(" << value << "->to_str()) : \"\")"; break;
     }
     return ss.str();
@@ -347,6 +347,91 @@ const std::string write_cpp_prop_labels(const semantics::Prop& prop) {
 }
 
 /*
+    CPP JSON
+*/
+
+const std::string write_cpp_json_quote(const std::string& value) {
+    return "\"\\\"\" << " + value + " << \"\\\"\"";
+}
+
+const std::string write_cpp_json_value(const semantics::Prop& prop, const std::string& value) {
+    std::ostringstream ss;
+    switch (first_transform(prop).index()) {
+        case 0: ss << write_cpp_json_quote("json_escape(" + value + ")"); break;
+        case 1: ss << value; break;
+        case 2: ss << '(' << value << " ? \"true\" : \"false\")"; break;
+        case 3: ss << write_cpp_json_quote('_' + prop.key + "_labels[(size_t) " + value + ']'); break;
+        case 4: ss << '(' << value << " != nullptr ? " << value << "->to_json() : std::string(\"null\"))"; break;
+    }
+    return ss.str();
+}
+
+const std::string write_cpp_prop_json(const semantics::Prop& prop) {
+    std::ostringstream ss;
+
+    if (prop.cardinality == semantics::Prop::LIST) {
+        ss << "ss << \",\\\"" << prop.key << "\\\":[\";" << std::endl;
+        ss << "for (size_t i = 0; i < this->" << prop.key << ".size(); i++) {" << std::endl;
+        ss << "  if (i > 0) ss << ',';" << std::endl;
+        ss << "  ss << " << write_cpp_json_value(prop, "this->" + prop.key + "[i]") << ';' << std::endl;
+        ss << '}' << std::endl;
+        ss << "ss << ']';" << std::endl;
+        return ss.str();
+    }
+
+    if (prop.cardinality == semantics::Prop::MAP) {
+        ss << "ss << \",\\\"" << prop.key << "\\\":{\";" << std::endl;
+        ss << "for (auto it = this->" << prop.key << ".begin(); it != this->" << prop.key << ".end(); ++it) {" << std::endl;
+        ss << "  if (it != this->" << prop.key << ".begin()) ss << ',';" << std::endl;
+        ss << "  ss << \"\\\"\" << json_escape(it->first) << \"\\\":\" << " << write_cpp_json_value(prop, "it->second") << ';' << std::endl;
+        ss << '}' << std::endl;
+        ss << "ss << '}';" << std::endl;
+        return ss.str();
+    }
+
+    ss << "ss << \",\\\"" << prop.key << "\\\":\" << " << write_cpp_json_value(prop, "this->" + prop.key) << ';' << std::endl;
+    return ss.str();
+}
+
+/*
+    CPP Error Collectors
+*/
+
+const std::string write_cpp_prop_errors(const semantics::Prop& prop) {
+    if (first_transform(prop).index() != 4) return "";
+
+    std::ostringstream ss;
+    switch (prop.cardinality) {
+        case semantics::Prop::LIST: ss << "for (const auto& it : this->" << prop.key << ") if (it != nullptr) it->collect_errors(out);"; break;
+        case semantics::Prop::MAP: ss << "for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->collect_errors(out);"; break;
+        default: ss << "if (this->" << prop.key << " != nullptr) this->" << prop.key << "->collect_errors(out);"; break;
+    }
+    return ss.str();
+}
+
+const std::string write_cpp_rule_errors(const std::string& langname, const semantics::Rule& rule) {
+    std::ostringstream ss;
+    ss << "void " << langname << "::" << rule.name << "::collect_errors(std::vector<ASTError>& out) const {" << std::endl;
+    ss << "  ASTNode::collect_errors(out);" << std::endl;
+    for (const auto& it : rule.props) {
+        auto code = write_cpp_prop_errors(it.second);
+        if (code.size() == 0) continue;
+        ss << "  " << code << std::endl;
+    }
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+const std::string write_cpp_ruleset_errors(const std::string& langname, const semantics::Ruleset& ruleset) {
+    std::ostringstream ss;
+    ss << "void " << langname << "::" << ruleset.name << "::collect_errors(std::vector<ASTError>& out) const {" << std::endl;
+    ss << "  ASTNode::collect_errors(out);" << std::endl;
+    ss << "  std::visit([&out](auto&& it) { if (it != nullptr) it->collect_errors(out); }, this->node);" << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+/*
     CPP Rules
 */
 
@@ -359,7 +444,10 @@ const std::string write_cpp_rule_constructor(const std::string& langname, const 
 
     if (config.on_error == semantics::writer::Config::OnError::FAIL) {
         auto check = write_cpp_rule_check(rule);
-        if (check != "true") ss << "  if (!(" << check << ")) return;" << std::endl;
+        if (check != "true") {
+            ss << "  if (!(" << check << ")) { ast_error(this->errors, cst.start, \"" << rule.name;
+            ss << ": required props did not resolve\"); return; }" << std::endl;
+        }
     }
 
     for (const auto& it : rule.props) {
@@ -370,7 +458,8 @@ const std::string write_cpp_rule_constructor(const std::string& langname, const 
         if (it.second.optional) continue;
         auto check = write_cpp_prop_check(it.second);
         if (check.size() == 0) continue;
-        ss << "  if (!(" << check << ")) return;" << std::endl;
+        ss << "  if (!(" << check << ")) { ast_error(this->errors, cst.start, \"" << rule.name << '.' << it.second.key;
+        ss << ": no match\"); return; }" << std::endl;
     }
     ss << '}' << std::endl;
     return ss.str();
@@ -402,6 +491,26 @@ const std::string write_cpp_rule_print(const std::string& langname, const semant
         ss << pad(write_cpp_prop_print(it.second), "  ", "  ");
     }
     ss << "  ss << \"}\";" << std::endl;
+    ss << "  return ss.str();" << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+const std::string write_cpp_rule_json(const std::string& langname, const semantics::Rule& rule) {
+    std::ostringstream ss;
+    ss << "const std::string " << langname << "::" << rule.name << "::to_json() const {" << std::endl;
+    ss << "  std::ostringstream ss;" << std::endl;
+    for (const auto& it : rule.props) {
+        auto code = write_cpp_prop_labels(it.second);
+        if (code.size() == 0) continue;
+        ss << pad(code, "  ", "  ");
+    }
+    ss << "  ss << \"{\\\"$\\\":\\\"" << rule.name << "\\\"\";" << std::endl;
+    for (const auto& it : rule.props) {
+        ss << pad(write_cpp_prop_json(it.second), "  ", "  ");
+    }
+    ss << "  json_write_errors(ss, this->errors);" << std::endl;
+    ss << "  ss << '}';" << std::endl;
     ss << "  return ss.str();" << std::endl;
     ss << '}' << std::endl;
     return ss.str();
@@ -496,6 +605,19 @@ const std::string write_cpp_ruleset_print(const std::string& langname, const sem
     return ss.str();
 }
 
+const std::string write_cpp_ruleset_json(const std::string& langname, const semantics::Ruleset& ruleset) {
+    std::ostringstream ss;
+    ss << "const std::string " << langname << "::" << ruleset.name << "::to_json() const {" << std::endl;
+    ss << "  std::ostringstream ss;" << std::endl;
+    ss << "  ss << \"{\\\"$\\\":\\\"" << ruleset.name << "\\\"\";" << std::endl;
+    ss << "  ss << \",\\\"node\\\":\" << std::visit([](auto&& it) -> std::string { return it != nullptr ? it->to_json() : std::string(\"null\"); }, this->node);" << std::endl;
+    ss << "  json_write_errors(ss, this->errors);" << std::endl;
+    ss << "  ss << '}';" << std::endl;
+    ss << "  return ss.str();" << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
 /*
     CPP
 */
@@ -511,6 +633,8 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
             ss << write_cpp_rule_constructor(langname, it, config, support, count);
             ss << write_cpp_rule_destructor(langname, it);
             ss << write_cpp_rule_print(langname, it);
+            ss << write_cpp_rule_json(langname, it);
+            ss << write_cpp_rule_errors(langname, it);
             ss << std::endl;
         }
         else {
@@ -518,6 +642,8 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
             ss << write_cpp_ruleset_constructor(langname, schema, it);
             ss << write_cpp_ruleset_destructor(langname, it);
             ss << write_cpp_ruleset_print(langname, it);
+            ss << write_cpp_ruleset_json(langname, it);
+            ss << write_cpp_ruleset_errors(langname, it);
             ss << std::endl;
         }
     }
@@ -527,6 +653,8 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
         ss << write_cpp_rule_constructor(langname, it, config, support, count);
         ss << write_cpp_rule_destructor(langname, it);
         ss << write_cpp_rule_print(langname, it);
+        ss << write_cpp_rule_json(langname, it);
+        ss << write_cpp_rule_errors(langname, it);
         ss << std::endl;
     }
 
@@ -543,8 +671,9 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
 const std::string write_build(const std::string langname, const semantics::Rule& grammar_rule) {
     std::ostringstream ss;
     ss << "const " << langname << "::" << grammar_rule.name << " " << langname << "::build(std::string input) {" << std::endl;
-    ss << "  auto cst = " << langname << "::parse(input);" << std::endl;
-    ss << "  auto ast = " << grammar_rule.name << "(cst, input);" << std::endl;
+    ss << "  auto cst = std::make_shared<CSTNode>(" << langname << "::parse(input));" << std::endl;
+    ss << "  auto ast = " << grammar_rule.name << "(*cst, input);" << std::endl;
+    ss << "  ast.cst_owner = cst;" << std::endl;
     ss << "  return ast;" << std::endl;
     ss << '}' << std::endl;
     return ss.str();
@@ -589,7 +718,9 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     header << "#define __" << langname << "_NODE(NAME) \\" << std::endl;
     header << "    NAME(const CSTNode& cst, const std::string& input); \\" << std::endl;
     header << "    ~NAME(); \\" << std::endl;
-    header << "    const std::string to_str() const;" << std::endl;
+    header << "    const std::string to_str() const; \\" << std::endl;
+    header << "    const std::string to_json() const; \\" << std::endl;
+    header << "    void collect_errors(std::vector<ASTError>& out) const;" << std::endl;
     header << std::endl;
 
     header << "namespace " << langname << " {" << std::endl;

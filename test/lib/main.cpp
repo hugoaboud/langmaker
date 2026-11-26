@@ -8,6 +8,8 @@
 #include "../semantics/impl.test.h"
 #include "../semantics/writer.test.h"
 
+#include "../wasm/writer.test.h"
+
 int main(int argc, char* argv[]) {
     
     // test_syntax_parser();
@@ -17,6 +19,7 @@ int main(int argc, char* argv[]) {
     test_semantics_parser();
     test_semantics_impl();
     test_semantics_writer();
+    test_wasm_writer();
     
     report_test_results();
     return 0;

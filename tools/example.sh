@@ -13,7 +13,7 @@ cd tmp/sandbox
 valgrind -s --leak-check=full ../../build/langmaker sandbox ../../examples/sandbox/syntax.ebnf ../../examples/sandbox/semantics.gsf
 
 cd sandbox
-sh build.sh
+sh build.sh 3
 cd ..
 
 valgrind -s --leak-check=full ./sandbox/build/sandbox-cli "$(cat ../../examples/sandbox/example.sandbox)"

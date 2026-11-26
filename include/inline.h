@@ -12,6 +12,28 @@
 "#define COLOR_RED \"\\033[31m\"\n" \
 "#define COLOR_NC \"\\033[0m\"\n" \
 "\n" \
+"inline const std::string json_escape(const std::string& input) {\n" \
+"    static const char* hex = \"0123456789abcdef\";\n" \
+"    std::ostringstream ss;\n" \
+"    for (const auto it : input) {\n" \
+"        switch (it) {\n" \
+"            case '\"': ss << \"\\\\\\\"\"; break;\n" \
+"            case '\\\\': ss << \"\\\\\\\\\"; break;\n" \
+"            case '\\b': ss << \"\\\\b\"; break;\n" \
+"            case '\\f': ss << \"\\\\f\"; break;\n" \
+"            case '\\n': ss << \"\\\\n\"; break;\n" \
+"            case '\\r': ss << \"\\\\r\"; break;\n" \
+"            case '\\t': ss << \"\\\\t\"; break;\n" \
+"            default: {\n" \
+"                if ((uint8_t) it < 0x20) ss << \"\\\\u00\" << hex[((uint8_t) it) >> 4] << hex[((uint8_t) it) & 0xf];\n" \
+"                else ss << it;\n" \
+"                break;\n" \
+"            }\n" \
+"        }\n" \
+"    }\n" \
+"    return ss.str();\n" \
+"}\n" \
+"\n" \
 "struct CSTError {\n" \
 "    enum Code {\n" \
 "        REQUIRED_TERM = 0x00,\n" \
@@ -21,6 +43,24 @@
 "    uint16_t pi;\n" \
 "    uint8_t ti;\n" \
 "    std::string message;\n" \
+"\n" \
+"    const char* code_str() const {\n" \
+"        switch (this->code) {\n" \
+"            case Code::REQUIRED_TERM: return \"REQUIRED_TERM\";\n" \
+"            case Code::PARSING_FAILED: return \"PARSING_FAILED\";\n" \
+"        }\n" \
+"        return \"\";\n" \
+"    }\n" \
+"\n" \
+"    const std::string to_json() const {\n" \
+"        std::ostringstream ss;\n" \
+"        ss << \"{\\\"code\\\":\\\"\" << this->code_str() << '\"';\n" \
+"        ss << \",\\\"pos\\\":\" << this->pos;\n" \
+"        ss << \",\\\"pi\\\":\" << +this->pi;\n" \
+"        ss << \",\\\"ti\\\":\" << +this->ti;\n" \
+"        ss << \",\\\"message\\\":\\\"\" << json_escape(this->message) << \"\\\"}\";\n" \
+"        return ss.str();\n" \
+"    }\n" \
 "};\n" \
 "\n" \
 "struct CSTNode {\n" \
@@ -41,6 +81,16 @@
 "\n" \
 "    // For identation-sensitive languages\n" \
 "    uint8_t tab = 0;\n" \
+"\n" \
+"    const char* kind_str() const {\n" \
+"        switch (this->kind) {\n" \
+"            case Kind::GRAMMAR: return \"GRAMMAR\";\n" \
+"            case Kind::LITERAL: return \"LITERAL\";\n" \
+"            case Kind::GROUP: return \"GROUP\";\n" \
+"            case Kind::RULE: return \"RULE\";\n" \
+"        }\n" \
+"        return \"\";\n" \
+"    }\n" \
 "    \n" \
 "    std::string text(std::string file) const {\n" \
 "        return file.substr(this->start, this->end-this->start);\n" \
@@ -85,21 +135,134 @@
 "        }\n" \
 "        return ss.str();\n" \
 "    }\n" \
-"};"
+"\n" \
+"    std::string to_json(std::string file) const {\n" \
+"        std::ostringstream ss;\n" \
+"        ss << \"{\\\"kind\\\":\\\"\" << this->kind_str() << '\"';\n" \
+"        ss << \",\\\"rule\\\":\\\"\" << json_escape(this->rule) << '\"';\n" \
+"        ss << \",\\\"term\\\":\" << +this->term;\n" \
+"        ss << \",\\\"start\\\":\" << this->start;\n" \
+"        ss << \",\\\"end\\\":\" << this->end;\n" \
+"        ss << \",\\\"text\\\":\\\"\" << json_escape(this->text(file)) << '\"';\n" \
+"        if (this->errors.size() > 0) {\n" \
+"            ss << \",\\\"errors\\\":[\";\n" \
+"            for (size_t i = 0; i < this->errors.size(); i++) {\n" \
+"                if (i > 0) ss << ',';\n" \
+"                ss << this->errors[i].to_json();\n" \
+"            }\n" \
+"            ss << ']';\n" \
+"        }\n" \
+"        if (this->children.size() > 0) {\n" \
+"            ss << \",\\\"children\\\":[\";\n" \
+"            for (size_t i = 0; i < this->children.size(); i++) {\n" \
+"                if (i > 0) ss << ',';\n" \
+"                ss << this->children[i].to_json(file);\n" \
+"            }\n" \
+"            ss << ']';\n" \
+"        }\n" \
+"        ss << '}';\n" \
+"        return ss.str();\n" \
+"    }\n" \
+"};\n" \
+""
 #define __INLINE_AST "#pragma once\n" \
 "\n" \
+"#include <cstdint>\n" \
+"#include <memory>\n" \
+"#include <sstream>\n" \
+"#include <string>\n" \
 "#include <vector>\n" \
 "#include \"cst.h\"\n" \
 "\n" \
+"struct ASTError {\n" \
+"    enum Kind {\n" \
+"        SYNTAX = 0x00,\n" \
+"        SEMANTICS\n" \
+"    };\n" \
+"\n" \
+"    Kind kind = Kind::SYNTAX;\n" \
+"    uint32_t pos = 0;\n" \
+"    std::string message = \"\";\n" \
+"\n" \
+"    const char* kind_str() const {\n" \
+"        switch (this->kind) {\n" \
+"            case Kind::SYNTAX: return \"SYNTAX\";\n" \
+"            case Kind::SEMANTICS: return \"SEMANTICS\";\n" \
+"        }\n" \
+"        return \"\";\n" \
+"    }\n" \
+"\n" \
+"    const std::string to_str() const {\n" \
+"        std::ostringstream ss;\n" \
+"        ss << \"error at \" << this->pos << \" (\" << this->kind_str() << \"): \" << this->message;\n" \
+"        return ss.str();\n" \
+"    }\n" \
+"\n" \
+"    const std::string to_json() const {\n" \
+"        std::ostringstream ss;\n" \
+"        ss << \"{\\\"kind\\\":\\\"\" << this->kind_str() << '\"';\n" \
+"        ss << \",\\\"pos\\\":\" << this->pos;\n" \
+"        ss << \",\\\"message\\\":\\\"\" << json_escape(this->message) << \"\\\"}\";\n" \
+"        return ss.str();\n" \
+"    }\n" \
+"};\n" \
+"\n" \
+"inline void ast_error(std::vector<ASTError>& errors, const uint32_t pos, const std::string& message) {\n" \
+"    errors.push_back(ASTError{\n" \
+"        .kind = ASTError::Kind::SEMANTICS,\n" \
+"        .pos = pos,\n" \
+"        .message = message\n" \
+"    });\n" \
+"}\n" \
+"\n" \
+"inline void json_write_errors(std::ostringstream& ss, const std::vector<ASTError>& errors) {\n" \
+"    if (errors.size() == 0) return;\n" \
+"    ss << \",\\\"errors\\\":[\";\n" \
+"    for (size_t i = 0; i < errors.size(); i++) {\n" \
+"        if (i > 0) ss << ',';\n" \
+"        ss << errors[i].to_json();\n" \
+"    }\n" \
+"    ss << ']';\n" \
+"}\n" \
+"\n" \
 "struct ASTNode {\n" \
 "  const CSTNode* cst;\n" \
-"  ASTNode(const CSTNode& cst): cst(&cst) {}\n" \
+"  // Set on the root node, keeps the cst (and the cst of every child node) alive\n" \
+"  std::shared_ptr<const CSTNode> cst_owner;\n" \
+"  std::vector<ASTError> errors;\n" \
+"\n" \
+"  ASTNode(const CSTNode& cst): cst(&cst) {\n" \
+"    for (const auto& it : cst.errors) {\n" \
+"      this->errors.push_back(ASTError{\n" \
+"        .kind = ASTError::Kind::SYNTAX,\n" \
+"        .pos = it.pos,\n" \
+"        .message = it.message\n" \
+"      });\n" \
+"    }\n" \
+"  }\n" \
+"  virtual ~ASTNode() = default;\n" \
+"\n" \
+"  bool has_errors() const {\n" \
+"    return this->errors.size() > 0;\n" \
+"  }\n" \
 "\n" \
 "  virtual const std::string to_str() const = 0;\n" \
-"};"
+"  virtual const std::string to_json() const = 0;\n" \
+"\n" \
+"  virtual void collect_errors(std::vector<ASTError>& out) const {\n" \
+"    for (const auto& it : this->errors) out.push_back(it);\n" \
+"  }\n" \
+"\n" \
+"  const std::vector<ASTError> all_errors() const {\n" \
+"    std::vector<ASTError> out;\n" \
+"    this->collect_errors(out);\n" \
+"    return out;\n" \
+"  }\n" \
+"};\n" \
+""
 #define __INLINE_UTIL_STRING "#include <string>\n" \
 "\n" \
-"const std::string pad(const std::string& input, const std::string& pad = \"  \", const std::string& pad0 = \"\") {\n" \
+"inline const std::string pad(const std::string& input, const std::string& pad = \"  \", const std::string& pad0 = \"\") {\n" \
 "    auto str = std::string(input);\n" \
 "    size_t i = 0;\n" \
 "    while (i < str.size()-1) {\n" \

@@ -1,0 +1,604 @@
+#include <algorithm>
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <variant>
+#include <vector>
+#include "semantics/parser.h"
+#include "util/string.h"
+#include "wasm.h"
+
+/*
+    Naming
+*/
+
+static const std::string capitalize(const std::string& str) {
+    auto out = std::string(str);
+    if (out.size() > 0) out[0] = (char) std::toupper(out[0]);
+    return out;
+}
+
+static const std::string lower(const std::string& str) {
+    auto out = std::string(str);
+    for (auto& it : out) it = (char) std::tolower(it);
+    return out;
+}
+
+/*
+    Props
+
+    A prop is exposed as a plain property when it holds a single scalar, and as
+    accessor functions when it holds a node or a collection.
+*/
+
+enum class Kind {
+    TEXT,
+    VALUE,
+    EXISTS,
+    CHOICE,
+    RULE
+};
+
+static Kind prop_kind(const semantics::Prop& prop) {
+    switch (prop.variant.transforms.front().index()) {
+        case 0: return Kind::TEXT;
+        case 1: return Kind::VALUE;
+        case 2: return Kind::EXISTS;
+        case 3: return Kind::CHOICE;
+        case 4: return Kind::RULE;
+    }
+    return Kind::RULE;
+}
+
+static const semantics::RuleTransform& prop_rule(const semantics::Prop& prop) {
+    return std::get<semantics::RuleTransform>(prop.variant.transforms.front());
+}
+
+static const std::string prop_enum_type(const std::string& rule, const semantics::Prop& prop) {
+    return rule + capitalize(prop.key) + "Enum";
+}
+
+// TS type of a single (not list nor map) prop
+static const std::string ts_prop_type(const std::string& rule, const semantics::Prop& prop) {
+    switch (prop_kind(prop)) {
+        case Kind::TEXT: return "string";
+        case Kind::VALUE: return "number";
+        case Kind::EXISTS: return "boolean";
+        case Kind::CHOICE: return prop_enum_type(rule, prop);
+        case Kind::RULE: return prop_rule(prop).rule;
+    }
+    return "any";
+}
+
+// TS type of a list or map element; booleans and enums are passed as numbers
+static const std::string ts_element_type(const semantics::Prop& prop) {
+    switch (prop_kind(prop)) {
+        case Kind::TEXT: return "string";
+        case Kind::VALUE: return "number";
+        case Kind::EXISTS: return "number";
+        case Kind::CHOICE: return "number";
+        case Kind::RULE: return prop_rule(prop).rule;
+    }
+    return "any";
+}
+
+// C++ type of a list or map element; booleans and enums are passed as numbers
+static const std::string cpp_element_type(const std::string& langname, const semantics::Prop& prop) {
+    switch (prop_kind(prop)) {
+        case Kind::TEXT: return "std::string";
+        case Kind::VALUE: return "int";
+        case Kind::EXISTS: return "int";
+        case Kind::CHOICE: return "int";
+        case Kind::RULE: return langname + "::" + prop_rule(prop).rule + '*';
+    }
+    return "int";
+}
+
+static const std::string cpp_element_default(const semantics::Prop& prop) {
+    switch (prop_kind(prop)) {
+        case Kind::TEXT: return "\"\"";
+        case Kind::RULE: return "nullptr";
+        default: return "0";
+    }
+}
+
+/*
+    Accessors
+*/
+
+static const std::string vector_name(const std::string& type) {
+    auto name = std::string(type);
+    name = name.substr(name.find_last_of(':') + 1);
+    if (name.size() > 0 && name.back() == '*') name.pop_back();
+    return name + "Vector";
+}
+
+static const std::string accessor_name(const std::string& langname, const std::string& rule, const std::string& suffix) {
+    return langname + '_' + lower(rule) + '_' + suffix;
+}
+
+static const std::string write_accessor(const std::string& langname, const std::string& rule_name, const semantics::Prop& prop) {
+    std::ostringstream ss;
+    const std::string node = "const " + langname + "::" + rule_name + "& node";
+    const std::string fn = accessor_name(langname, rule_name, prop.key);
+
+    switch (prop.cardinality) {
+        case semantics::Prop::LIST: {
+            if (prop_kind(prop) == Kind::RULE) {
+                ss << "auto " << fn << '(' << node << ") { return node." << prop.key << "; }" << std::endl;
+                break;
+            }
+            const std::string element = cpp_element_type(langname, prop);
+            ss << "std::vector<" << element << "> " << fn << '(' << node << ") {" << std::endl;
+            ss << "  std::vector<" << element << "> out;" << std::endl;
+            ss << "  for (const auto& it : node." << prop.key << ") out.push_back(it);" << std::endl;
+            ss << "  return out;" << std::endl;
+            ss << '}' << std::endl;
+            break;
+        }
+        case semantics::Prop::MAP: {
+            const std::string element = cpp_element_type(langname, prop);
+            ss << "std::vector<std::string> " << fn << "_keys(" << node << ") {" << std::endl;
+            ss << "  std::vector<std::string> out;" << std::endl;
+            ss << "  for (const auto& it : node." << prop.key << ") out.push_back(it.first);" << std::endl;
+            ss << "  return out;" << std::endl;
+            ss << '}' << std::endl;
+            ss << element << ' ' << fn << "_at(" << node << ", const std::string& key) {" << std::endl;
+            ss << "  const auto it = node." << prop.key << ".find(key);" << std::endl;
+            ss << "  if (it == node." << prop.key << ".end()) return " << cpp_element_default(prop) << ';' << std::endl;
+            ss << "  return it->second;" << std::endl;
+            ss << '}' << std::endl;
+            break;
+        }
+        default: {
+            ss << "auto " << fn << '(' << node << ") { return node." << prop.key << "; }" << std::endl;
+            break;
+        }
+    }
+    return ss.str();
+}
+
+static const std::string write_ruleset_accessors(const std::string& langname, const semantics::Ruleset& ruleset) {
+    std::ostringstream ss;
+    const std::string node = "const " + langname + "::" + ruleset.name + "& node";
+
+    ss << "std::string " << accessor_name(langname, ruleset.name, "kind") << '(' << node << ") {" << std::endl;
+    ss << "  switch (node.node.index()) {" << std::endl;
+    for (size_t i = 0; i < ruleset.rules.size(); i++) {
+        ss << "    case " << i << ": return \"" << ruleset.rules[i] << "\";" << std::endl;
+    }
+    ss << "  }" << std::endl;
+    ss << "  return \"\";" << std::endl;
+    ss << '}' << std::endl;
+
+    for (size_t i = 0; i < ruleset.rules.size(); i++) {
+        const std::string& rule = ruleset.rules[i];
+        ss << langname << "::" << rule << "* " << accessor_name(langname, ruleset.name, "as_" + lower(rule)) << '(' << node << ") {" << std::endl;
+        ss << "  const auto* it = std::get_if<" << i << ">(&node.node);" << std::endl;
+        ss << "  return it == nullptr ? nullptr : *it;" << std::endl;
+        ss << '}' << std::endl;
+    }
+    return ss.str();
+}
+
+/*
+    Bindings
+*/
+
+static const std::string write_bindings(const std::string& langname, const semantics::Schema& schema, const std::string& cpp, const std::vector<std::string>& vectors) {
+    std::ostringstream ss;
+    ss << "/* Generated by langmaker from the GSF definition. Do not edit. */" << std::endl;
+    ss << std::endl;
+    ss << "#include <emscripten/bind.h>" << std::endl;
+    ss << "#include <string>" << std::endl;
+    ss << "#include <variant>" << std::endl;
+    ss << "#include <vector>" << std::endl;
+    ss << "#include \"" << langname << ".h\"" << std::endl;
+    ss << std::endl;
+    ss << "using namespace emscripten;" << std::endl;
+    ss << std::endl;
+    ss << "namespace {" << std::endl;
+    ss << std::endl;
+
+    ss << "/* CST */" << std::endl;
+    ss << std::endl;
+    ss << "std::vector<CSTNode*> cst_children(const CSTNode& node) {" << std::endl;
+    ss << "  std::vector<CSTNode*> out;" << std::endl;
+    ss << "  for (size_t i = 0; i < node.children.size(); i++) out.push_back(const_cast<CSTNode*>(&node.children[i]));" << std::endl;
+    ss << "  return out;" << std::endl;
+    ss << '}' << std::endl;
+    ss << std::endl;
+    ss << "std::vector<CSTError> cst_errors(const CSTNode& node) { return node.errors; }" << std::endl;
+    ss << "std::string cst_text(const CSTNode& node, const std::string& input) { return node.text(input); }" << std::endl;
+    ss << "std::string cst_to_str(const CSTNode& node, const std::string& input) { return node.to_str(input); }" << std::endl;
+    ss << "std::string cst_to_json(const CSTNode& node, const std::string& input) { return node.to_json(input); }" << std::endl;
+    ss << std::endl;
+
+    ss << "/* AST */" << std::endl;
+    ss << std::endl;
+    ss << "std::vector<ASTError> ast_errors(const ASTNode& node) { return node.errors; }" << std::endl;
+    ss << "std::vector<ASTError> ast_all_errors(const ASTNode& node) { return node.all_errors(); }" << std::endl;
+    ss << std::endl;
+
+    ss << "/* Entry points */" << std::endl;
+    ss << std::endl;
+    ss << langname << "::" << schema.root->name << "* parse(const std::string& input) {" << std::endl;
+    ss << "  return new " << langname << "::" << schema.root->name << '(' << langname << "::build(input));" << std::endl;
+    ss << '}' << std::endl;
+    ss << "CSTNode* parse_cst(const std::string& input) { return new CSTNode(" << langname << "::parse(input)); }" << std::endl;
+    ss << std::endl;
+
+    if (cpp.size() > 0) {
+        ss << "/* Accessors */" << std::endl;
+        ss << std::endl;
+        ss << cpp;
+        ss << std::endl;
+    }
+
+    ss << "} // namespace" << std::endl;
+    ss << std::endl;
+
+    // > bindings
+
+    ss << "EMSCRIPTEN_BINDINGS(" << langname << ") {" << std::endl;
+    ss << std::endl;
+
+    ss << "  enum_<CSTNode::Kind>(\"CSTKind\")" << std::endl;
+    ss << "    .value(\"GRAMMAR\", CSTNode::Kind::GRAMMAR)" << std::endl;
+    ss << "    .value(\"LITERAL\", CSTNode::Kind::LITERAL)" << std::endl;
+    ss << "    .value(\"GROUP\", CSTNode::Kind::GROUP)" << std::endl;
+    ss << "    .value(\"RULE\", CSTNode::Kind::RULE);" << std::endl;
+    ss << std::endl;
+    ss << "  enum_<CSTError::Code>(\"CSTErrorCode\")" << std::endl;
+    ss << "    .value(\"REQUIRED_TERM\", CSTError::Code::REQUIRED_TERM)" << std::endl;
+    ss << "    .value(\"PARSING_FAILED\", CSTError::Code::PARSING_FAILED);" << std::endl;
+    ss << std::endl;
+    ss << "  enum_<ASTError::Kind>(\"ASTErrorKind\")" << std::endl;
+    ss << "    .value(\"SYNTAX\", ASTError::Kind::SYNTAX)" << std::endl;
+    ss << "    .value(\"SEMANTICS\", ASTError::Kind::SEMANTICS);" << std::endl;
+    ss << std::endl;
+
+    // > choice enums
+
+    for (const auto& rule : schema.rules) {
+        if (rule.index() != 0) continue;
+        const auto& it = std::get<semantics::Rule>(rule);
+        for (const auto& prop : it.props) {
+            if (prop.second.cardinality != semantics::Prop::SINGLE) continue;
+            if (prop_kind(prop.second) != Kind::CHOICE) continue;
+            const auto& shaper = std::get<semantics::ChoiceTransform>(prop.second.variant.transforms.front()).shaper;
+            const std::string type = langname + "::" + it.name + "::" + capitalize(prop.second.key) + "Enum";
+            ss << "  enum_<" << type << ">(\"" << prop_enum_type(it.name, prop.second) << "\")" << std::endl;
+            for (const auto& label : shaper.props) {
+                ss << "    .value(\"" << label.first << "\", " << type << "::" << label.first << ')' << std::endl;
+            }
+            ss << "    .value(\"NONE\", " << type << "::NONE);" << std::endl;
+            ss << std::endl;
+        }
+    }
+
+    // > value objects
+
+    ss << "  value_object<CSTError>(\"CSTError\")" << std::endl;
+    ss << "    .field(\"code\", &CSTError::code)" << std::endl;
+    ss << "    .field(\"pos\", &CSTError::pos)" << std::endl;
+    ss << "    .field(\"pi\", &CSTError::pi)" << std::endl;
+    ss << "    .field(\"ti\", &CSTError::ti)" << std::endl;
+    ss << "    .field(\"message\", &CSTError::message);" << std::endl;
+    ss << std::endl;
+    ss << "  value_object<ASTError>(\"ASTError\")" << std::endl;
+    ss << "    .field(\"kind\", &ASTError::kind)" << std::endl;
+    ss << "    .field(\"pos\", &ASTError::pos)" << std::endl;
+    ss << "    .field(\"message\", &ASTError::message);" << std::endl;
+    ss << std::endl;
+
+    // > vectors
+
+    ss << "  register_vector<CSTNode*>(\"CSTNodeVector\");" << std::endl;
+    ss << "  register_vector<CSTError>(\"CSTErrorVector\");" << std::endl;
+    ss << "  register_vector<ASTError>(\"ASTErrorVector\");" << std::endl;
+    for (const auto& it : vectors) {
+        if (it == "std::string") { ss << "  register_vector<std::string>(\"StringVector\");" << std::endl; continue; }
+        if (it == "int") { ss << "  register_vector<int>(\"IntVector\");" << std::endl; continue; }
+        ss << "  register_vector<" << it << ">(\"" << vector_name(it) << "\");" << std::endl;
+    }
+    ss << std::endl;
+
+    // > CST class
+
+    ss << "  class_<CSTNode>(\"CSTNode\")" << std::endl;
+    ss << "    .property(\"kind\", &CSTNode::kind)" << std::endl;
+    ss << "    .property(\"rule\", &CSTNode::rule)" << std::endl;
+    ss << "    .property(\"term\", &CSTNode::term)" << std::endl;
+    ss << "    .property(\"start\", &CSTNode::start)" << std::endl;
+    ss << "    .property(\"end\", &CSTNode::end)" << std::endl;
+    ss << "    .function(\"children\", &cst_children)" << std::endl;
+    ss << "    .function(\"errors\", &cst_errors)" << std::endl;
+    ss << "    .function(\"text\", &cst_text)" << std::endl;
+    ss << "    .function(\"toStr\", &cst_to_str)" << std::endl;
+    ss << "    .function(\"toJson\", &cst_to_json);" << std::endl;
+    ss << std::endl;
+
+    // > AST base class
+
+    ss << "  class_<ASTNode>(\"ASTNode\")" << std::endl;
+    ss << "    .function(\"toStr\", +[](const ASTNode& node) -> std::string { return node.to_str(); })" << std::endl;
+    ss << "    .function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })" << std::endl;
+    ss << "    .function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })" << std::endl;
+    ss << "    .function(\"errors\", &ast_errors)" << std::endl;
+    ss << "    .function(\"allErrors\", &ast_all_errors);" << std::endl;
+    ss << std::endl;
+
+    // > node classes
+
+    for (const auto& rule : schema.rules) {
+        if (rule.index() == 0) {
+            const auto& it = std::get<semantics::Rule>(rule);
+            ss << "  class_<" << langname << "::" << it.name << ", base<ASTNode>>(\"" << it.name << "\")" << std::endl;
+            for (const auto& prop : it.props) {
+                const auto& it2 = prop.second;
+                if (it2.cardinality == semantics::Prop::MAP) {
+                    ss << "    .function(\"" << it2.key << "Keys\", &" << accessor_name(langname, it.name, it2.key + "_keys") << ')' << std::endl;
+                    if (prop_kind(it2) == Kind::RULE) {
+                        ss << "    .function(\"" << it2.key << "At\", &" << accessor_name(langname, it.name, it2.key + "_at") << ", allow_raw_pointers())" << std::endl;
+                    }
+                    else {
+                        ss << "    .function(\"" << it2.key << "At\", &" << accessor_name(langname, it.name, it2.key + "_at") << ')' << std::endl;
+                    }
+                    continue;
+                }
+                if (it2.cardinality == semantics::Prop::LIST) {
+                    ss << "    .function(\"" << it2.key << "\", &" << accessor_name(langname, it.name, it2.key) << ')' << std::endl;
+                    continue;
+                }
+                if (prop_kind(it2) == Kind::RULE) {
+                    ss << "    .function(\"" << it2.key << "\", &" << accessor_name(langname, it.name, it2.key) << ", allow_raw_pointers())" << std::endl;
+                    continue;
+                }
+                ss << "    .property(\"" << it2.key << "\", &" << langname << "::" << it.name << "::" << it2.key << ')' << std::endl;
+            }
+            ss << "    ;" << std::endl;
+            ss << std::endl;
+            continue;
+        }
+
+        const auto& it = std::get<semantics::Ruleset>(rule);
+        ss << "  class_<" << langname << "::" << it.name << ", base<ASTNode>>(\"" << it.name << "\")" << std::endl;
+        ss << "    .function(\"kind\", &" << accessor_name(langname, it.name, "kind") << ')' << std::endl;
+        for (const auto& alt : it.rules) {
+            ss << "    .function(\"as" << capitalize(alt) << "\", &" << accessor_name(langname, it.name, "as_" + lower(alt)) << ", allow_raw_pointers())" << std::endl;
+        }
+        ss << "    ;" << std::endl;
+        ss << std::endl;
+    }
+
+    // > root rule
+
+    ss << "  class_<" << langname << "::" << schema.root->name << ", base<ASTNode>>(\"" << schema.root->name << "\")" << std::endl;
+    for (const auto& prop : schema.root->props) {
+        const auto& it = prop.second;
+        if (it.cardinality == semantics::Prop::MAP) {
+            ss << "    .function(\"" << it.key << "Keys\", &" << accessor_name(langname, schema.root->name, it.key + "_keys") << ')' << std::endl;
+            if (prop_kind(it) == Kind::RULE) {
+                ss << "    .function(\"" << it.key << "At\", &" << accessor_name(langname, schema.root->name, it.key + "_at") << ", allow_raw_pointers())" << std::endl;
+            }
+            else {
+                ss << "    .function(\"" << it.key << "At\", &" << accessor_name(langname, schema.root->name, it.key + "_at") << ')' << std::endl;
+            }
+            continue;
+        }
+        if (it.cardinality == semantics::Prop::LIST) {
+            ss << "    .function(\"" << it.key << "\", &" << accessor_name(langname, schema.root->name, it.key) << ')' << std::endl;
+            continue;
+        }
+        if (prop_kind(it) == Kind::RULE) {
+            ss << "    .function(\"" << it.key << "\", &" << accessor_name(langname, schema.root->name, it.key) << ", allow_raw_pointers())" << std::endl;
+            continue;
+        }
+        ss << "    .property(\"" << it.key << "\", &" << langname << "::" << schema.root->name << "::" << it.key << ')' << std::endl;
+    }
+    ss << "    ;" << std::endl;
+    ss << std::endl;
+
+    // > entry points
+
+    ss << "  function(\"parse\", &parse, allow_raw_pointers());" << std::endl;
+    ss << "  function(\"parseCst\", &parse_cst, allow_raw_pointers());" << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+/*
+    Typescript
+*/
+
+static const std::string write_ts_node(const semantics::Rule& rule) {
+    std::ostringstream ss;
+    ss << "export interface " << rule.name << " extends ASTNode {" << std::endl;
+    for (const auto& prop : rule.props) {
+        const auto& it = prop.second;
+        if (it.cardinality == semantics::Prop::MAP) {
+            ss << "  " << it.key << "Keys(): Vector<string>;" << std::endl;
+            ss << "  " << it.key << "At(key: string): " << ts_element_type(it) << (prop_kind(it) == Kind::RULE ? " | null" : "") << ';' << std::endl;
+            continue;
+        }
+        if (it.cardinality == semantics::Prop::LIST) {
+            ss << "  " << it.key << "(): Vector<" << ts_element_type(it) << ">;" << std::endl;
+            continue;
+        }
+        if (prop_kind(it) == Kind::RULE) {
+            ss << "  " << it.key << "(): " << ts_prop_type(rule.name, it) << " | null;" << std::endl;
+            continue;
+        }
+        ss << "  " << it.key << ": " << ts_prop_type(rule.name, it) << ';' << std::endl;
+    }
+    ss << "}" << std::endl;
+    return ss.str();
+}
+
+static const std::string write_ts_ruleset(const semantics::Ruleset& ruleset) {
+    std::ostringstream ss;
+    ss << "export interface " << ruleset.name << " extends ASTNode {" << std::endl;
+    ss << "  kind(): ";
+    for (size_t i = 0; i < ruleset.rules.size(); i++) {
+        if (i > 0) ss << " | ";
+        ss << '"' << ruleset.rules[i] << '"';
+    }
+    ss << " | \"\";" << std::endl;
+    for (const auto& it : ruleset.rules) {
+        ss << "  as" << capitalize(it) << "(): " << it << " | null;" << std::endl;
+    }
+    ss << "}" << std::endl;
+    return ss.str();
+}
+
+static const std::string write_ts(const std::string& langname, const semantics::Schema& schema) {
+    std::ostringstream ss;
+    ss << "/* Generated by langmaker from the GSF definition. Do not edit. */" << std::endl;
+    ss << std::endl;
+    ss << "export enum CSTKind { GRAMMAR = 0, LITERAL = 1, GROUP = 2, RULE = 3 }" << std::endl;
+    ss << std::endl;
+    ss << "export enum CSTErrorCode { REQUIRED_TERM = 0, PARSING_FAILED = 1 }" << std::endl;
+    ss << std::endl;
+    ss << "export enum ASTErrorKind { SYNTAX = 0, SEMANTICS = 1 }" << std::endl;
+    ss << std::endl;
+
+    for (const auto& rule : schema.rules) {
+        if (rule.index() != 0) continue;
+        const auto& it = std::get<semantics::Rule>(rule);
+        for (const auto& prop : it.props) {
+            if (prop.second.cardinality != semantics::Prop::SINGLE) continue;
+            if (prop_kind(prop.second) != Kind::CHOICE) continue;
+            const auto& shaper = std::get<semantics::ChoiceTransform>(prop.second.variant.transforms.front()).shaper;
+            ss << "export enum " << prop_enum_type(it.name, prop.second) << " { ";
+            for (size_t i = 0; i < shaper.props.size(); i++) {
+                ss << shaper.props[i].first << " = " << i << ", ";
+            }
+            ss << "NONE = " << shaper.props.size() << " }" << std::endl;
+            ss << std::endl;
+        }
+    }
+
+    ss << "/** Handle over a C++ vector, call delete() when you are done with it. */" << std::endl;
+    ss << "export interface Vector<T> {" << std::endl;
+    ss << "  size(): number;" << std::endl;
+    ss << "  get(index: number): T;" << std::endl;
+    ss << "  delete(): void;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+    ss << "export interface CSTError {" << std::endl;
+    ss << "  code: CSTErrorCode;" << std::endl;
+    ss << "  pos: number;" << std::endl;
+    ss << "  pi: number;" << std::endl;
+    ss << "  ti: number;" << std::endl;
+    ss << "  message: string;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+    ss << "export interface ASTError {" << std::endl;
+    ss << "  kind: ASTErrorKind;" << std::endl;
+    ss << "  pos: number;" << std::endl;
+    ss << "  message: string;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+    ss << "export interface CSTNode {" << std::endl;
+    ss << "  kind: CSTKind;" << std::endl;
+    ss << "  rule: string;" << std::endl;
+    ss << "  term: number;" << std::endl;
+    ss << "  start: number;" << std::endl;
+    ss << "  end: number;" << std::endl;
+    ss << "  children(): Vector<CSTNode>;" << std::endl;
+    ss << "  errors(): Vector<CSTError>;" << std::endl;
+    ss << "  /** input: the string that was given to parseCst() */" << std::endl;
+    ss << "  text(input: string): string;" << std::endl;
+    ss << "  toStr(input: string): string;" << std::endl;
+    ss << "  toJson(input: string): string;" << std::endl;
+    ss << "  delete(): void;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+    ss << "export interface ASTNode {" << std::endl;
+    ss << "  toStr(): string;" << std::endl;
+    ss << "  toJson(): string;" << std::endl;
+    ss << "  hasErrors(): boolean;" << std::endl;
+    ss << "  errors(): Vector<ASTError>;" << std::endl;
+    ss << "  allErrors(): Vector<ASTError>;" << std::endl;
+    ss << "  delete(): void;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+
+    for (const auto& rule : schema.rules) {
+        switch (rule.index()) {
+            case 0: ss << write_ts_node(std::get<semantics::Rule>(rule)); break;
+            case 1: ss << write_ts_ruleset(std::get<semantics::Ruleset>(rule)); break;
+        }
+        ss << std::endl;
+    }
+    ss << write_ts_node(*schema.root) << std::endl;
+
+    ss << "export interface " << capitalize(langname) << " {" << std::endl;
+    ss << "  /** Parses the input and returns the AST root. */" << std::endl;
+    ss << "  parse(input: string): " << schema.root->name << ';' << std::endl;
+    ss << "  /** Parses the input and returns the CST root. */" << std::endl;
+    ss << "  parseCst(input: string): CSTNode;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
+    ss << "/** Loads " << langname << ".mjs (and " << langname << ".wasm) and returns the typed module. */" << std::endl;
+    ss << "export default async function load(module: string = \"./" << langname << ".mjs\"): Promise<" << capitalize(langname) << "> {" << std::endl;
+    ss << "  const factory = (await import(module)) as { default: () => Promise<unknown> };" << std::endl;
+    ss << "  return (await factory.default()) as " << capitalize(langname) << ';' << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+/*
+    Module
+*/
+
+const wasm::res_t wasm::write_module(const std::string& langname, const semantics::Schema& schema) {
+    if (!schema.root.has_value()) {
+        return {
+            .code = wasm::res_t::Code::NO_ROOT_RULE,
+            .cpp = "",
+            .ts = ""
+        };
+    }
+
+    // registered vectors: the element types returned by the accessors
+    std::vector<std::string> vectors = {};
+    std::ostringstream accessors;
+
+    const auto write_rule_accessors = [&](const semantics::Rule& rule) {
+        for (const auto& prop : rule.props) {
+            const auto& it = prop.second;
+            if (it.cardinality == semantics::Prop::SINGLE && prop_kind(it) != Kind::RULE) continue;
+            accessors << write_accessor(langname, rule.name, it);
+            if (it.cardinality == semantics::Prop::MAP) {
+                vectors.push_back("std::string");
+                continue;
+            }
+            if (it.cardinality == semantics::Prop::LIST) {
+                vectors.push_back(cpp_element_type(langname, it));
+            }
+        }
+    };
+
+    for (const auto& rule : schema.rules) {
+        if (rule.index() == 0) {
+            write_rule_accessors(std::get<semantics::Rule>(rule));
+            continue;
+        }
+        accessors << write_ruleset_accessors(langname, std::get<semantics::Ruleset>(rule));
+    }
+    write_rule_accessors(*schema.root);
+
+    std::vector<std::string> unique;
+    for (const auto& it : vectors) {
+        if (std::find(unique.begin(), unique.end(), it) != unique.end()) continue;
+        unique.push_back(it);
+    }
+
+    return {
+        .code = wasm::res_t::Code::OK,
+        .cpp = write_bindings(langname, schema, accessors.str(), unique),
+        .ts = write_ts(langname, schema)
+    };
+}

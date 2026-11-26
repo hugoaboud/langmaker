@@ -20,6 +20,7 @@ set(SEMANTICS_SOURCES
 
 set(MAIN_SOURCES
     src/bundler.cpp
+    src/wasm.cpp
 )
 
 # Tool: Make Semantics Parser (make-semantics)
