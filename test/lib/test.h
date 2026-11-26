@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iostream>
 #include <sstream>
 #define __OK "\033[32mOK\033[0m"
 #define __ERROR "\033[31mERROR\033[0m"

@@ -1,18 +1,48 @@
 #include "semantics/parser.h"
 
 #include "syntax/impl.h"
-const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_letter(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_word(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_ws(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_value(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_value_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_value_0_2(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_rule(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_declaration(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_declaration_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_number(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_word(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_selector(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_selector_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_term(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_term_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_term_0_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_shaper(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_shaper_2(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_grammar(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_grammar_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_transformer(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_transformer_8(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_ast(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_ast_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_root(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_single_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_list_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_map_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_variant(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_variant_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_ruleset(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_ruleset_5(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_value(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_letter(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_cst(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+
+_STX_RULE(ws,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    ch == 160 || ch == 32 || ch == 9,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\160\\32\\9]", "ws")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\160\\32\\9]")
+)
 
 _STX_RULE(eol,RULE,
   if (ti == 0) _STX_TERM_RULE(ws,0,
@@ -30,15 +60,16 @@ _STX_RULE(eol,RULE,
  if (ti <= 1) _STX__ERROR_REQUIRED("[\\10\\13\\0]")
 )
 
-_STX_RULE(letter,RULE,
+_STX_RULE(number,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
-    (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\97-\\122\\65-\\90]", "letter")
+    (ch >= 48 && ch <= 57),
+    _STX__AFTER_ONE_OR_N,
+    _STX__ELSE_MANY(0)
+    _STX__ELSE_REQUIRED_STOP("[\\48-\\57]", "number")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\97-\\122\\65-\\90]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\48-\\57]")
 )
 
 _STX_RULE(word,RULE,
@@ -53,206 +84,726 @@ _STX_RULE(word,RULE,
  if (ti <= 0) _STX__ERROR_REQUIRED("letter")
 )
 
-_STX_RULE(ws,RULE,
-  if (ti == 0) _STX_TERM_CHARMAP(0,
-    ch == 160 || ch == 32 || ch == 9,
+_STX_RULE(selector,RULE,
+  if (ti == 0) _STX_TERM_RULE(term,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "selector", "term"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\160\\32\\9]", "ws")
+    _STX__ELSE_REQUIRED_STOP("term", "selector")
+  )
+  if (ti == 1) _STX_TERM_RULE(selector_1,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "selector", "Group"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\160\\32\\9]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("term")
 )
 
-_STX_RULE(value,RULE,
-  if (ti == 0) _STX_TERM_RULE(value_0,0,
+_STX_RULE(selector_1,GROUP,
+  if (ti == 0) _STX_TERM_LITERAL(0, ".", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'.'", "selector_1")
+  )
+  if (ti == 1) _STX_TERM_RULE(term,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "selector_1", "term"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("term", "selector_1")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'.'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("term")
+)
+
+_STX_RULE(term,RULE,
+  if (ti == 0) _STX_TERM_RULE(term_0,0,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_LITERAL(2, "#", 1,
+  if (ti == 2) _STX_TERM_RULE(number,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "term", "number"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'#'", "value")
+    _STX__ELSE_REQUIRED_STOP("number", "term")
   )
   else break;
 ,
-if (i == start) _STX__ERROR_REQUIRED("value")
+if (i == start) _STX__ERROR_REQUIRED("term")
 )
 
-_STX_RULE(value_0,GROUP,
-  if (ti == 0) _STX_TERM_LITERAL(0, "#", 1,
-    _STX__AFTER_OPTIONAL,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 1) _STX_TERM_RULE(word,1,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "value_0", "word"),
+_STX_RULE(term_0,GROUP,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "term_0", "word"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("word", "value_0")
+    _STX__ELSE_REQUIRED_STOP("word", "term_0")
   )
-  if (ti == 2) _STX_TERM_RULE(value_0_2,2,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "value_0", "Group"),
+  if (ti == 1) _STX_TERM_RULE(term_0_1,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "term_0", "Group"),
     _STX__AFTER_OPTIONAL,
     _STX__ELSE_OPTIONAL()
   )
   else break;
 ,
- if (ti <= 1) _STX__ERROR_REQUIRED("word")
+ if (ti <= 0) _STX__ERROR_REQUIRED("word")
 )
 
-_STX_RULE(value_0_2,GROUP,
+_STX_RULE(term_0_1,GROUP,
   if (ti == 0) _STX_TERM_LITERAL(0, "[", 1,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'['", "value_0_2")
+    _STX__ELSE_REQUIRED_STOP("'['", "term_0_1")
   )
-  if (ti == 1) _STX_TERM_LITERAL(1, "]", 1,
+  if (ti == 1) _STX_TERM_RULE(number,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "term_0_1", "number"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("']'", "value_0_2")
+    _STX__ELSE_REQUIRED_STOP("number", "term_0_1")
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "]", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("']'", "term_0_1")
   )
   else break;
 ,
  if (ti <= 0) _STX__ERROR_REQUIRED("'['")
- else if (ti <= 1) _STX__ERROR_REQUIRED("']'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("number")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("']'")
+)
+
+_STX_RULE(shaper,RULE,
+  if (ti == 0) _STX_TERM_LITERAL(0, "{", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'{'", "shaper")
+  )
+  if (ti == 1) _STX_TERM_RULE(eol,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "shaper", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "shaper")
+  )
+  if (ti == 2) _STX_TERM_RULE(shaper_2,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(2, "Group", false), "shaper", "Group"),
+    _STX__AFTER_ONE_OR_N,
+    _STX__ELSE_MANY(2)
+    _STX__ELSE_REQUIRED_STOP("Group", "shaper")
+  )
+  if (ti == 3) _STX_TERM_RULE(ws,3,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "shaper", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 4) _STX_TERM_LITERAL(4, "}", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'}'", "shaper")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'{'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("eol")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("Group")
+ else if (ti <= 4) _STX__ERROR_REQUIRED("'}'")
+)
+
+_STX_RULE(shaper_2,GROUP,
+  if (ti == 0) _STX_TERM_RULE(ws,0,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "shaper_2", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 1) _STX_TERM_RULE(word,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "shaper_2", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "shaper_2")
+  )
+  if (ti == 2) _STX_TERM_RULE(ws,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "shaper_2", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_LITERAL(3, ":", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("':'", "shaper_2")
+  )
+  if (ti == 4) _STX_TERM_RULE(ws,4,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "shaper_2", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 5) _STX_TERM_RULE(cst,5,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "shaper_2", "cst"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("cst", "shaper_2")
+  )
+  if (ti == 6) _STX_TERM_RULE(eol,6,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "shaper_2", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "shaper_2")
+  )
+  else break;
+,
+ if (ti <= 1) _STX__ERROR_REQUIRED("word")
+ else if (ti <= 3) _STX__ERROR_REQUIRED("':'")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("cst")
+ else if (ti <= 6) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(grammar,GRAMMAR,
+  if (ti == 0) _STX_TERM_RULE(grammar_0,0,
+    _STX__ON_ERROR_NONFAIL(GRAMMAR,_STX__ON_ERROR_MOD_MANY(0, "Group", true), "grammar", "Group"),
+    _STX__AFTER_ONE_OR_N,
+    _STX__ELSE_MANY(0)
+    _STX__ELSE_REQUIRED_STOP("Group", "grammar")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+)
+
+_STX_RULE(grammar_0,GROUP,
+  if (ti == 0) _STX_TERM_RULE(rule,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(ruleset,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "grammar_0", "ruleset"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("ruleset", "grammar_0")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("grammar_0")
+)
+
+_STX_RULE(transformer,RULE,
+  if (ti == 0) _STX_TERM_LITERAL(0, "text_of", 7,
+break;
+,
+ti += 2; continue;
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "value_of", 8,
+break;
+,
+ti += 2; continue;
+  )
+  if (ti == 4) _STX_TERM_LITERAL(4, "exists", 6,
+break;
+,
+ti += 2; continue;
+  )
+  if (ti == 6) _STX_TERM_LITERAL(6, "choice", 6,
+break;
+,
+ti += 2; continue;
+  )
+  if (ti == 8) _STX_TERM_RULE(transformer_8,8,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "transformer", "Group"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("Group", "transformer")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("transformer")
+)
+
+_STX_RULE(transformer_8,GROUP,
+  if (ti == 0) _STX_TERM_LITERAL(0, "#", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'#'", "transformer_8")
+  )
+  if (ti == 1) _STX_TERM_RULE(word,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "transformer_8", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "transformer_8")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'#'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("word")
+)
+
+_STX_RULE(ast,RULE,
+  if (ti == 0) _STX_TERM_RULE(ast_0,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "ast", "Group"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("Group", "ast")
+  )
+  if (ti == 1) _STX_TERM_RULE(ws,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "ast", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, ":", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("':'", "ast")
+  )
+  if (ti == 3) _STX_TERM_RULE(eol,3,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "ast", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "ast")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("':'")
+ else if (ti <= 3) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(ast_0,GROUP,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(root,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "ast_0", "root"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("root", "ast_0")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("ast_0")
+)
+
+_STX_RULE(root,RULE,
+  if (ti == 0) _STX_TERM_LITERAL(0, "[", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'['", "root")
+  )
+  if (ti == 1) _STX_TERM_RULE(ws,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "root", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 2) _STX_TERM_RULE(word,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "root", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "root")
+  )
+  if (ti == 3) _STX_TERM_RULE(ws,3,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "root", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 4) _STX_TERM_LITERAL(4, "]", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("']'", "root")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'['")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("word")
+ else if (ti <= 4) _STX__ERROR_REQUIRED("']'")
+)
+
+_STX_RULE(single_prop,RULE,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "single_prop", "word"),
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, "?", 1,
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 2) _STX_TERM_RULE(ws,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "single_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_LITERAL(3, "=", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'='", "single_prop")
+  )
+  if (ti == 4) _STX_TERM_RULE(ws,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "single_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 5) _STX_TERM_RULE(variant,5,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "single_prop", "variant"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("variant", "single_prop")
+  )
+  if (ti == 6) _STX_TERM_RULE(eol,6,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "single_prop", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "single_prop")
+  )
+  else break;
+,
+ if (ti <= 3) _STX__ERROR_REQUIRED("'='")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("variant")
+ else if (ti <= 6) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(list_prop,RULE,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "list_prop", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "list_prop")
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, "[", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'['", "list_prop")
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "]", 1,
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_LITERAL(3, "?", 1,
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 4) _STX_TERM_RULE(ws,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "list_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 5) _STX_TERM_LITERAL(5, "=", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'='", "list_prop")
+  )
+  if (ti == 6) _STX_TERM_RULE(ws,6,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "list_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 7) _STX_TERM_RULE(variant,7,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "list_prop", "variant"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("variant", "list_prop")
+  )
+  if (ti == 8) _STX_TERM_RULE(eol,8,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "list_prop", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "list_prop")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("word")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("'['")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("'='")
+ else if (ti <= 7) _STX__ERROR_REQUIRED("variant")
+ else if (ti <= 8) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(map_prop,RULE,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "map_prop", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "map_prop")
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, "{", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'{'", "map_prop")
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "}", 1,
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_LITERAL(3, "?", 1,
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 4) _STX_TERM_RULE(ws,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "map_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 5) _STX_TERM_LITERAL(5, "=", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'='", "map_prop")
+  )
+  if (ti == 6) _STX_TERM_RULE(ws,6,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "map_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 7) _STX_TERM_LITERAL(7, "{", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'{'", "map_prop")
+  )
+  if (ti == 8) _STX_TERM_RULE(ws,8,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "map_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 9) _STX_TERM_RULE(selector,9,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "map_prop", "selector"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("selector", "map_prop")
+  )
+  if (ti == 10) _STX_TERM_RULE(ws,10,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "map_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 11) _STX_TERM_LITERAL(11, "}", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'}'", "map_prop")
+  )
+  if (ti == 12) _STX_TERM_RULE(ws,12,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "map_prop", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 13) _STX_TERM_RULE(variant,13,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "map_prop", "variant"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("variant", "map_prop")
+  )
+  if (ti == 14) _STX_TERM_RULE(eol,14,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "map_prop", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "map_prop")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("word")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("'{'")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("'='")
+ else if (ti <= 7) _STX__ERROR_REQUIRED("'{'")
+ else if (ti <= 9) _STX__ERROR_REQUIRED("selector")
+ else if (ti <= 11) _STX__ERROR_REQUIRED("'}'")
+ else if (ti <= 13) _STX__ERROR_REQUIRED("variant")
+ else if (ti <= 14) _STX__ERROR_REQUIRED("eol")
 )
 
 _STX_RULE(prop,RULE,
-  if (ti == 0) _STX_TERM_RULE(word,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "prop", "word"),
+  if (ti == 0) _STX_TERM_RULE(single_prop,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(list_prop,2,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 4) _STX_TERM_RULE(map_prop,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "prop", "map_prop"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("word", "prop")
+    _STX__ELSE_REQUIRED_STOP("map_prop", "prop")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("prop")
+)
+
+_STX_RULE(variant,RULE,
+  if (ti == 0) _STX_TERM_RULE(value,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "variant", "value"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("value", "variant")
+  )
+  if (ti == 1) _STX_TERM_RULE(variant_1,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "variant", "Group"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("value")
+)
+
+_STX_RULE(variant_1,GROUP,
+  if (ti == 0) _STX_TERM_RULE(ws,0,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "variant_1", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, "|", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'|'", "variant_1")
+  )
+  if (ti == 2) _STX_TERM_RULE(ws,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "variant_1", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_RULE(value,3,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "variant_1", "value"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("value", "variant_1")
+  )
+  else break;
+,
+ if (ti <= 1) _STX__ERROR_REQUIRED("'|'")
+ else if (ti <= 3) _STX__ERROR_REQUIRED("value")
+)
+
+_STX_RULE(ruleset,RULE,
+  if (ti == 0) _STX_TERM_RULE(word,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "ruleset", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "ruleset")
   )
   if (ti == 1) _STX_TERM_RULE(ws,1,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "prop", "ws"),
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 2) _STX_TERM_LITERAL(2, "=", 1,
+  if (ti == 2) _STX_TERM_LITERAL(2, "<", 1,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'='", "prop")
+    _STX__ELSE_REQUIRED_STOP("'<'", "ruleset")
   )
   if (ti == 3) _STX_TERM_RULE(ws,3,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "prop", "ws"),
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 4) _STX_TERM_RULE(value,4,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "prop", "value"),
+  if (ti == 4) _STX_TERM_RULE(word,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "ruleset", "word"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("value", "prop")
+    _STX__ELSE_REQUIRED_STOP("word", "ruleset")
   )
-  if (ti == 5) _STX_TERM_RULE(eol,5,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "prop", "eol"),
+  if (ti == 5) _STX_TERM_RULE(ruleset_5,5,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset", "Group"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 6) _STX_TERM_RULE(ws,6,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 7) _STX_TERM_LITERAL(7, ">", 1,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("eol", "prop")
+    _STX__ELSE_REQUIRED_STOP("'>'", "ruleset")
+  )
+  if (ti == 8) _STX_TERM_RULE(eol,8,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "ruleset", "eol"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("eol", "ruleset")
   )
   else break;
 ,
  if (ti <= 0) _STX__ERROR_REQUIRED("word")
- else if (ti <= 2) _STX__ERROR_REQUIRED("'='")
- else if (ti <= 4) _STX__ERROR_REQUIRED("value")
- else if (ti <= 5) _STX__ERROR_REQUIRED("eol")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("'<'")
+ else if (ti <= 4) _STX__ERROR_REQUIRED("word")
+ else if (ti <= 7) _STX__ERROR_REQUIRED("'>'")
+ else if (ti <= 8) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(ruleset_5,GROUP,
+  if (ti == 0) _STX_TERM_RULE(ws,0,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset_5", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, ",", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("','", "ruleset_5")
+  )
+  if (ti == 2) _STX_TERM_RULE(ws,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "ruleset_5", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_RULE(word,3,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "ruleset_5", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "ruleset_5")
+  )
+  else break;
+,
+ if (ti <= 1) _STX__ERROR_REQUIRED("','")
+ else if (ti <= 3) _STX__ERROR_REQUIRED("word")
+)
+
+_STX_RULE(value,RULE,
+  if (ti == 0) _STX_TERM_RULE(transformer,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "value", "transformer"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("transformer", "value")
+  )
+  if (ti == 1) _STX_TERM_RULE(ws,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "value", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "(", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'('", "value")
+  )
+  if (ti == 3) _STX_TERM_RULE(ws,3,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "value", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 4) _STX_TERM_RULE(cst,4,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "value", "cst"),
+    _STX__AFTER_OPTIONAL,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 5) _STX_TERM_RULE(ws,5,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "value", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 6) _STX_TERM_LITERAL(6, ")", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("')'", "value")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("transformer")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("'('")
+ else if (ti <= 6) _STX__ERROR_REQUIRED("')'")
+)
+
+_STX_RULE(letter,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\97-\\122\\65-\\90]", "letter")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\97-\\122\\65-\\90]")
 )
 
 _STX_RULE(rule,RULE,
-  if (ti == 0) _STX_TERM_RULE(word,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "word"),
+  if (ti == 0) _STX_TERM_RULE(ast,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "ast"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("word", "rule")
+    _STX__ELSE_REQUIRED_STOP("ast", "rule")
   )
-  if (ti == 1) _STX_TERM_RULE(ws,1,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "rule", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 2) _STX_TERM_LITERAL(2, "-", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'-'", "rule")
-  )
-  if (ti == 3) _STX_TERM_LITERAL(3, ">", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'>'", "rule")
-  )
-  if (ti == 4) _STX_TERM_RULE(ws,4,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "rule", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 5) _STX_TERM_RULE(word,5,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "word"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("word", "rule")
-  )
-  if (ti == 6) _STX_TERM_RULE(ws,6,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "rule", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 7) _STX_TERM_LITERAL(7, ":", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("':'", "rule")
-  )
-  if (ti == 8) _STX_TERM_RULE(ws,8,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "rule", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 9) _STX_TERM_RULE(eol,9,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "eol"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("eol", "rule")
-  )
-  else break;
-,
- if (ti <= 0) _STX__ERROR_REQUIRED("word")
- else if (ti <= 2) _STX__ERROR_REQUIRED("'-'")
- else if (ti <= 3) _STX__ERROR_REQUIRED("'>'")
- else if (ti <= 5) _STX__ERROR_REQUIRED("word")
- else if (ti <= 7) _STX__ERROR_REQUIRED("':'")
- else if (ti <= 9) _STX__ERROR_REQUIRED("eol")
-)
-
-_STX_RULE(declaration,RULE,
-  if (ti == 0) _STX_TERM_RULE(rule,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "declaration", "rule"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("rule", "declaration")
-  )
-  if (ti == 1) _STX_TERM_RULE(declaration_1,1,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(1, "Group", false), "declaration", "Group"),
+  if (ti == 1) _STX_TERM_RULE(rule_1,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(1, "Group", false), "rule", "Group"),
     _STX__AFTER_ONE_OR_N,
     _STX__ELSE_MANY(1)
-    _STX__ELSE_REQUIRED_STOP("Group", "declaration")
+    _STX__ELSE_REQUIRED_STOP("Group", "rule")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("rule")
+ if (ti <= 0) _STX__ERROR_REQUIRED("ast")
  else if (ti <= 1) _STX__ERROR_REQUIRED("Group")
 )
 
-_STX_RULE(declaration_1,GROUP,
+_STX_RULE(rule_1,GROUP,
   if (ti == 0) _STX_TERM_RULE(ws,0,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "declaration_1", "ws"),
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "rule_1", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
   if (ti == 1) _STX_TERM_RULE(prop,1,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "declaration_1", "prop"),
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "rule_1", "prop"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("prop", "declaration_1")
+    _STX__ELSE_REQUIRED_STOP("prop", "rule_1")
   )
   else break;
 ,
  if (ti <= 1) _STX__ERROR_REQUIRED("prop")
 )
 
-_STX_RULE(grammar,GRAMMAR,
-  if (ti == 0) _STX_TERM_RULE(declaration,0,
-    _STX__ON_ERROR_NONFAIL(GRAMMAR,_STX__ON_ERROR_MOD_MANY(0, "declaration", true), "grammar", "declaration"),
-    _STX__AFTER_ONE_OR_N,
-    _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("declaration", "grammar")
+_STX_RULE(cst,RULE,
+  if (ti == 0) _STX_TERM_RULE(shaper,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(selector,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "cst", "selector"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("selector", "cst")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("declaration")
+if (i == start) _STX__ERROR_REQUIRED("cst")
 )
 
 const CSTNode semantics::parse(std::string def) {

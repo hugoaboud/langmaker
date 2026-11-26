@@ -1,57 +1,200 @@
 #pragma once
 
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <variant>
+#include <vector>
 #include "ast.h"
 #include "syntax/parser.h"
 
 namespace semantics {
 
-  struct Rule;
+  struct Term {
+    const std::string rule = "";
+    const uint8_t index = 0x0;
+
+    const std::string to_str() const {
+      std::ostringstream ss;
+      if (rule.size() == 0)
+        ss << (uint16_t) index;
+      else
+        ss << rule << '[' << (uint16_t) index << ']';
+      return ss.str();
+    }
+  };
+
+  struct Selector {
+    const std::vector<Term> terms;
+
+    const std::string to_str() const {
+      std::ostringstream ss;
+      for (const auto& it : terms) {
+        ss << it.to_str();
+        if (&it != &terms.back()) ss << '.';
+      }
+      return ss.str();
+    }
+  };
+
+  struct Shaper {
+    const std::unordered_map<std::string, Selector> props;
+
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "{ ";
+      for (const auto& it : props) {
+        ss << it.first << ": " << it.second.to_str() << ", ";
+      }
+      ss << " }";
+      return ss.str();
+    }
+  };
+
+  struct CSTRef : std::variant<Selector, Shaper> {
+    const std::string to_str() const {
+      switch (index()) {
+        case 0: return std::get<Selector>(*this).to_str();
+        case 1: return std::get<Shaper>(*this).to_str();
+      };
+      return "?";
+    }
+  };
+
+  struct TextOfTransform {
+    const Selector selector;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "text_of(" << selector.to_str() << ')';
+      return ss.str();
+    }
+  };
+
+  struct ValueOfTransform {
+    const Selector selector;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "value_of(" << selector.to_str() << ')';
+      return ss.str();
+    }
+  };  
+
+  struct ExistsTransform {
+    const Selector selector;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "exists(" << selector.to_str() << ')';
+      return ss.str();
+    }
+  };
+
+  struct ChoiceTransform {
+    const Shaper shaper;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "choice(" << shaper.to_str() << ')';
+      return ss.str();
+    }
+  };
+
+  struct RuleTransform {
+    const CSTRef cst_ref;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "rule(" << cst_ref.to_str() << ')';
+      return ss.str();
+    }
+  };
+  
+  struct Transform : std::variant<TextOfTransform, ValueOfTransform, ExistsTransform, ChoiceTransform, RuleTransform> {
+    const std::string to_str() const {
+      switch (index()) {
+        case 0: return std::get<TextOfTransform>(*this).to_str();
+        case 1: return std::get<ValueOfTransform>(*this).to_str();
+        case 2: return std::get<ExistsTransform>(*this).to_str();
+        case 3: return std::get<ChoiceTransform>(*this).to_str();
+        case 4: return std::get<RuleTransform>(*this).to_str();
+      };
+      return "?";
+    }
+  };
+
+  struct Variant {
+    const std::vector<Transform> transforms;
+
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "{ ";
+      for (const auto& it : transforms) {
+        ss << it.to_str();
+        if (&it != &transforms.back()) ss << " | ";
+      }
+      ss << " }";
+      return ss.str();
+    }
+  };
+
   struct Prop {
     const std::string key;
-    const std::string value;
-    uint8_t term;
-    Rule* rule;
-    const struct {
-      bool extract_text:1 = false;
-      bool array_of:1 = false;
-    } modifiers = {};
+    const enum Cardinality {
+      SINGLE,
+      LIST,
+      MAP
+    } cardinality;
+    const bool optional;
+
+    const std::optional<Selector> map_selector;
+    const Variant variant;
 
     std::string to_str() const {
       std::ostringstream ss;
-      ss << "  " << key << " = ";
-      if (this->modifiers.extract_text) ss << "#"; 
-      ss << value;
-      if (this->modifiers.array_of) ss << "[]"; 
+      ss << key << " = " << variant.to_str(); 
       return ss.str();
     }
   };
   typedef std::vector<Prop> Props;
 
   struct Rule {
-    const std::string cst;
-    const std::string ast;
-    Props props;
+    const std::string name;
+    const std::unordered_map<std::string, Prop> props;
 
     std::string to_str() const {
       std::ostringstream ss;
-      ss << cst << " -> " << ast << ":\n"; 
-      for (const auto& prop : this->props) {
-        ss << prop.to_str();
+      ss << name << " :" << std::endl;
+      for (const auto& it : props) {
+        ss << "  " << it.first << ": " << it.second.to_str() << ", ";
       }
       return ss.str();
     }
   };
-  typedef std::vector<Rule> Rules;
+
+  struct Ruleset {
+    const std::string name;
+    const std::vector<std::shared_ptr<Rule>> rules;
+
+    std::string to_str() const {
+      std::ostringstream ss;
+      ss << name << "<";
+      for (const auto& it : rules) {
+        ss << it->to_str() << ", ";
+      }
+      ss << ">";
+      return ss.str();
+    }
+  };
 
   struct Schema {
-    Rules rules;
+    std::vector<std::variant<Rule, Ruleset>> rules;
 
     std::string to_str() const {
       std::ostringstream ss;
       for (const auto& rule : this->rules) {
-        ss << rule.to_str();
+        switch (rule.index()) {
+          case 0: ss << std::get<Rule>(rule).to_str(); break;
+          case 1: ss << std::get<Ruleset>(rule).to_str(); break;
+        }
       }
       return ss.str();
     }

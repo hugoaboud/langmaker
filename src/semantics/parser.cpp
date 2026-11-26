@@ -43,6 +43,7 @@ const semantics::res_t semantics::build(const syntax::Schema& syntax, const std:
 
     // std::cout << cst.to_str(def) << std::endl;
     auto root = &cst;
+    
     _PARSER_ALL(decl, root,
         auto _rule = &_decl->children[0];
     

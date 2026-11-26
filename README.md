@@ -2,8 +2,39 @@
 
 A C++ tool for building language parsers from metasyntax notations.
 
-> This tool allows you to easily generate a C++ application that parses formal languages into Abstract Syntax Trees.
+> This tool allows you to easily generate C++ code that parses formal languages into Abstract Syntax Trees.
 
+<!-- TOC -->
+
+- [Langmaker](#langmaker)
+  - [How to Use](#how-to-use)
+    - [What does it build?](#what-does-it-build)
+    - [Setup](#setup)
+    - [Usage](#usage)
+  - [Notations](#notations)
+    - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
+      - [Example](#example)
+    - [Semantics: General Semantics Form (GSF)](#semantics-general-semantics-form-gsf)
+      - [Rules](#rules)
+      - [Properties](#properties)
+      - [Selectors](#selectors)
+        - [Rule Name](#rule-name)
+        - [Term Index](#term-index)
+        - [N-th Occurrence](#n-th-occurrence)
+        - [Nested Terms](#nested-terms)
+        - [Parent](#parent)
+      - [Transformers](#transformers)
+        - [Text Of](#text-of)
+        - [Value Of](#value-of)
+        - [Exists](#exists)
+        - [Choice](#choice)
+        - [Rule](#rule)
+      - [Variants](#variants)
+      - [Shapers](#shapers)
+      - [Rulesets](#rulesets)
+      - [Example](#example)
+
+<!-- /TOC -->
 
 ## How to Use
 
@@ -14,6 +45,7 @@ Parsers can be built as:
 - Dynamic C++ libraries: `lang.h` + `llang.so`
 - Binaries: `lang-cli`
 - WASM Binaries + TypeScript wrapper: `lang.wasm` + `lang.ts`
+- Rust crates: `lang.crate`
 
 ### Setup
 
@@ -107,9 +139,9 @@ Thus, an `Abstract Syntax Tree` (AST) can be created by parsing nodes of the `CS
 
 In order to do that, this repository presents `GSF`, a notation for transforming CSTs into ASTs, through semantic rules.
 
-#### Basics
+#### Rules
 
-The general syntax of GSF is:
+On GSF, you declare Rules:
 
 ```gsf
 ASTNode1:
@@ -124,23 +156,39 @@ ASTNode2:
 
 #### Properties
 
-Properties can either be single or multi (cardinality).
+Properties can either be single, list or map (cardinality).
 
 ```
-single: ...
-multi[]: ...
+single = ...
+list[] = ...
+map{} = {...} ...
 ```
 
 When a ast node is created, it's properties start empty.
 Then, the parser attempts to fill them by running queries on the cst node children.
 
 - If the property is **single**, it stops on the **first** result
-- If the property is **multi**, it reads **all** results (even if it's just 1, or even 0) and adds them to a list
+- If the property is **list** or **map**, it reads **all** results and adds them to a list or map
+- If the property is **map**, it must specify the selector for the map key. It's applied to each result of the selector used by the transformer
+
+Properties can be either required (default) or optional:
+```
+required = ...
+optional? = ...
+```
+
+This applies to lists and maps as well. Required lists/maps must have at least 1 element:
+```
+required_list[] = ...
+optional_list[]? = ...
+required_map{} = ...
+optional_map{}? = ...
+```
 
 #### Selectors
 
 Selectors specify a rule for selecting CST nodes when traversing the children of a given CST node.
-Their output depends on the property cardinality, described below.
+Their output depends on the property cardinality, described above.
 
 ##### Rule Name
 
@@ -189,26 +237,63 @@ A empty selector refers to the parent cst, not one of it's children:
 Transformers specify how one or more cst nodes resulting from the selector will be processed.
 
 ```
-shaper(selector)
+transformer(selector)
 ```
 
 ##### Text Of
 
-The `#` shaper can be used to extract the text of a cst node and store it as a string property.
+The `text_of` transformer can be used to extract the text of a cst node and store it as a string property.
 
 ```
-#(animal)
-#()
+text_of(animal)
+text_of()
 ```
 
-##### AST Node
+##### Value Of
 
-The name of a AST Node can be used as a shaper, to instantiate a ast node from the given cst node.
+The `value_of` transformer can be used to extract the integer value of a cst node and store it.
 
 ```
-Animal(animal)
-Animal()
+value_of(index)
 ```
+
+##### Exists
+
+The `exists` transformer can be used to make a boolean flag true if something exists.
+
+```
+exists(mod)
+```
+
+##### Choice
+
+The `choice` transformer can be used to make a enum from the first node that exists at a shaper:
+
+```
+choice({
+  A: 0
+  B: 1
+})
+```
+
+##### Rule
+
+The name of a rule can be used as a transformer, to instantiate a ast node from the given cst node.
+
+```
+#Animal(animal)
+#Animal()`
+```
+
+#### Variants
+
+A prop can have variants:
+
+```
+shape = #Square(0) | #Circle(1)
+```
+
+When building a variant AST node, the first transformer that returns without errors is taken.
 
 #### Shapers
 
@@ -229,13 +314,30 @@ Animal({
 })
 ```
 
+#### Rulesets
+
+A ruleset groups rules together, and can be referenced in a AST Node transformer:
+
+```gsf
+Cat:
+  name = text_of()
+Dog:
+  name = text_of()
+Animal<Cat, Dog>
+
+Zoo:
+  animals[] = #Animal()
+```
+
+The AST node is the rule itself, a Ruleset is only an alias for a union type.
+
 #### Example
 
 ```gsf
 Zoo:
-  animals[] = Animal(animal)
+  animals[] = #Animal(animal)
 Animal:
-  type = #
+  type = text_of()
 ```
 
 The semantics above transforms the following CST:

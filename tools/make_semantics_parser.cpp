@@ -6,7 +6,7 @@
 
 int main() {
 
-    std::string path = "schema/semantics.ebnf";
+    std::string path = "schema/gsf.ebnf";
 
     std::cout << " - Reading EBNF file from " << path << std::endl;
     std::ifstream ebnf_file(path);
@@ -14,14 +14,14 @@ int main() {
     ebnf_file_str << ebnf_file.rdbuf();
     std::string ebnf = ebnf_file_str.str();
     ebnf_file.close();
-    std::cout << " - Semantics EBNF file has " << ebnf.size() << " bytes" << std::endl;
+    std::cout << " - GSF EBNF file has " << ebnf.size() << " bytes" << std::endl;
     
     if (ebnf.size() == 0) {
         std::cout << "ERROR: Empty or Not Found EBNF file." << std::endl;
         return 1;
     }
 
-    std::cout << " - Generating semantics syntax parser from EBNF" << std::endl;
+    std::cout << " - Generating GSF syntax parser from EBNF" << std::endl;
     auto parser = syntax::write_parser("semantics", ebnf, {
         .on_error = syntax::writer::Config::OnError::STOP,
         .header_path = "semantics/parser.h"
@@ -37,7 +37,7 @@ int main() {
 
     // semantics.cpp
 
-    std::cout << " - Writing semantics syntax parser at '" << "src/semantics/impl.cpp" << "'" << std::endl;
+    std::cout << " - Writing GSF syntax parser at '" << "src/semantics/impl.cpp" << "'" << std::endl;
     std::ofstream syntax_cpp_file("src/semantics/impl.cpp");
     syntax_cpp_file << parser.cpp;
     syntax_cpp_file.close();

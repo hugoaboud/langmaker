@@ -1,0 +1,29 @@
+grammar ::= (rule | ruleset)+
+ruleset ::= word ws* '<' ws* word (ws* ',' ws* word)* ws* '>' eol
+rule ::= ast (ws* prop)+
+
+ast ::= (word | root) ws* ':' eol
+root ::= '[' ws* word ws* ']'
+prop ::= single_prop | list_prop | map_prop
+
+single_prop ::= word '?'? ws* '=' ws* variant eol
+list_prop ::= word '[' ']' '?'? ws* '=' ws* variant eol
+map_prop ::= word '{' '}' '?'? ws* '=' ws* '{' ws* selector ws* '}' ws* variant eol
+
+variant ::= transform (ws* '|' ws* transform)*
+transform ::= transformer ws* '(' ws* cst? ws* ')'
+
+transformer ::= 'text_of' | 'value_of' | 'exists' | 'choice' | ('#' word)
+
+cst ::= shaper | selector
+
+shaper ::= '{' eol (ws* word ws* ':' ws* cst eol)+ ws* '}'
+selector ::= term ('.' term)*
+term ::= (word ('[' number ']')?) | number
+
+word ::= letter+
+letter ::= [a-zA-Z]
+number ::= [0-9]+
+
+eol ::= ws* [#x0A#x0D#x00]
+ws ::= [#xA0#x20#x09]
