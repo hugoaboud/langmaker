@@ -5,6 +5,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "ast.h"
@@ -39,8 +40,14 @@ namespace semantics {
     }
   };
 
+  struct Shaper;
+
+  struct CSTRef : std::variant<Selector, std::shared_ptr<Shaper>> {
+    const std::string to_str() const;
+  };
+
   struct Shaper {
-    const std::unordered_map<std::string, Selector> props;
+    const std::vector<std::pair<std::string, CSTRef>> props;
 
     const std::string to_str() const {
       std::ostringstream ss;
@@ -53,15 +60,13 @@ namespace semantics {
     }
   };
 
-  struct CSTRef : std::variant<Selector, Shaper> {
-    const std::string to_str() const {
-      switch (index()) {
-        case 0: return std::get<Selector>(*this).to_str();
-        case 1: return std::get<Shaper>(*this).to_str();
-      };
-      return "?";
-    }
-  };
+  inline const std::string CSTRef::to_str() const {
+    switch (index()) {
+      case 0: return std::get<Selector>(*this).to_str();
+      case 1: return std::get<std::shared_ptr<Shaper>>(*this)->to_str();
+    };
+    return "?";
+  }
 
   struct TextOfTransform {
     const Selector selector;
@@ -100,10 +105,11 @@ namespace semantics {
   };
 
   struct RuleTransform {
+    const std::string rule;
     const CSTRef cst_ref;
     const std::string to_str() const {
       std::ostringstream ss;
-      ss << "rule(" << cst_ref.to_str() << ')';
+      ss << '#' << rule << '(' << cst_ref.to_str() << ')';
       return ss.str();
     }
   };
@@ -162,9 +168,9 @@ namespace semantics {
 
     std::string to_str() const {
       std::ostringstream ss;
-      ss << name << " :" << std::endl;
+      ss << name << ":" << std::endl;
       for (const auto& it : props) {
-        ss << "  " << it.first << ": " << it.second.to_str() << ", ";
+        ss << "  " << it.second.to_str() << std::endl;
       }
       return ss.str();
     }
@@ -172,24 +178,27 @@ namespace semantics {
 
   struct Ruleset {
     const std::string name;
-    const std::vector<std::shared_ptr<Rule>> rules;
+    const std::vector<std::string> rules;
 
     std::string to_str() const {
       std::ostringstream ss;
       ss << name << "<";
       for (const auto& it : rules) {
-        ss << it->to_str() << ", ";
+        ss << it;
+        if (&it != &rules.back()) ss << ", ";
       }
-      ss << ">";
+      ss << ">" << std::endl;
       return ss.str();
     }
   };
 
   struct Schema {
+    std::optional<Rule> root;
     std::vector<std::variant<Rule, Ruleset>> rules;
 
     std::string to_str() const {
       std::ostringstream ss;
+      if (this->root.has_value()) ss << this->root->to_str();
       for (const auto& rule : this->rules) {
         switch (rule.index()) {
           case 0: ss << std::get<Rule>(rule).to_str(); break;
@@ -206,11 +215,12 @@ namespace semantics {
           SYNTAX_ERROR,
           INVALID_CST_RULE,
           INVALID_CST_TERM,
-          MISSING_RULE
+          MISSING_RULE,
+          NO_ROOT_RULE
       } code;
       const Schema* schema = nullptr;
   };
 
   const CSTNode parse(std::string def);
-  const res_t build(const syntax::Schema& syntax, const std::string& def);
+  const res_t build(const syntax::Schema& syntax, const std::string& def, const bool strict = true);
 }

@@ -1,10 +1,10 @@
-grammar ::= (rule | ruleset)+
+grammar ::= (rule | ruleset | eol)+
 ruleset ::= word ws* '<' ws* word (ws* ',' ws* word)* ws* '>' eol
 rule ::= ast (ws* prop)+
 
 ast ::= (word | root) ws* ':' eol
 root ::= '[' ws* word ws* ']'
-prop ::= single_prop | list_prop | map_prop
+prop ::= single_prop | list_prop | map_prop | eol
 
 single_prop ::= word '?'? ws* '=' ws* variant eol
 list_prop ::= word '[' ']' '?'? ws* '=' ws* variant eol
@@ -21,9 +21,13 @@ shaper ::= '{' eol (ws* word ws* ':' ws* cst eol)+ ws* '}'
 selector ::= term ('.' term)*
 term ::= (word ('[' number ']')?) | number
 
+/* [//]: line comments; comment-only and empty lines are plain eols */
+comment ::= '/' '/' text*
+text ::= [#x09 -~]
+
 word ::= letter+
 letter ::= [a-zA-Z]
 number ::= [0-9]+
 
-eol ::= ws* [#x0A#x0D#x00]
+eol ::= ws* comment? [#x0A#x0D#x00]
 ws ::= [#xA0#x20#x09]

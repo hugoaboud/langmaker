@@ -2,6 +2,13 @@
 #include "../lib/test.h"
 #include "cst.h"
 #include "semantics/parser.h"
+#include "syntax/parser.h"
+
+#define SYNTAX "grammar ::= animal ';'\nanimal ::= 'cat' | 'dog'"
+
+static const syntax::Schema* build_syntax(const std::string& ebnf) {
+    return syntax::parse(ebnf).schema;
+}
 
 qb_suite(test_semantics_parser, "semantics > parser", {
 
@@ -181,17 +188,380 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             // std::cout << root.to_str(input) << std::endl;
             qb_assert(root.errors.size() == 0)
         })
+
+        qb_test("Line comment", {
+            std::string input = "// leading comment\nBox:\n // body comment\n type = text_of() // trailing comment\n// trailing line\n";
+            auto root = semantics::parse(input);
+            // std::cout << root.to_str(input) << std::endl;
+            qb_assert(root.errors.size() == 0)
+        })
+
+        qb_test("Comment in shaper", {
+            std::string input = "Box:\n size = #Size({\n  x: 0 // unit\n })\n";
+            auto root = semantics::parse(input);
+            // std::cout << root.to_str(input) << std::endl;
+            qb_assert(root.errors.size() == 0)
+        })
+
+        qb_test("Blank lines", {
+            std::string input = "\nBox:\n\n type = text_of()\n\nAnimal:\n type = text_of()\n\n";
+            auto root = semantics::parse(input);
+            // std::cout << root.to_str(input) << std::endl;
+            qb_assert(root.errors.size() == 0)
+        })
     })
 
-    // qb_describe("Build", {
-    
-    //     qb_test("Sample parser", {
-    //         std::string input = "[Zoo]:\n animals[] = Animal(animal)\n Animal:\n type = text_of()";
-    //         auto res = semantics::build(input);
-    //         qb_assert(res.code == semantics::res_t::Code::OK)
-    //         // std::cout << res.schema->to_str() << std::endl;
-    //         delete res.schema;
-    //     })
-   
-    // })
+    qb_describe("Build", {
+
+        qb_test("Invalid GSF, must fail", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "Box\n");
+            qb_assert_or(res.code == semantics::res_t::Code::SYNTAX_ERROR, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Missing root rule", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "Animal:\n type = text_of()\n");
+            qb_assert_or(res.code == semantics::res_t::Code::NO_ROOT_RULE, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Invalid CST rule", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(box)\n");
+            qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_RULE, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Invalid CST term", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(2)\n");
+            qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_TERM, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Missing AST rule", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\n");
+            qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Missing ruleset rule", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\nAnimal<Cat, Dog>\n");
+            qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Sample parser", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            qb_assert(res.schema->root.has_value())
+            qb_assert(res.schema->root->name == "Zoo")
+            qb_assert(res.schema->root->props.size() == 1)
+            qb_assert(res.schema->rules.size() == 1)
+
+            const auto& animals = res.schema->root->props.at("animals");
+            qb_assert(animals.cardinality == semantics::Prop::LIST)
+            qb_assert(!animals.optional)
+            qb_assert(animals.variant.transforms.size() == 1)
+
+            const auto& transform = animals.variant.transforms.front();
+            qb_assert(transform.index() == 4)
+            qb_assert(std::get<semantics::RuleTransform>(transform).rule == "Animal")
+
+            const auto& animal = std::get<semantics::Rule>(res.schema->rules.front());
+            qb_assert(animal.name == "Animal")
+            qb_assert(std::get<semantics::TextOfTransform>(animal.props.at("type").variant.transforms.front()).selector.terms.size() == 0)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Cardinality and optional", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " single = text_of()\n"
+                " list[] = text_of()\n"
+                " opt? = text_of()\n"
+                " optlist[]? = text_of()\n"
+                " map{} = {0} text_of()\n"
+                " optmap{}? = {0} text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& props = res.schema->root->props;
+            qb_assert(props.at("single").cardinality == semantics::Prop::SINGLE)
+            qb_assert(!props.at("single").optional)
+            qb_assert(props.at("list").cardinality == semantics::Prop::LIST)
+            qb_assert(!props.at("list").optional)
+            qb_assert(props.at("opt").cardinality == semantics::Prop::SINGLE)
+            qb_assert(props.at("opt").optional)
+            qb_assert(props.at("optlist").cardinality == semantics::Prop::LIST)
+            qb_assert(props.at("optlist").optional)
+            qb_assert(props.at("map").cardinality == semantics::Prop::MAP)
+            qb_assert(!props.at("map").optional)
+            qb_assert(props.at("map").map_selector.has_value())
+            qb_assert(props.at("map").map_selector->terms.size() == 1)
+            qb_assert(props.at("optmap").cardinality == semantics::Prop::MAP)
+            qb_assert(props.at("optmap").optional)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Transformers", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " text = text_of()\n"
+                " value = value_of(1)\n"
+                " exists = exists(1)\n"
+                " choice = choice({\n"
+                "  A: 0\n"
+                "  B: 1\n"
+                " })\n"
+                " rule = #Animal(1)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& props = res.schema->root->props;
+            qb_assert(props.at("text").variant.transforms.front().index() == 0)
+            qb_assert(props.at("value").variant.transforms.front().index() == 1)
+            qb_assert(props.at("exists").variant.transforms.front().index() == 2)
+            qb_assert(props.at("choice").variant.transforms.front().index() == 3)
+            qb_assert(props.at("rule").variant.transforms.front().index() == 4)
+
+            const auto& choice = std::get<semantics::ChoiceTransform>(props.at("choice").variant.transforms.front());
+            qb_assert(choice.shaper.props.size() == 2)
+            qb_assert(choice.shaper.props.front().first == "A")
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Variants", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " item = #Animal(0) | #Animal(1)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& transforms = res.schema->root->props.at("item").variant.transforms;
+            qb_assert(transforms.size() == 2)
+            qb_assert(transforms.front().index() == 4)
+            qb_assert(transforms.back().index() == 4)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Selector path", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(animal[1].b.2.c[3])\n");
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& transform = res.schema->root->props.at("size").variant.transforms.front();
+            const auto& terms = std::get<semantics::TextOfTransform>(transform).selector.terms;
+            qb_assert(terms.size() == 4)
+            qb_assert(terms[0].rule == "animal")
+            qb_assert(terms[0].index == 1)
+            qb_assert(terms[1].rule == "b")
+            qb_assert(terms[1].index == 0)
+            qb_assert(terms[2].rule.size() == 0)
+            qb_assert(terms[2].index == 2)
+            qb_assert(terms[3].rule == "c")
+            qb_assert(terms[3].index == 3)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Shaper", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " item = #Animal({\n"
+                "  x: 0\n"
+                "  y: {\n"
+                "   a: 1\n"
+                "  }\n"
+                " })\n"
+                "Animal:\n"
+                " type = text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& transform = res.schema->root->props.at("item").variant.transforms.front();
+            const auto& ref = std::get<semantics::RuleTransform>(transform).cst_ref;
+            qb_assert(ref.index() == 1)
+
+            const auto& shaper = *std::get<std::shared_ptr<semantics::Shaper>>(ref);
+            qb_assert(shaper.props.size() == 2)
+            qb_assert(shaper.props[0].first == "x")
+            qb_assert(shaper.props[0].second.index() == 0)
+            qb_assert(shaper.props[1].first == "y")
+            qb_assert(shaper.props[1].second.index() == 1)
+
+            const auto& nested = *std::get<std::shared_ptr<semantics::Shaper>>(shaper.props[1].second);
+            qb_assert(nested.props.size() == 1)
+            qb_assert(nested.props.front().first == "a")
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Ruleset", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal<Cat, Dog>\n"
+                "Cat:\n"
+                " name = text_of()\n"
+                "Dog:\n"
+                " name = text_of()\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            qb_assert(res.schema->rules.size() == 3)
+
+            const semantics::Ruleset* ruleset = nullptr;
+            for (const auto& it : res.schema->rules) {
+                if (it.index() == 1) ruleset = &std::get<semantics::Ruleset>(it);
+            }
+            qb_assert(ruleset != nullptr)
+            qb_assert(ruleset->name == "Animal")
+            qb_assert(ruleset->rules.size() == 2)
+            qb_assert(ruleset->rules.front() == "Cat")
+            qb_assert(ruleset->rules.back() == "Dog")
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Comments are dropped", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "// a configuration\n"
+                "\n"
+                "[Zoo]: // the root rule\n"
+                " // every animal, in order\n"
+                " animals[] = #Animal(animal) // a list\n"
+                "\n"
+                "Animal:\n"
+                " type = text_of() // the matched text\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            qb_assert(res.schema->root->props.size() == 1)
+            qb_assert(res.schema->rules.size() == 1)
+            qb_assert(std::get<semantics::Rule>(res.schema->rules.front()).props.size() == 1)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Strict, GSF errors are fatal", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+                "??\n"
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::SYNTAX_ERROR, {
+                delete res.schema;
+                delete syntax;
+            })
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Best effort, GSF errors are ignored", {
+            auto syntax = build_syntax(SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+                "??\n",
+                false
+            );
+            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            qb_assert(res.schema->root->name == "Zoo")
+            qb_assert(res.schema->rules.size() == 1)
+
+            delete res.schema;
+            delete syntax;
+        })
+    })
 })

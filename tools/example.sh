@@ -6,20 +6,14 @@ cmake ..
 make
 cd ..
 
-rm -rf zoo
-mkdir zoo
+rm -rf tmp/sandbox
+mkdir -p tmp/sandbox
+cd tmp/sandbox
 
-echo "grammar ::= animal+
-animal ::= 'cat'|'dog'" > zoo/syntax.ebnf
+valgrind -s --leak-check=full ../../build/langmaker sandbox ../../examples/sandbox/syntax.ebnf ../../examples/sandbox/semantics.gsf
 
-echo "grammar -> Zoo:
-  animals = animal[]
-animal -> Animal:
-  type = #" > zoo/semantics.gsf
-
-valgrind -s --leak-check=full build/langmaker zoo zoo/syntax.ebnf zoo/semantics.gsf
-
-cd zoo
+cd sandbox
 sh build.sh
+cd ..
 
-valgrind -s --leak-check=full build/zoo-cli "catdog"
+valgrind -s --leak-check=full ./sandbox/build/sandbox-cli "$(cat ../../examples/sandbox/example.sandbox)"

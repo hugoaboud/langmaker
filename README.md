@@ -23,6 +23,7 @@ A C++ tool for building language parsers from metasyntax notations.
         - [N-th Occurrence](#n-th-occurrence)
         - [Nested Terms](#nested-terms)
         - [Parent](#parent)
+      - [Comments](#comments)
       - [Transformers](#transformers)
         - [Text Of](#text-of)
         - [Value Of](#value-of)
@@ -33,6 +34,7 @@ A C++ tool for building language parsers from metasyntax notations.
       - [Shapers](#shapers)
       - [Rulesets](#rulesets)
       - [Example](#example)
+  - [Examples](#examples)
 
 <!-- /TOC -->
 
@@ -144,15 +146,24 @@ In order to do that, this repository presents `GSF`, a notation for transforming
 On GSF, you declare Rules:
 
 ```gsf
-ASTNode1:
-    prop1 = selector1
-    prop2[] = selector2
-    ...
 ASTNode2:
     prop1 = selector1
     prop2[] = selector2
     ...
+ASTNode3:
+    prop1 = selector1
+    prop2[] = selector2
+    ...
 ```
+
+Exactly one rule must be marked as the root, by wrapping its name in brackets. It receives the root CST node, and is the one built by `LANGUAGE_NAME::build`:
+
+```gsf
+[ASTNode1]:
+    prop1 = selector1
+```
+
+Rules without brackets are built from whatever CST node they are given by a [rule transformer](#rule).
 
 #### Properties
 
@@ -232,6 +243,17 @@ A empty selector refers to the parent cst, not one of it's children:
 
 ```
 
+#### Comments
+
+Lines can be commented out with `//`. Comments, and lines that only contain whitespace, are dropped from the AST:
+
+```gsf
+// Sandbox configuration
+[Zoo]:           // the root rule
+    // a list of animals
+    animals[] = #Animal(animal)  // in CST order
+```
+
 #### Transformers
 
 Transformers specify how one or more cst nodes resulting from the selector will be processed.
@@ -309,7 +331,7 @@ Shapers create "virtual" CST nodes whose children are the results of multiple se
 Shapers are used in place of selectors, and can only be passed to AST Node transformers:
 
 ```
-Animal({
+#Animal({
     ...
 })
 ```
@@ -325,7 +347,7 @@ Dog:
   name = text_of()
 Animal<Cat, Dog>
 
-Zoo:
+[Zoo]:
   animals[] = #Animal()
 ```
 
@@ -334,7 +356,7 @@ The AST node is the rule itself, a Ruleset is only an alias for a union type.
 #### Example
 
 ```gsf
-Zoo:
+[Zoo]:
   animals[] = #Animal(animal)
 Animal:
   type = text_of()
@@ -379,4 +401,14 @@ Which can be output as a JSON:
     },
   ]
 }
+```
+
+## Examples
+
+The [`examples/sandbox`](examples/sandbox) folder contains a small configuration language used as the reference example. It exercises every GSF feature described above, and is documented step by step:
+
+```sh
+./build/langmaker sandbox examples/sandbox/syntax.ebnf examples/sandbox/semantics.gsf
+sh sandbox/build.sh
+./sandbox/build/sandbox-cli "$(cat examples/sandbox/example.sandbox)"
 ```

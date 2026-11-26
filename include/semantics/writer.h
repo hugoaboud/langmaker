@@ -25,7 +25,7 @@ namespace semantics {
                 FAIL = 0x00,
                 STOP,
                 CONTINUE
-            } on_error = OnError::CONTINUE;
+            } on_error = OnError::STOP;
             const std::string header_path = "";
         };
     

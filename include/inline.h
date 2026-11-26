@@ -297,47 +297,176 @@
 "}"
 #define __INLINE_SEMANTICS_IMPL "#pragma once\n" \
 "\n" \
+"#include <cstdint>\n" \
+"#include <cstdlib>\n" \
+"#include <initializer_list>\n" \
+"#include <string>\n" \
+"#include <vector>\n" \
 "#include \"ast.h\"\n" \
+"\n" \
+"/*\n" \
+"    Selectors\n" \
+"*/\n" \
+"\n" \
+"namespace smt {\n" \
+"\n" \
+"    struct Term {\n" \
+"        const char* rule;\n" \
+"        uint16_t index;\n" \
+"    };\n" \
+"\n" \
+"    struct Prop;\n" \
+"\n" \
+"    inline bool matches(const CSTNode& node, const Term& term) {\n" \
+"        return term.rule == nullptr\n" \
+"            ? node.term == term.index\n" \
+"            : node.rule == term.rule;\n" \
+"    }\n" \
+"\n" \
+"    inline const CSTNode* select(const CSTNode& cst, const Term& term) {\n" \
+"        uint16_t index = term.index;\n" \
+"        for (const auto& it : cst.children) {\n" \
+"            if (!matches(it, term)) continue;\n" \
+"            if (term.rule != nullptr && index-- > 0) continue;\n" \
+"            return &it;\n" \
+"        }\n" \
+"        return nullptr;\n" \
+"    }\n" \
+"\n" \
+"    inline const CSTNode* select(const CSTNode& cst, std::initializer_list<Term> path) {\n" \
+"        const CSTNode* node = &cst;\n" \
+"        for (const auto& term : path) {\n" \
+"            if (node == nullptr) return nullptr;\n" \
+"            node = select(*node, term);\n" \
+"        }\n" \
+"        return node;\n" \
+"    }\n" \
+"\n" \
+"    inline std::vector<const CSTNode*> select_all(const CSTNode& cst, std::initializer_list<Term> path) {\n" \
+"        std::vector<const CSTNode*> res;\n" \
+"        if (path.size() == 0) return res;\n" \
+"        const CSTNode* node = &cst;\n" \
+"        for (size_t i = 0; i < path.size()-1; i++) {\n" \
+"            node = select(*node, *(path.begin()+i));\n" \
+"            if (node == nullptr) return res;\n" \
+"        }\n" \
+"        const Term& last = *(path.end()-1);\n" \
+"        uint16_t index = last.index;\n" \
+"        for (const auto& it : node->children) {\n" \
+"            if (!matches(it, last)) continue;\n" \
+"            if (last.rule != nullptr && index > 0) {\n" \
+"                index--;\n" \
+"                continue;\n" \
+"            }\n" \
+"            res.push_back(&it);\n" \
+"        }\n" \
+"        return res;\n" \
+"    }\n" \
+"\n" \
+"    /*\n" \
+"        Shapers\n" \
+"    */\n" \
+"\n" \
+"    struct Prop {\n" \
+"        const char* rule;\n" \
+"        std::initializer_list<Term> path;\n" \
+"        const Prop* props = nullptr;\n" \
+"        uint16_t props_size = 0;\n" \
+"    };\n" \
+"\n" \
+"    inline CSTNode shape(const CSTNode& cst, const Prop* props, uint16_t size) {\n" \
+"        CSTNode node = cst;\n" \
+"        node.kind = CSTNode::Kind::GROUP;\n" \
+"        node.rule = \"\";\n" \
+"        node.children = {};\n" \
+"        node.errors = {};\n" \
+"        for (uint16_t i = 0; i < size; i++) {\n" \
+"            const Prop& prop = props[i];\n" \
+"            CSTNode child;\n" \
+"            if (prop.props != nullptr) {\n" \
+"                child = shape(cst, prop.props, prop.props_size);\n" \
+"            }\n" \
+"            else {\n" \
+"                const CSTNode* selected = select(cst, prop.path);\n" \
+"                if (selected == nullptr) continue;\n" \
+"                child = *selected;\n" \
+"            }\n" \
+"            child.rule = prop.rule;\n" \
+"            child.term = (uint8_t) i;\n" \
+"            node.children.push_back(child);\n" \
+"        }\n" \
+"        return node;\n" \
+"    }\n" \
+"\n" \
+"    inline CSTNode shape(const CSTNode& cst, std::initializer_list<Prop> props) {\n" \
+"        return shape(cst, props.begin(), (uint16_t) props.size());\n" \
+"    }\n" \
+"\n" \
+"    /*\n" \
+"        Transformers\n" \
+"    */\n" \
+"\n" \
+"    inline std::string text_of(const CSTNode& cst, std::initializer_list<Term> path, const std::string& input) {\n" \
+"        const CSTNode* node = select(cst, path);\n" \
+"        return node == nullptr ? \"\" : node->text(input);\n" \
+"    }\n" \
+"\n" \
+"    inline int value_of(const CSTNode& cst, std::initializer_list<Term> path, const std::string& input) {\n" \
+"        const CSTNode* node = select(cst, path);\n" \
+"        return node == nullptr ? 0 : std::atoi(node->text(input).c_str());\n" \
+"    }\n" \
+"\n" \
+"    inline bool exists(const CSTNode& cst, std::initializer_list<Term> path) {\n" \
+"        return select(cst, path) != nullptr;\n" \
+"    }\n" \
+"\n" \
+"    template <typename T>\n" \
+"    inline T choice(const CSTNode& cst, std::initializer_list<Prop> props) {\n" \
+"        uint16_t i = 0;\n" \
+"        for (const auto& prop : props) {\n" \
+"            if (select(cst, prop.path) != nullptr) return (T) i;\n" \
+"            i++;\n" \
+"        }\n" \
+"        return (T) props.size();\n" \
+"    }\n" \
+"\n" \
+"    template <typename T>\n" \
+"    inline T* rule(const CSTNode& cst, std::initializer_list<Term> path, const std::string& input) {\n" \
+"        const CSTNode* node = select(cst, path);\n" \
+"        return node == nullptr ? nullptr : new T(*node, input);\n" \
+"    }\n" \
+"\n" \
+"}\n" \
 "\n" \
 "/*\n" \
 "    AST Props\n" \
 "*/\n" \
 "\n" \
-"#define _SMT_PROP_TEXT(NAME) \\\n" \
-"    this->NAME = cst.text(input);\n" \
+"#define _SMT_TEXT(NODE, ...) \\\n" \
+"    smt::text_of(NODE, { __VA_ARGS__ }, input)\n" \
 "\n" \
-"#define _SMT_PROP_TEXT_OF_FIRST(NAME, T) \\\n" \
-"    _SMT_FIRST(NAME, cst, T); \\\n" \
-"    this->NAME = _##NAME->text(input);\n" \
+"#define _SMT_VALUE(NODE, ...) \\\n" \
+"    smt::value_of(NODE, { __VA_ARGS__ }, input)\n" \
+"\n" \
+"#define _SMT_EXISTS(NODE, ...) \\\n" \
+"    smt::exists(NODE, { __VA_ARGS__ })\n" \
+"\n" \
+"#define _SMT_CHOICE(NODE, T, ...) \\\n" \
+"    smt::choice<T>(NODE, { __VA_ARGS__ })\n" \
+"\n" \
+"#define _SMT_RULE(NODE, T, ...) \\\n" \
+"    smt::rule<T>(NODE, { __VA_ARGS__ }, input)\n" \
+"\n" \
+"#define _SMT_RULE_SHAPE(NODE, T, ...) \\\n" \
+"    smt::rule<T>(smt::shape(NODE, { __VA_ARGS__ }), {}, input)\n" \
 "\n" \
 "/*\n" \
-"    CST Parsers\n" \
+"    CST Selectors\n" \
 "*/\n" \
 "\n" \
-"#define _SMT_FIRST(NAME, T, CLS) \\\n" \
-"    for (const auto& term : cst.children) { \\\n" \
-"        if (term.term == T) { this->NAME = new CLS(term, input); break; } \\\n" \
-"    }\n" \
+"#define _SMT_SELECT(NODE, NAME, ...) \\\n" \
+"    const CSTNode* NAME = smt::select(NODE, { __VA_ARGS__ });\n" \
 "\n" \
-"#define _SMT_ALL(NAME, T, CLS) \\\n" \
-"    for (const auto& term : cst.children) { \\\n" \
-"        if (term.term == T) { this->NAME.push_back(new CLS(term, input)); } \\\n" \
-"    }\n" \
-"\n" \
-"// #define _SMT_EVERY(NAME, PARENT, T, FN...) \\\n" \
-"//     for (uint16_t i = 0; i < PARENT->children.size(); i++) { \\\n" \
-"//         if (PARENT->children[i].term != T) continue; \\\n" \
-"//         auto _##NAME = &PARENT->children[i]; \\\n" \
-"//         FN \\\n" \
-"//     }\n" \
-"\n" \
-"// #define _SMT_ALL(NAME, PARENT, FN...) \\\n" \
-"//     for (uint16_t i = 0; i < PARENT->children.size(); i++) { \\\n" \
-"//         auto _##NAME = &PARENT->children[i]; \\\n" \
-"//         FN \\\n" \
-"//     }\n" \
-"\n" \
-"// #define _SMT_FIRST_OF_GROUP(NAME, PARENT, T_GROUP, T) \\\n" \
-"//     _SMT_FIRST(group_##NAME, PARENT, T_GROUP) \\\n" \
-"//     _SMT_FIRST(NAME, _group_##NAME, T)\n" \
-"    "
+"#define _SMT_EACH(NODE, NAME, ...) \\\n" \
+"    for (const auto& NAME : smt::select_all(NODE, { __VA_ARGS__ }))\n" \
+""
