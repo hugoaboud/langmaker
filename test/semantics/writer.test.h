@@ -563,6 +563,52 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             delete semantics.schema;
         })
 
+        qb_test("shaped nodes keep their cst", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  pair = #Pair({\n"
+                "    name: key\n"
+                "    value: value\n"
+                "  })\n"
+                "Pair:\n"
+                "  name = text_of(name)\n"
+                "  value = text_of(value)\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            bundle("mylang", syntax, semantics, "tmp/", "tmp/");
+
+            std::ofstream main_file("tmp/main.cpp");
+            main_file << "#include <iostream>" << std::endl;
+            main_file << "#include \"mylang.h\"" << std::endl;
+            main_file << "int main(int argc, char* argv[]) {" << std::endl;
+            main_file << "  auto ast = mylang::build(argv[1]);" << std::endl;
+            main_file << "  for (const auto& it : ast.all_nodes()) {" << std::endl;
+            main_file << "    std::cout << it->rule() << ' ' << it->cst->start << ':' << it->cst->end << std::endl;" << std::endl;
+            main_file << "  }" << std::endl;
+            main_file << "  return 0;" << std::endl;
+            main_file << "}" << std::endl;
+            main_file.close();
+
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp -o tmp/lang");
+            qb_assert(compiled.exitstatus == 0)
+
+            auto out = run("age : 42\n");
+            qb_assert(contains(out, "Config 0:9"))
+            qb_assert(contains(out, "Entry 0:9"))
+            qb_assert(contains(out, "Pair 0:9"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
         qb_test("JSON", {
             auto syntax = write_syntax("mylang");
             qb_assert_or(syntax.code == 0, { delete syntax.schema; })

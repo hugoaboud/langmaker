@@ -11,9 +11,9 @@ A C++ tool for building language parsers from metasyntax notations.
     - [What does it build?](#what-does-it-build)
     - [Setup](#setup)
     - [Usage](#usage)
-      - [CLI](#cli)
-      - [AST Errors](#ast-errors)
-      - [WASM and TypeScript](#wasm-and-typescript)
+    - [CLI](#cli)
+    - [AST Errors](#ast-errors)
+    - [WASM and TypeScript](#wasm-and-typescript)
   - [Notations](#notations)
     - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
       - [Example](#example)
@@ -37,6 +37,9 @@ A C++ tool for building language parsers from metasyntax notations.
       - [Shapers](#shapers)
       - [Rulesets](#rulesets)
       - [Example](#example)
+    - [Styling: Langmaker Styling Sheet (LSS)](#styling-langmaker-styling-sheet-lss)
+      - [Declarations](#declarations)
+      - [Output](#output)
   - [Examples](#examples)
 
 <!-- /TOC -->
@@ -50,7 +53,7 @@ Parsers can be built as:
 - Dynamic C++ libraries: `lang.h` + `llang.so`
 - Binaries: `lang-cli`
 - WASM Binaries + TypeScript wrapper: `lang.wasm` + `lang.ts`
-- Rust crates: `lang.crate`
+- VSCode extension: `lang` highlighting and semantic highlighting (`vscode/`)
 
 ### Setup
 
@@ -71,10 +74,12 @@ After building the project, the `langmaker` binary is available on the `build` f
 
 Create a `.ebnf` and a `.gsf` file with the language definitions, then run:
 ```
-langmaker LANGUAGE_NAME EBNF_PATH GSF_PATH [--on-error=fail|stop|continue]
+langmaker LANGUAGE_NAME EBNF_PATH GSF_PATH [--lss=PATH] [--on-error=fail|stop|continue]
 ```
 
 The optional `--on-error` flag sets how the generated parser reacts to a property that does not resolve: `fail` builds nothing, `stop` (the default) stops the node at the failing property, and `continue` keeps every property that resolves. It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
+
+The optional `--lss` flag points to a [styling sheet](#styling-langmaker-styling-sheet-lss), which adds the `style` and `vscode` folders to the generated project.
 
 This will create a new `LANGUAGE_NAME` directory on the current working dir.
 ```
@@ -86,9 +91,18 @@ mylang/
         wasm.cpp
         cli.cpp
     mylang.ts
+    style/
+        mylang.tmLanguage.json
+        mylang.lss.json
+    vscode/
+        package.json
+        extension.js
+        themes/
     CMakeLists.txt
     build.sh
 ```
+
+The `style` and `vscode` folders are only generated when a styling sheet is given (see [Styling](#styling-langmaker-styling-sheet-lss)).
 
 This directory contains a full C++ project, pre-configured with CMake for building the various formats described above.
 
@@ -106,8 +120,11 @@ What do you want to build?
   2) Dynamic library   include/mylang.h + libmylang.so
   3) Binary            mylang-cli
   4) WASM + TypeScript mylang.wasm + mylang.ts
-Choice [1-4]:
+  5) VSCode extension  mylang.vsix
+Choice [1-5]:
 ```
+
+Option `5` requires a [styling sheet](#styling-langmaker-styling-sheet-lss): it builds the WASM parser, assembles the extension in the `vscode` folder and packs it into `build/mylang.vsix`, which is installed with `code --install-extension build/mylang.vsix`.
 
 The choice can also be passed as an argument, which is handy for scripts and CI:
 
@@ -124,6 +141,7 @@ mylang-cli
 mylang.wasm
 mylang.mjs
 mylang.ts
+mylang.vsix
 ```
 
 ### CLI
@@ -176,9 +194,51 @@ ast.delete(); // objects returned by the module own C++ memory
 cst.delete();
 ```
 
-AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()` and `allErrors()`. CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
+AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()`, `allErrors()`, `rule()`, `cst()` (the CST range the node was built from) and `nodes()` (the node and all of its children). CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
 
 Properties are exposed as properties when they hold a single value, and as accessors when they hold a node or a collection: `pick()`, `entries()`, `bykeyKeys()` and `bykeyAt(key)`. Rulesets expose `kind()` plus one `as<Rule>()` per alternative.
+
+### VSCode Extension
+
+When a [styling sheet](#styling-langmaker-styling-sheet-lss) is given, the generated project also contains a VSCode extension:
+
+```
+vscode/
+    package.json
+    extension.js
+    themes/
+        mylang.json
+```
+
+The extension is named after the language, claims the `.<langname>` file extension, and offers:
+
+- syntax highlighting, from the TextMate grammar in `style/`;
+- semantic highlighting, from the AST the WASM parser builds: every node whose rule has a `semantics` assignment is colored with the assigned type and font styles;
+- the color theme generated from the styling sheet, so the colors of the LSS are used without configuring anything.
+
+```sh
+sh build.sh 5
+code --install-extension build/mylang.vsix
+```
+
+Option `5` builds `mylang.wasm`, copies the grammar, the styling sheet JSON and the WASM module into the `vscode` folder, and packs it into an installable `build/mylang.vsix`:
+
+```
+vscode/
+    package.json
+    extension.js
+    extension.vsixmanifest
+    [Content_Types].xml
+    themes/mylang.json
+    syntaxes/mylang.tmLanguage.json
+    style/mylang.lss.json
+    wasm/mylang.mjs
+    wasm/mylang.wasm
+```
+
+The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_Types].xml` at the root, the rest under `extension/`), so no npm package is needed: `python3` packs it, or `zip` when `python3` is missing. To try it without installing, use `code --extensionDevelopmentPath=vscode`.
+
+`extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Nodes that share a range are merged: the first type wins and their modifiers are combined, and an assignment with no type at all falls back to the first LSS type, so a modifier alone (like `Pair: [deprecated]`) still highlights.
 
 
 ## Notations
@@ -479,6 +539,100 @@ Which can be output as a JSON:
       "type": "dog",
     },
   ]
+}
+```
+
+### Styling: Langmaker Styling Sheet (LSS)
+
+LSS allows declaring how a given language is styled. It references syntax and semantic terms, and controls their color.
+
+```lss
+#comment {
+  color: #bbbbbb
+}
+
+#declaration {
+  color: #0099bb
+}
+
+@deprecated {
+  color: #ff7700
+}
+
+syntax {
+  single_line_comment: comment
+  multi_line_comment: comment
+}
+
+semantics {
+  Recipe: [deprecated]
+  Procedure: declaration
+}
+```
+
+There are 3 types of terms:
+
+- `types (#)`: What type of token the term is.
+- `modifiers (@)`: Additional characteristics of a token.
+- `assignments`: Assignment of token types and modifiers to syntax or semantic terms
+
+Lines that start with `//` are comments.
+
+#### Declarations
+
+A type or a modifier declares how a token looks. Both take a list of parameters, `color` (`#rgb` or `#rrggbb`) and font styles (`italic`, `bold`, `underline`, `strikethrough`):
+
+```lss
+#keyword {
+  color: #c678dd
+}
+
+@deprecated {
+  color: #e06c75
+  strikethrough: true
+}
+```
+
+An `syntax` assignment links a term of the EBNF (`flag`, `number`, `word`, ...) to a type and, optionally, to modifiers. A `semantics` assignment does the same for the rules and rulesets of the GSF (`Config`, `Entry`, `Value`, ...). Either the type or the modifiers (or both) can be given:
+
+```lss
+syntax {
+  flag: keyword
+  word: keyword [deprecated]
+}
+```
+
+Every syntax and semantics term referenced by an assignment must exist in the EBNF and GSF of the language, and every type and modifier must be declared, otherwise `langmaker` fails with the reason.
+
+#### Output
+
+The styling sheet produces the `style` folder of the generated project:
+
+```
+style/
+    mylang.tmLanguage.json
+    mylang.lss.json
+```
+
+- `mylang.tmLanguage.json` is a [TextMate grammar](https://macromates.com/manual/en/language_grammars). Each `syntax` assignment becomes a `pattern`, whose `match` is the regular expression derived from the EBNF rule and whose `name` is the LSS type. Patterns are tried in declaration order.
+- `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `syntax` and `semantics` `assignments`.
+
+```json
+{
+  "types": {
+    "keyword": {"color": "#c678dd"}
+  },
+  "modifiers": {
+    "deprecated": {"color": "#e06c75", "strikethrough": "true"}
+  },
+  "assignments": {
+    "syntax": {
+      "flag": {"type": "keyword", "modifiers": []}
+    },
+    "semantics": {
+      "Pair": {"type": "", "modifiers": ["deprecated"]}
+    }
+  }
 }
 ```
 

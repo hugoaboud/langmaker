@@ -12,12 +12,6 @@
     Naming
 */
 
-static const std::string capitalize(const std::string& str) {
-    auto out = std::string(str);
-    if (out.size() > 0) out[0] = (char) std::toupper(out[0]);
-    return out;
-}
-
 static const std::string lower(const std::string& str) {
     auto out = std::string(str);
     for (auto& it : out) it = (char) std::tolower(it);
@@ -218,6 +212,12 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << std::endl;
     ss << "std::vector<ASTError> ast_errors(const ASTNode& node) { return node.errors; }" << std::endl;
     ss << "std::vector<ASTError> ast_all_errors(const ASTNode& node) { return node.all_errors(); }" << std::endl;
+    ss << "std::vector<ASTNode*> ast_nodes(const ASTNode& node) {" << std::endl;
+    ss << "  const auto items = node.all_nodes();" << std::endl;
+    ss << "  std::vector<ASTNode*> out;" << std::endl;
+    ss << "  for (const auto& it : items) out.push_back(const_cast<ASTNode*>(it));" << std::endl;
+    ss << "  return out;" << std::endl;
+    ss << "}" << std::endl;
     ss << std::endl;
 
     ss << "/* Entry points */" << std::endl;
@@ -297,6 +297,7 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "  register_vector<CSTNode*>(\"CSTNodeVector\");" << std::endl;
     ss << "  register_vector<CSTError>(\"CSTErrorVector\");" << std::endl;
     ss << "  register_vector<ASTError>(\"ASTErrorVector\");" << std::endl;
+    ss << "  register_vector<ASTNode*>(\"ASTNodeVector\");" << std::endl;
     for (const auto& it : vectors) {
         if (it == "std::string") { ss << "  register_vector<std::string>(\"StringVector\");" << std::endl; continue; }
         if (it == "int") { ss << "  register_vector<int>(\"IntVector\");" << std::endl; continue; }
@@ -325,8 +326,11 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .function(\"toStr\", +[](const ASTNode& node) -> std::string { return node.to_str(); })" << std::endl;
     ss << "    .function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })" << std::endl;
     ss << "    .function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })" << std::endl;
+    ss << "    .function(\"rule\", +[](const ASTNode& node) -> std::string { return node.rule(); })" << std::endl;
+    ss << "    .function(\"cst\", +[](const ASTNode& node) -> const CSTNode* { return node.cst; }, allow_raw_pointers())" << std::endl;
     ss << "    .function(\"errors\", &ast_errors)" << std::endl;
-    ss << "    .function(\"allErrors\", &ast_all_errors);" << std::endl;
+    ss << "    .function(\"allErrors\", &ast_all_errors)" << std::endl;
+    ss << "    .function(\"nodes\", &ast_nodes);" << std::endl;
     ss << std::endl;
 
     // > node classes
@@ -519,8 +523,14 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  toStr(): string;" << std::endl;
     ss << "  toJson(): string;" << std::endl;
     ss << "  hasErrors(): boolean;" << std::endl;
+    ss << "  /** The AST rule this node was built from. */" << std::endl;
+    ss << "  rule(): string;" << std::endl;
+    ss << "  /** The CST node this AST node was built from. */" << std::endl;
+    ss << "  cst(): CSTNode | null;" << std::endl;
     ss << "  errors(): Vector<ASTError>;" << std::endl;
     ss << "  allErrors(): Vector<ASTError>;" << std::endl;
+    ss << "  /** This node and all of its children, in traversal order. */" << std::endl;
+    ss << "  nodes(): Vector<ASTNode>;" << std::endl;
     ss << "  delete(): void;" << std::endl;
     ss << "}" << std::endl;
     ss << std::endl;

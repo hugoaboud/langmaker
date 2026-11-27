@@ -1,4 +1,11 @@
+#include <cctype>
 #include <string>
+
+inline const std::string capitalize(const std::string& str) {
+    auto out = std::string(str);
+    if (out.size() > 0) out[0] = (char) std::toupper((unsigned char) out[0]);
+    return out;
+}
 
 inline const std::string pad(const std::string& input, const std::string& pad = "  ", const std::string& pad0 = "") {
     auto str = std::string(input);

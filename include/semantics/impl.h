@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 #include "ast.h"
@@ -139,6 +140,14 @@ namespace smt {
         return node == nullptr ? nullptr : new T(*node, input);
     }
 
+    template <typename T>
+    inline T* rule_shape(CSTNode&& cst, const std::string& input) {
+        auto node = std::make_shared<CSTNode>(std::move(cst));
+        T* res = new T(*node, input);
+        res->cst_owner = node;
+        return res;
+    }
+
 }
 
 /*
@@ -161,7 +170,7 @@ namespace smt {
     smt::rule<T>(NODE, { __VA_ARGS__ }, input)
 
 #define _SMT_RULE_SHAPE(NODE, T, ...) \
-    smt::rule<T>(smt::shape(NODE, { __VA_ARGS__ }), {}, input)
+    smt::rule_shape<T>(smt::shape(NODE, { __VA_ARGS__ }), input)
 
 /*
     CST Selectors

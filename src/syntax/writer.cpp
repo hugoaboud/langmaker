@@ -279,7 +279,10 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     cpp << std::endl;
 
     cpp << "#include \"syntax/impl.h\"" << std::endl;
-    
+    cpp << std::endl;
+    cpp << "namespace " << langname << " {" << std::endl;
+    cpp << std::endl;
+
     for (const auto& rule : *res.schema) {
         cpp << write_fwd_declarations(rule.first, rule.second.terms);
     //     cpp << "const CSTNode* parse_" << rule.first << "(const std::string& input, uint32_t n, uint32_t i, uint8_t term);" << std::endl;
@@ -301,7 +304,7 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
         );
     }   
 
-    cpp << "const CSTNode " << langname << "::parse(std::string def) {" << std::endl;
+    cpp << "const CSTNode parse(std::string def) {" << std::endl;
     cpp << "  auto node_ptr = parse_grammar(def, def.size(), 0, 0);" << std::endl;
     if (config.on_error == syntax::writer::Config::OnError::FAIL) {
         cpp << "  if (node_ptr == nullptr) return {" << std::endl;
@@ -316,7 +319,9 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     cpp << "  auto node = *node_ptr;" << std::endl;
     cpp << "  delete node_ptr;" << std::endl;
     cpp << "  return node;" << std::endl;
-    cpp << "}" << std::endl;  
+    cpp << "}" << std::endl;
+    cpp << std::endl;
+    cpp << "}" << std::endl;
 
     return {
         .code = syntax::writer::res_t::Code::OK,

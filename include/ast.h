@@ -79,6 +79,10 @@ struct ASTNode {
     return this->errors.size() > 0;
   }
 
+  virtual const char* rule() const {
+    return "";
+  }
+
   virtual const std::string to_str() const = 0;
   virtual const std::string to_json() const = 0;
 
@@ -86,9 +90,19 @@ struct ASTNode {
     for (const auto& it : this->errors) out.push_back(it);
   }
 
+  virtual void collect_nodes(std::vector<const ASTNode*>& out) const {
+    out.push_back(this);
+  }
+
   const std::vector<ASTError> all_errors() const {
     std::vector<ASTError> out;
     this->collect_errors(out);
+    return out;
+  }
+
+  const std::vector<const ASTNode*> all_nodes() const {
+    std::vector<const ASTNode*> out;
+    this->collect_nodes(out);
     return out;
   }
 };

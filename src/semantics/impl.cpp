@@ -1,6 +1,9 @@
 #include "semantics/parser.h"
 
 #include "syntax/impl.h"
+
+namespace semantics {
+
 const CSTNode* parse_ws(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_number(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
@@ -852,9 +855,11 @@ _STX__ELSE_OR  )
 if (i == start) _STX__ERROR_REQUIRED("cst")
 )
 
-const CSTNode semantics::parse(std::string def) {
+const CSTNode parse(std::string def) {
   auto node_ptr = parse_grammar(def, def.size(), 0, 0);
   auto node = *node_ptr;
   delete node_ptr;
   return node;
+}
+
 }

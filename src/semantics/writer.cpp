@@ -13,12 +13,6 @@
     Naming
 */
 
-const std::string capitalize(const std::string& str) {
-    auto out = std::string(str);
-    if (out.size() > 0) out[0] = (char) std::toupper(out[0]);
-    return out;
-}
-
 const semantics::Transform& first_transform(const semantics::Prop& prop) {
     return prop.variant.transforms.front();
 }
@@ -432,6 +426,50 @@ const std::string write_cpp_ruleset_errors(const std::string& langname, const se
 }
 
 /*
+    CPP Node Collectors
+*/
+
+const std::string write_cpp_prop_nodes(const semantics::Prop& prop) {
+    if (first_transform(prop).index() != 4) return "";
+
+    std::ostringstream ss;
+    switch (prop.cardinality) {
+        case semantics::Prop::LIST: ss << "for (const auto& it : this->" << prop.key << ") if (it != nullptr) it->collect_nodes(out);"; break;
+        case semantics::Prop::MAP: ss << "for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->collect_nodes(out);"; break;
+        default: ss << "if (this->" << prop.key << " != nullptr) this->" << prop.key << "->collect_nodes(out);"; break;
+    }
+    return ss.str();
+}
+
+const std::string write_cpp_rule_nodes(const std::string& langname, const semantics::Rule& rule) {
+    std::ostringstream ss;
+    ss << "const char* " << langname << "::" << rule.name << "::rule() const {" << std::endl;
+    ss << "  return \"" << rule.name << "\";" << std::endl;
+    ss << '}' << std::endl;
+    ss << "void " << langname << "::" << rule.name << "::collect_nodes(std::vector<const ASTNode*>& out) const {" << std::endl;
+    ss << "  ASTNode::collect_nodes(out);" << std::endl;
+    for (const auto& it : rule.props) {
+        auto code = write_cpp_prop_nodes(it.second);
+        if (code.size() == 0) continue;
+        ss << "  " << code << std::endl;
+    }
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+const std::string write_cpp_ruleset_nodes(const std::string& langname, const semantics::Ruleset& ruleset) {
+    std::ostringstream ss;
+    ss << "const char* " << langname << "::" << ruleset.name << "::rule() const {" << std::endl;
+    ss << "  return \"" << ruleset.name << "\";" << std::endl;
+    ss << '}' << std::endl;
+    ss << "void " << langname << "::" << ruleset.name << "::collect_nodes(std::vector<const ASTNode*>& out) const {" << std::endl;
+    ss << "  ASTNode::collect_nodes(out);" << std::endl;
+    ss << "  std::visit([&out](auto&& it) { if (it != nullptr) it->collect_nodes(out); }, this->node);" << std::endl;
+    ss << '}' << std::endl;
+    return ss.str();
+}
+
+/*
     CPP Rules
 */
 
@@ -633,6 +671,7 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
             ss << write_cpp_rule_constructor(langname, it, config, support, count);
             ss << write_cpp_rule_destructor(langname, it);
             ss << write_cpp_rule_print(langname, it);
+            ss << write_cpp_rule_nodes(langname, it);
             ss << write_cpp_rule_json(langname, it);
             ss << write_cpp_rule_errors(langname, it);
             ss << std::endl;
@@ -642,6 +681,7 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
             ss << write_cpp_ruleset_constructor(langname, schema, it);
             ss << write_cpp_ruleset_destructor(langname, it);
             ss << write_cpp_ruleset_print(langname, it);
+            ss << write_cpp_ruleset_nodes(langname, it);
             ss << write_cpp_ruleset_json(langname, it);
             ss << write_cpp_ruleset_errors(langname, it);
             ss << std::endl;
@@ -653,6 +693,7 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
         ss << write_cpp_rule_constructor(langname, it, config, support, count);
         ss << write_cpp_rule_destructor(langname, it);
         ss << write_cpp_rule_print(langname, it);
+        ss << write_cpp_rule_nodes(langname, it);
         ss << write_cpp_rule_json(langname, it);
         ss << write_cpp_rule_errors(langname, it);
         ss << std::endl;
@@ -720,7 +761,9 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     header << "    ~NAME(); \\" << std::endl;
     header << "    const std::string to_str() const; \\" << std::endl;
     header << "    const std::string to_json() const; \\" << std::endl;
-    header << "    void collect_errors(std::vector<ASTError>& out) const;" << std::endl;
+    header << "    const char* rule() const; \\" << std::endl;
+    header << "    void collect_errors(std::vector<ASTError>& out) const; \\" << std::endl;
+    header << "    void collect_nodes(std::vector<const ASTNode*>& out) const;" << std::endl;
     header << std::endl;
 
     header << "namespace " << langname << " {" << std::endl;

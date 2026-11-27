@@ -8,6 +8,11 @@
 #include "../semantics/impl.test.h"
 #include "../semantics/writer.test.h"
 
+#include "../lss/parser.test.h"
+#include "../lss/writer.test.h"
+
+#include "../vscode/writer.test.h"
+
 #include "../wasm/writer.test.h"
 
 int main(int argc, char* argv[]) {
@@ -19,6 +24,9 @@ int main(int argc, char* argv[]) {
     test_semantics_parser();
     test_semantics_impl();
     test_semantics_writer();
+    test_lss_parser();
+    test_lss_writer();
+    test_vscode_writer();
     test_wasm_writer();
     
     report_test_results();

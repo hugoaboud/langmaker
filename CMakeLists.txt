@@ -18,8 +18,15 @@ set(SEMANTICS_SOURCES
     src/semantics/writer.cpp
 )
 
+set(LSS_SOURCES
+    src/lss/parser.cpp
+    src/lss/impl.cpp
+    src/lss/writer.cpp
+)
+
 set(MAIN_SOURCES
     src/bundler.cpp
+    src/vscode.cpp
     src/wasm.cpp
 )
 
@@ -38,6 +45,21 @@ add_custom_command(
   COMMAND make-semantics
 )
 
+# Tool: Make LSS Parser (make-lss)
+
+add_executable(make-lss ${SYNTAX_SOURCES} tools/make_lss_parser.cpp)
+
+target_include_directories(make-lss
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
+)
+
+add_custom_command(
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  OUTPUT ../src/lss/impl.cpp
+  DEPENDS ../**/*
+  COMMAND make-lss
+)
+
 # Tool: Make Inline Header (make-inline)
 
 add_executable(make-inline tools/make_inline_header.cpp)
@@ -51,7 +73,7 @@ add_custom_command(
 
 # Static Lib (llang.a)
 
-add_library(lang STATIC ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${MAIN_SOURCES} include/inline.h)
+add_library(lang STATIC ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${LSS_SOURCES} ${MAIN_SOURCES} include/inline.h)
 add_dependencies(lang make-inline)
 
 target_include_directories(lang

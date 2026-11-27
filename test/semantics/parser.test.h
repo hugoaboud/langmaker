@@ -4,7 +4,7 @@
 #include "semantics/parser.h"
 #include "syntax/parser.h"
 
-#define SYNTAX "grammar ::= animal ';'\nanimal ::= 'cat' | 'dog'"
+#define PARSER_SYNTAX "grammar ::= animal ';'\nanimal ::= 'cat' | 'dog'"
 
 static const syntax::Schema* build_syntax(const std::string& ebnf) {
     return syntax::parse(ebnf).schema;
@@ -214,7 +214,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
     qb_describe("Build", {
 
         qb_test("Invalid GSF, must fail", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "Box\n");
             qb_assert_or(res.code == semantics::res_t::Code::SYNTAX_ERROR, {
                 delete res.schema;
@@ -225,7 +225,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Missing root rule", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "Animal:\n type = text_of()\n");
             qb_assert_or(res.code == semantics::res_t::Code::NO_ROOT_RULE, {
                 delete res.schema;
@@ -236,7 +236,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Invalid CST rule", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(box)\n");
             qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_RULE, {
                 delete res.schema;
@@ -247,7 +247,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Invalid CST term", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(2)\n");
             qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_TERM, {
                 delete res.schema;
@@ -258,7 +258,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Missing AST rule", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\n");
             qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
                 delete res.schema;
@@ -269,7 +269,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Missing ruleset rule", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\nAnimal<Cat, Dog>\n");
             qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
                 delete res.schema;
@@ -280,7 +280,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Sample parser", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " animals[] = #Animal(animal)\n"
@@ -315,7 +315,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Cardinality and optional", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " single = text_of()\n"
@@ -351,7 +351,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Transformers", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " text = text_of()\n"
@@ -386,7 +386,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Variants", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " item = #Animal(0) | #Animal(1)\n"
@@ -408,7 +408,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Selector path", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(animal[1].b.2.c[3])\n");
             qb_assert_or(res.code == semantics::res_t::Code::OK, {
                 delete res.schema;
@@ -432,7 +432,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Shaper", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " item = #Animal({\n"
@@ -469,7 +469,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Ruleset", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " animals[] = #Animal(animal)\n"
@@ -501,7 +501,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Comments are dropped", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "// a configuration\n"
                 "\n"
@@ -526,7 +526,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Strict, GSF errors are fatal", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " animals[] = #Animal(animal)\n"
@@ -543,7 +543,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         })
 
         qb_test("Best effort, GSF errors are ignored", {
-            auto syntax = build_syntax(SYNTAX);
+            auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
                 "[Zoo]:\n"
                 " animals[] = #Animal(animal)\n"

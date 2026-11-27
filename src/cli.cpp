@@ -7,6 +7,8 @@
 #include "bundler.h"
 #include "syntax/writer.h"
 #include "semantics/writer.h"
+#include "lss/writer.h"
+#include "vscode.h"
 #include "wasm.h"
 
 #ifdef WIN32
@@ -16,7 +18,8 @@
 #endif
 
 void print_syntax() {
-    std::cout << "Syntax: langmaker LANGUAGE_NAME SYNTAX_DEF_PATH SEMANTICS_DEF_PATH [--on-error=fail|stop|continue]" << std::endl;
+    std::cout << "Syntax: langmaker LANGUAGE_NAME SYNTAX_DEF_PATH SEMANTICS_DEF_PATH [--lss=PATH] [--on-error=fail|stop|continue]" << std::endl;
+    std::cout << "  --lss       style sheet used to generate the style and vscode folders" << std::endl;
     std::cout << "  --on-error  what the generated parser does when a prop does not resolve" << std::endl;
     std::cout << "              fail: build nothing, stop: stop at the failing prop (default)," << std::endl;
     std::cout << "              continue: keep every prop that resolves" << std::endl;
@@ -92,7 +95,7 @@ void write_cli(const std::string& langname, const semantics::writer::Config& con
     Generated CMake
 */
 
-void write_cmake(const std::string& langname) {
+void write_cmake(const std::string& langname, const bool extension) {
     std::ostringstream path;
     path << langname << OS_SEP << "CMakeLists.txt";
     std::cout << " - Writing CMake file at '" << path.str() << "'" << std::endl;
@@ -113,8 +116,8 @@ void write_cmake(const std::string& langname) {
     file << "    src/cli.cpp\n";
     file << ")\n";
     file << "set(WASM_SOURCES\n";
-    file << "    src/" << langname << ".cpp\n";
-    file << "    src/wasm.cpp\n";
+    file << "    ${PROJECT_SOURCE_DIR}/src/" << langname << ".cpp\n";
+    file << "    ${PROJECT_SOURCE_DIR}/src/wasm.cpp\n";
     file << ")\n";
     file << "\n";
     file << "# Static Lib (include/" << langname << ".h + lib" << langname << ".a)\n";
@@ -176,6 +179,23 @@ void write_cmake(const std::string& langname) {
     file << ")\n";
     file << "endif()\n";
 
+    if (extension) {
+        file << "\n";
+        file << "# VSCode Extension (vscode/)\n";
+        file << "\n";
+        file << "add_custom_target(" << langname << "-vscode\n";
+        file << "    DEPENDS " << langname << "-wasm\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/syntaxes\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/style\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/wasm\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/style/" << langname << ".tmLanguage.json ${PROJECT_SOURCE_DIR}/vscode/syntaxes/\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/style/" << langname << ".lss.json ${PROJECT_SOURCE_DIR}/vscode/style/\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".mjs ${PROJECT_SOURCE_DIR}/vscode/wasm/\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".wasm ${PROJECT_SOURCE_DIR}/vscode/wasm/\n";
+        file << "    COMMAND ${CMAKE_COMMAND} -E echo \"[langmaker] VSCode extension built at vscode/\"\n";
+        file << ")\n";
+    }
+
     file.close();
 }
 
@@ -183,7 +203,7 @@ void write_cmake(const std::string& langname) {
     Generated Build Script
 */
 
-void write_build_sh(const std::string& langname) {
+void write_build_sh(const std::string& langname, const bool extension) {
     std::ostringstream path;
     path << langname << OS_SEP << "build.sh";
     std::cout << " - Writing build script at '" << path.str() << "'" << std::endl;
@@ -199,7 +219,13 @@ void write_build_sh(const std::string& langname) {
     file << "    echo \"  2) Dynamic library   include/" << langname << ".h + lib" << langname << ".so\"\n";
     file << "    echo \"  3) Binary            " << langname << "-cli\"\n";
     file << "    echo \"  4) WASM + TypeScript " << langname << ".wasm + " << langname << ".ts\"\n";
-    file << "    printf \"Choice [1-4]: \"\n";
+    if (extension) {
+        file << "    echo \"  5) VSCode extension  " << langname << ".vsix\"\n";
+        file << "    printf \"Choice [1-5]: \"\n";
+    }
+    else {
+        file << "    printf \"Choice [1-4]: \"\n";
+    }
     file << "    read TARGET || TARGET=\"\"\n";
     file << "fi\n";
     file << "\n";
@@ -226,8 +252,20 @@ void write_build_sh(const std::string& langname) {
     file << "        MAKE_TARGET=" << langname << "-wasm\n";
     file << "        ARTIFACTS=\"build/" << langname << ".wasm build/" << langname << ".ts build/" << langname << ".mjs\"\n";
     file << "        ;;\n";
+    if (extension) {
+        file << "    5|vscode)\n";
+        file << "        if ! command -v em++ >/dev/null 2>&1; then\n";
+        file << "            echo \"ERROR: em++ not found.\"\n";
+        file << "            echo \" - Install and activate Emscripten to build the " << langname << " VSCode extension\"\n";
+        file << "            echo \" - See https://emscripten.org/docs/getting_started/downloads.html\"\n";
+        file << "            exit 1\n";
+        file << "        fi\n";
+        file << "        MAKE_TARGET=" << langname << "-vscode\n";
+        file << "        ARTIFACTS=\"build/" << langname << ".vsix\"\n";
+        file << "        ;;\n";
+    }
     file << "    *)\n";
-    file << "        echo \"ERROR: invalid choice '$TARGET', expected 1-4\"\n";
+    file << "        echo \"ERROR: invalid choice '$TARGET', expected 1-" << (extension ? 5 : 4) << "\"\n";
     file << "        exit 1\n";
     file << "        ;;\n";
     file << "esac\n";
@@ -239,7 +277,50 @@ void write_build_sh(const std::string& langname) {
     file << "make \"$MAKE_TARGET\"\n";
     file << "cd ..\n";
     file << "\n";
+    if (extension) {
+        file << "\n";
+        file << "if [ \"$MAKE_TARGET\" = \"" << langname << "-vscode\" ]; then\n";
+        file << "    STAGE=\"build/vsix\"\n";
+        file << "    VSIX=\"build/" << langname << ".vsix\"\n";
+        file << "    rm -rf \"$STAGE\" \"$VSIX\"\n";
+        file << "    mkdir -p \"$STAGE/extension\"\n";
+        file << "    cp -R vscode/. \"$STAGE/extension/\"\n";
+        file << "    rm -f \"$STAGE/extension/extension.vsixmanifest\" \"$STAGE/extension/[Content_Types].xml\"\n";
+        file << "    cp vscode/extension.vsixmanifest vscode/\"[Content_Types].xml\" \"$STAGE/\"\n";
+        file << "\n";
+        file << "    if command -v python3 >/dev/null 2>&1; then\n";
+        file << "        python3 - \"$VSIX\" <<'PY'\n";
+        file << "import os\n";
+        file << "import sys\n";
+        file << "import zipfile\n";
+        file << "\n";
+        file << "with zipfile.ZipFile(sys.argv[1], \"w\", zipfile.ZIP_DEFLATED) as zf:\n";
+        file << "    for name in [\"[Content_Types].xml\", \"extension.vsixmanifest\"]:\n";
+        file << "        zf.write(\"build/vsix/\" + name, name)\n";
+        file << "    for root, dirs, files in os.walk(\"build/vsix/extension\"):\n";
+        file << "        dirs.sort()\n";
+        file << "        for name in sorted(files):\n";
+        file << "            path = os.path.join(root, name)\n";
+        file << "            zf.write(path, os.path.relpath(path, \"build/vsix\").replace(os.sep, \"/\"))\n";
+        file << "PY\n";
+        file << "    elif command -v zip >/dev/null 2>&1; then\n";
+        file << "        (cd \"$STAGE\" && zip -q -X -r \"../../$VSIX\" \"[Content_Types].xml\" extension.vsixmanifest extension)\n";
+        file << "    else\n";
+        file << "        echo \"ERROR: both python3 and zip are missing, cannot package " << langname << ".vsix\"\n";
+        file << "        exit 1\n";
+        file << "    fi\n";
+        file << "\n";
+        file << "    rm -rf \"$STAGE\"\n";
+        file << "fi\n";
+    }
+    file << "\n";
     file << "echo \"Built: $ARTIFACTS\"\n";
+    if (extension) {
+        file << "if [ \"$MAKE_TARGET\" = \"" << langname << "-vscode\" ]; then\n";
+        file << "    echo \" - Install it with: code --install-extension $ARTIFACTS\"\n";
+        file << "    echo \" - Or run it in place with: code --extensionDevelopmentPath=vscode\"\n";
+        file << "fi\n";
+    }
 
     file.close();
 }
@@ -272,6 +353,51 @@ void write_wasm(const std::string& langname, const semantics::Schema& schema) {
     ts_file.close();
 }
 
+/*
+    Generated Style and VSCode Extension
+*/
+
+void write_style_files(const std::string& langname, const lss::Schema& style, const syntax::Schema& syntax) {
+    auto res = lss::write_style(langname, style, syntax);
+
+    if (res.code != lss::writer::res_t::Code::OK) {
+        std::cout << "ERROR: Failed generating the style files." << std::endl;
+        std::cout << " - Style error code:" << +res.code << std::endl;
+        return;
+    }
+
+    std::ostringstream grammar_path;
+    grammar_path << langname << OS_SEP << "style" << OS_SEP << langname << ".tmLanguage.json";
+    std::cout << " - Writing textmate grammar at '" << grammar_path.str() << "'" << std::endl;
+    std::ofstream grammar_file(grammar_path.str());
+    grammar_file << res.grammar;
+    grammar_file.close();
+
+    std::ostringstream json_path;
+    json_path << langname << OS_SEP << "style" << OS_SEP << langname << ".lss.json";
+    std::cout << " - Writing style JSON at '" << json_path.str() << "'" << std::endl;
+    std::ofstream json_file(json_path.str());
+    json_file << res.json;
+    json_file.close();
+
+    auto extension = vscode::write_extension(langname, res.theme);
+
+    if (extension.code != vscode::res_t::Code::OK) {
+        std::cout << "ERROR: Failed generating the VSCode extension." << std::endl;
+        std::cout << " - Extension error code:" << +extension.code << std::endl;
+        return;
+    }
+
+    for (const auto& it : extension.files) {
+        std::ostringstream path;
+        path << langname << OS_SEP << "vscode" << OS_SEP << it.path;
+        std::cout << " - Writing VSCode extension file at '" << path.str() << "'" << std::endl;
+        std::ofstream file(path.str());
+        file << it.content;
+        file.close();
+    }
+}
+
 int main(int argc, char* argv[]) {
 
     if (argc < 4) {
@@ -284,9 +410,12 @@ int main(int argc, char* argv[]) {
     std::cout << "Building language '" << langname << "'" << std::endl;
 
     std::string on_error = "stop";
+    std::string lss_path = "";
+
     for (int i = 4; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg.rfind("--on-error=", 0) == 0) { on_error = arg.substr(11); continue; }
+        if (arg.rfind("--lss=", 0) == 0) { lss_path = arg.substr(6); continue; }
         std::cout << "ERROR: Unknown argument '" << arg << "'." << std::endl;
         print_syntax();
         return -1;
@@ -357,9 +486,49 @@ int main(int argc, char* argv[]) {
         return -1;
     }
 
+    // Style
+
+    std::optional<lss::res_t> style;
+    if (lss_path.size() > 0) {
+        std::cout << " - Reading LSS file from '" << lss_path << "'" << std::endl;
+
+        std::ifstream lss_file(lss_path);
+        std::ostringstream lss_file_str;
+        lss_file_str << lss_file.rdbuf();
+        const std::string def = lss_file_str.str();
+        lss_file.close();
+        std::cout << " - LSS file has " << def.size() << " bytes" << std::endl;
+
+        if (def.size() == 0) {
+            std::cout << "ERROR: Empty or Not Found LSS file." << std::endl;
+            return 1;
+        }
+
+        std::cout << " - Generating style parsers from LSS" << std::endl;
+        style.emplace(lss::build(*syntax.schema, *semantics.schema, def));
+
+        if (style->code != lss::res_t::Code::OK) {
+            std::cout << "ERROR: Failed parsing LSS." << std::endl;
+            std::cout << " - LSS error code:" << +style->code << std::endl;
+            delete syntax.schema;
+            delete semantics.schema;
+            return -1;
+        }
+    }
+
     // Project structure
 
     std::filesystem::create_directories(langname);
+
+    if (style.has_value()) {
+        std::ostringstream style_folder;
+        style_folder << langname << OS_SEP << "style" << OS_SEP;
+        std::filesystem::create_directories(style_folder.str());
+
+        std::ostringstream vscode_folder;
+        vscode_folder << langname << OS_SEP << "vscode" << OS_SEP << "themes" << OS_SEP;
+        std::filesystem::create_directories(vscode_folder.str());
+    }
     
     std::ostringstream include_folder;
     include_folder << langname << OS_SEP << "include" << OS_SEP;
@@ -381,13 +550,20 @@ int main(int argc, char* argv[]) {
 
     write_wasm(langname, *semantics.schema);
 
+    // Project Style and VSCode Extension
+
+    if (style.has_value()) {
+        write_style_files(langname, *style->schema, *syntax.schema);
+        delete style->schema;
+    }
+
     // Project CMake
 
-    write_cmake(langname);
+    write_cmake(langname, style.has_value());
 
     // Project Build Script
 
-    write_build_sh(langname);
+    write_build_sh(langname, style.has_value());
 
     delete syntax.schema;
     delete semantics.schema;

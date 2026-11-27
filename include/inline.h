@@ -246,6 +246,10 @@
 "    return this->errors.size() > 0;\n" \
 "  }\n" \
 "\n" \
+"  virtual const char* rule() const {\n" \
+"    return \"\";\n" \
+"  }\n" \
+"\n" \
 "  virtual const std::string to_str() const = 0;\n" \
 "  virtual const std::string to_json() const = 0;\n" \
 "\n" \
@@ -253,14 +257,31 @@
 "    for (const auto& it : this->errors) out.push_back(it);\n" \
 "  }\n" \
 "\n" \
+"  virtual void collect_nodes(std::vector<const ASTNode*>& out) const {\n" \
+"    out.push_back(this);\n" \
+"  }\n" \
+"\n" \
 "  const std::vector<ASTError> all_errors() const {\n" \
 "    std::vector<ASTError> out;\n" \
 "    this->collect_errors(out);\n" \
 "    return out;\n" \
 "  }\n" \
+"\n" \
+"  const std::vector<const ASTNode*> all_nodes() const {\n" \
+"    std::vector<const ASTNode*> out;\n" \
+"    this->collect_nodes(out);\n" \
+"    return out;\n" \
+"  }\n" \
 "};\n" \
 ""
-#define __INLINE_UTIL_STRING "#include <string>\n" \
+#define __INLINE_UTIL_STRING "#include <cctype>\n" \
+"#include <string>\n" \
+"\n" \
+"inline const std::string capitalize(const std::string& str) {\n" \
+"    auto out = std::string(str);\n" \
+"    if (out.size() > 0) out[0] = (char) std::toupper((unsigned char) out[0]);\n" \
+"    return out;\n" \
+"}\n" \
 "\n" \
 "inline const std::string pad(const std::string& input, const std::string& pad = \"  \", const std::string& pad0 = \"\") {\n" \
 "    auto str = std::string(input);\n" \
@@ -463,6 +484,7 @@
 "#include <cstdint>\n" \
 "#include <cstdlib>\n" \
 "#include <initializer_list>\n" \
+"#include <memory>\n" \
 "#include <string>\n" \
 "#include <vector>\n" \
 "#include \"ast.h\"\n" \
@@ -599,6 +621,14 @@
 "        return node == nullptr ? nullptr : new T(*node, input);\n" \
 "    }\n" \
 "\n" \
+"    template <typename T>\n" \
+"    inline T* rule_shape(CSTNode&& cst, const std::string& input) {\n" \
+"        auto node = std::make_shared<CSTNode>(std::move(cst));\n" \
+"        T* res = new T(*node, input);\n" \
+"        res->cst_owner = node;\n" \
+"        return res;\n" \
+"    }\n" \
+"\n" \
 "}\n" \
 "\n" \
 "/*\n" \
@@ -621,7 +651,7 @@
 "    smt::rule<T>(NODE, { __VA_ARGS__ }, input)\n" \
 "\n" \
 "#define _SMT_RULE_SHAPE(NODE, T, ...) \\\n" \
-"    smt::rule<T>(smt::shape(NODE, { __VA_ARGS__ }), {}, input)\n" \
+"    smt::rule_shape<T>(smt::shape(NODE, { __VA_ARGS__ }), input)\n" \
 "\n" \
 "/*\n" \
 "    CST Selectors\n" \

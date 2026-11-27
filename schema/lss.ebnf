@@ -1,0 +1,22 @@
+grammar ::= (declaration | eol)+
+declaration ::= type_decl | modifier_decl | assign_decl
+
+type_decl ::= '#' term ws* '{' eol ws* param* ws* '}' eol
+modifier_decl ::= '@' term ws* '{' eol ws* param* ws* '}' eol
+assign_decl ::= ('syntax'|'semantics') ws* '{' eol ws* assign_param* ws* '}' eol
+
+param ::= ws* term ws* ':' ws* term eol
+assign_param ::= ws* term ws* ':' ws* term? (ws* modifier)* eol
+
+modifier ::= '[' ws* term ws* ']'
+term ::= (letter | number | spchar)+
+letter ::= [a-zA-Z]
+number ::= [0-9]+
+spchar ::= '_' | '-' | '#'
+
+/* [//]: line comments; comment-only and empty lines are plain eols */
+comment ::= '/' '/' text*
+text ::= [#x09 -~]
+
+eol ::= ws* comment? [#x0A#x0D#x00]
+ws ::= [#xA0#x20#x09]

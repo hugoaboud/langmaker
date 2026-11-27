@@ -1,0 +1,41 @@
+// Style sheet for the sandbox language.
+//
+// Types (#) describe how a token looks, modifiers (@) add characteristics,
+// and the syntax/semantics blocks assign them to terms of the language.
+
+#keyword {
+  color: #c678dd
+}
+
+#number {
+  color: #d19a66
+}
+
+#string {
+  color: #98c379
+}
+
+#property {
+  color: #e5c07b
+}
+
+@deprecated {
+  color: #e06c75
+  strikethrough: true
+}
+
+syntax {
+  flag: keyword
+  number: number
+  words: string
+  word: property
+}
+
+semantics {
+  Section: property
+  Entry: property
+  Flag: keyword
+  Number: number
+  Words: string
+  Pair: [deprecated]
+}
