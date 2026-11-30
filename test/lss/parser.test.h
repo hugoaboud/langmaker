@@ -188,6 +188,9 @@ qb_suite(test_lss_parser, "lss > parser", {
             auto res = lss::build("syntax {\n  flag: missing\n}\n");
             qb_assert(res.code == lss::res_t::Code::MISSING_TYPE)
             qb_assert(res.schema == nullptr)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Missing LSS type '#missing' referenced by 'syntax flag: missing'")
         })
 
         qb_test("missing modifier, must fail", {
@@ -221,9 +224,16 @@ qb_suite(test_lss_parser, "lss > parser", {
         })
 
         qb_test("syntax error, must fail", {
-            auto res = lss::build("#keyword {\n");
+            const std::string def = "#keyword {\n  color: #c678dd\n";
+            auto res = lss::build(def);
             qb_assert(res.code == lss::res_t::Code::SYNTAX_ERROR)
             qb_assert(res.schema == nullptr)
+            qb_assert(res.errors.size() > 0)
+            qb_assert(res.errors.front().kind == diag::Error::Kind::CST)
+
+            const auto& last = res.errors.back();
+            qb_assert(last.message == "Parsing stopped here, the LSS is incomplete")
+            qb_assert(diag::locate(def, last.pos).line == 3)
         })
     })
 
@@ -248,6 +258,8 @@ qb_suite(test_lss_parser, "lss > parser", {
             );
             qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
             qb_assert(res.schema == nullptr)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].message == "Missing syntax term 'missing' referenced by 'syntax missing: keyword'")
             delete semantics.schema;
             delete syntax.schema;
         })
@@ -261,6 +273,8 @@ qb_suite(test_lss_parser, "lss > parser", {
             );
             qb_assert(res.code == lss::res_t::Code::MISSING_SEMANTICS_TERM)
             qb_assert(res.schema == nullptr)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].message == "Missing semantics term 'Missing' referenced by 'semantics Missing: keyword'")
             delete semantics.schema;
             delete syntax.schema;
         })

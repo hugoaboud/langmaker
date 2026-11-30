@@ -2,12 +2,17 @@
 
 // #define DEBUG_SYNTAX
 
-#define _STX_ERROR(ERROR) \
+#define _STX_ERROR(CODE, MESSAGE) \
     if (rule != nullptr) delete rule; \
     if (stack.size() > 0) delete stack.front(); \
     return { \
-        .code = syntax::res_t::Code::ERROR, \
-        .schema = schema \
+        .code = syntax::res_t::Code::CODE, \
+        .schema = schema, \
+        .errors = {{ \
+            .kind = diag::Error::Kind::CST, \
+            .pos = (uint32_t) pos, \
+            .message = MESSAGE \
+        }} \
     }; \
 
 #define IS_SPACE(CHAR) (CHAR == ' ' | CHAR == '\t')
@@ -32,7 +37,7 @@
     delete stack.front(); \
     stack.clear(); \
     if (rule->terms.size() == 0) { \
-        _STX_ERROR(EMPTY_RULE) \
+        _STX_ERROR(EMPTY_RULE, "Rule without terms") \
     } \
     schema->emplace(std::pair(rule->name, *rule)); \
     delete rule; \
@@ -101,6 +106,7 @@ const syntax::res_t syntax::parse(std::string def) {
 
     size_t col0 = 0;
     size_t name_end = 0;
+    size_t pos = 0;
     auto state = ParserState::VOID;
     
     syntax::Rule* rule = nullptr;
@@ -108,6 +114,7 @@ const syntax::res_t syntax::parse(std::string def) {
 
     auto n = def.size();
     for (size_t col = 0; col < n; col++) {
+        pos = col;
 
         char ch0 = def[col];
 
@@ -136,7 +143,7 @@ const syntax::res_t syntax::parse(std::string def) {
 
             // If state is not rule, a rule is malformed
             if (state != ParserState::RULE) {
-                _STX_ERROR(UNEXPECTED_EOL)
+                _STX_ERROR(UNEXPECTED_EOL, "Unexpected end of line, expected a rule")
             }
             _STX_ADD_RULE()
 #ifdef DEBUG_SYNTAX
@@ -282,7 +289,7 @@ const syntax::res_t syntax::parse(std::string def) {
             if (ch0 == '\'' && !is_special_char) {
                 auto length = col-1-col0;
                 if (length == 0) {
-                    _STX_ERROR(EMPTY_LITERAL)
+                    _STX_ERROR(EMPTY_LITERAL, "Empty literal")
                 }
                 _STX_ADD_TERM(LITERAL, col0+1, length)
 #ifdef DEBUG_SYNTAX
@@ -298,7 +305,7 @@ const syntax::res_t syntax::parse(std::string def) {
             if (ch0 == ']') {
                 auto length = col-1-col0;
                 if (length == 0) {
-                    _STX_ERROR(EMPTY_CHARMAP)
+                    _STX_ERROR(EMPTY_CHARMAP, "Empty character map")
                 }
                 _STX_ADD_CHARMAP_TERM(CHARMAP, col0+1, length)
 #ifdef DEBUG_SYNTAX
@@ -349,7 +356,7 @@ const syntax::res_t syntax::parse(std::string def) {
     }
 
     if (state != ParserState::VOID) {
-        _STX_ERROR(UNEXPECTED_EOF)
+        _STX_ERROR(UNEXPECTED_EOF, "Unexpected end of file, the last rule is incomplete")
     }
 
     // schema->emplace(std::pair("q", rule));

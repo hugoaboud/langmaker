@@ -7,7 +7,10 @@ namespace semantics {
 const CSTNode* parse_ws(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_number(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_spchar(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_word(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_word_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_word_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_text(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_selector(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_selector_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
@@ -82,16 +85,65 @@ _STX_RULE(number,RULE,
  if (ti <= 0) _STX__ERROR_REQUIRED("[\\48-\\57]")
 )
 
-_STX_RULE(word,RULE,
-  if (ti == 0) _STX_TERM_RULE(letter,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(0, "letter", false), "word", "letter"),
-    _STX__AFTER_ONE_OR_N,
-    _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("letter", "word")
+_STX_RULE(spchar,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    ch == 95,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\95]", "spchar")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("letter")
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\95]")
+)
+
+_STX_RULE(word,RULE,
+  if (ti == 0) _STX_TERM_RULE(word_0,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "word", "Group"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("Group", "word")
+  )
+  if (ti == 1) _STX_TERM_RULE(word_1,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "word", "Group"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+)
+
+_STX_RULE(word_0,GROUP,
+  if (ti == 0) _STX_TERM_RULE(letter,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(spchar,2,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "word_0", "spchar"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("spchar", "word_0")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("word_0")
+)
+
+_STX_RULE(word_1,GROUP,
+  if (ti == 0) _STX_TERM_RULE(letter,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(spchar,2,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 4) _STX_TERM_RULE(number,4,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "word_1", "number"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("number", "word_1")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("word_1")
 )
 
 _STX_RULE(text,RULE,

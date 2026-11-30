@@ -6,20 +6,19 @@ namespace lss {
 
 const CSTNode* parse_ws(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_comment(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_declaration(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_type_decl(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_number(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_comment(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_modifier_decl(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_scope(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_text(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_param(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_assign_param(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_assign_param_6(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_grammar(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_grammar_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_modifier(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_assign_decl(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_assign_decl_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_letter(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_term(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_term_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
@@ -55,6 +54,26 @@ _STX_RULE(eol,RULE,
   else break;
 ,
  if (ti <= 2) _STX__ERROR_REQUIRED("[\\10\\13\\0]")
+)
+
+_STX_RULE(comment,RULE,
+  if (ti == 0) _STX_TERM_LITERAL(0, "/", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'/'", "comment")
+  )
+  if (ti == 1) _STX_TERM_LITERAL(1, "/", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'/'", "comment")
+  )
+  if (ti == 2) _STX_TERM_RULE(text,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "comment", "text"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'/'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("'/'")
 )
 
 _STX_RULE(declaration,RULE,
@@ -146,26 +165,6 @@ _STX_RULE(number,RULE,
  if (ti <= 0) _STX__ERROR_REQUIRED("[\\48-\\57]")
 )
 
-_STX_RULE(comment,RULE,
-  if (ti == 0) _STX_TERM_LITERAL(0, "/", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'/'", "comment")
-  )
-  if (ti == 1) _STX_TERM_LITERAL(1, "/", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'/'", "comment")
-  )
-  if (ti == 2) _STX_TERM_RULE(text,2,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "comment", "text"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  else break;
-,
- if (ti <= 0) _STX__ERROR_REQUIRED("'/'")
- else if (ti <= 1) _STX__ERROR_REQUIRED("'/'")
-)
-
 _STX_RULE(modifier_decl,RULE,
   if (ti == 0) _STX_TERM_LITERAL(0, "@", 1,
     _STX__AFTER_REQUIRED,
@@ -222,6 +221,21 @@ _STX_RULE(modifier_decl,RULE,
  else if (ti <= 4) _STX__ERROR_REQUIRED("eol")
  else if (ti <= 8) _STX__ERROR_REQUIRED("'}'")
  else if (ti <= 9) _STX__ERROR_REQUIRED("eol")
+)
+
+_STX_RULE(scope,RULE,
+  if (ti == 0) _STX_TERM_LITERAL(0, "syntax", 6,
+break;
+,
+ti += 2; continue;
+  )
+  if (ti == 2) _STX_TERM_LITERAL(2, "semantics", 9,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'semantics'", "scope")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("scope")
 )
 
 _STX_RULE(text,RULE,
@@ -308,8 +322,8 @@ _STX_RULE(assign_param,RULE,
     _STX__AFTER_OPTIONAL,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 6) _STX_TERM_RULE(assign_param_6,6,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "Group"),
+  if (ti == 6) _STX_TERM_RULE(modifier,6,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "modifier"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
@@ -323,22 +337,6 @@ _STX_RULE(assign_param,RULE,
  if (ti <= 1) _STX__ERROR_REQUIRED("term")
  else if (ti <= 3) _STX__ERROR_REQUIRED("':'")
  else if (ti <= 7) _STX__ERROR_REQUIRED("eol")
-)
-
-_STX_RULE(assign_param_6,GROUP,
-  if (ti == 0) _STX_TERM_RULE(ws,0,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param_6", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 1) _STX_TERM_RULE(modifier,1,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "assign_param_6", "modifier"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("modifier", "assign_param_6")
-  )
-  else break;
-,
- if (ti <= 1) _STX__ERROR_REQUIRED("modifier")
 )
 
 _STX_RULE(grammar,GRAMMAR,
@@ -369,41 +367,46 @@ if (i == start) _STX__ERROR_REQUIRED("grammar_0")
 )
 
 _STX_RULE(modifier,RULE,
-  if (ti == 0) _STX_TERM_LITERAL(0, "[", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'['", "modifier")
-  )
-  if (ti == 1) _STX_TERM_RULE(ws,1,
+  if (ti == 0) _STX_TERM_RULE(ws,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 2) _STX_TERM_RULE(term,2,
+  if (ti == 1) _STX_TERM_LITERAL(1, "[", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'['", "modifier")
+  )
+  if (ti == 2) _STX_TERM_RULE(ws,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 3) _STX_TERM_RULE(term,3,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "modifier", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "modifier")
   )
-  if (ti == 3) _STX_TERM_RULE(ws,3,
+  if (ti == 4) _STX_TERM_RULE(ws,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 4) _STX_TERM_LITERAL(4, "]", 1,
+  if (ti == 5) _STX_TERM_LITERAL(5, "]", 1,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("']'", "modifier")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("'['")
- else if (ti <= 2) _STX__ERROR_REQUIRED("term")
- else if (ti <= 4) _STX__ERROR_REQUIRED("']'")
+ if (ti <= 1) _STX__ERROR_REQUIRED("'['")
+ else if (ti <= 3) _STX__ERROR_REQUIRED("term")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("']'")
 )
 
 _STX_RULE(assign_decl,RULE,
-  if (ti == 0) _STX_TERM_RULE(assign_decl_0,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_decl", "Group"),
+  if (ti == 0) _STX_TERM_RULE(scope,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_decl", "scope"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("Group", "assign_decl")
+    _STX__ELSE_REQUIRED_STOP("scope", "assign_decl")
   )
   if (ti == 1) _STX_TERM_RULE(ws,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_decl", "ws"),
@@ -445,26 +448,11 @@ _STX_RULE(assign_decl,RULE,
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+ if (ti <= 0) _STX__ERROR_REQUIRED("scope")
  else if (ti <= 2) _STX__ERROR_REQUIRED("'{'")
  else if (ti <= 3) _STX__ERROR_REQUIRED("eol")
  else if (ti <= 7) _STX__ERROR_REQUIRED("'}'")
  else if (ti <= 8) _STX__ERROR_REQUIRED("eol")
-)
-
-_STX_RULE(assign_decl_0,GROUP,
-  if (ti == 0) _STX_TERM_LITERAL(0, "syntax", 6,
-break;
-,
-ti += 2; continue;
-  )
-  if (ti == 2) _STX_TERM_LITERAL(2, "semantics", 9,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'semantics'", "assign_decl_0")
-  )
-  else break;
-,
-if (i == start) _STX__ERROR_REQUIRED("assign_decl_0")
 )
 
 _STX_RULE(letter,RULE,

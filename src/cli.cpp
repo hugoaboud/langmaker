@@ -1,4 +1,5 @@
 #include <iostream>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -29,6 +30,44 @@ const semantics::writer::Config parse_config(const std::string& on_error) {
     if (on_error == "fail") return { .on_error = semantics::writer::Config::OnError::FAIL };
     if (on_error == "continue") return { .on_error = semantics::writer::Config::OnError::CONTINUE };
     return { .on_error = semantics::writer::Config::OnError::STOP };
+}
+
+/*
+    Errors
+*/
+
+void print_errors(const std::string& path, const std::string& input, const diag::Errors& values) {
+    if (values.size() == 0) return;
+
+    auto sorted = values;
+    std::sort(sorted.begin(), sorted.end(), [](const diag::Error& a, const diag::Error& b) {
+        return a.pos < b.pos;
+    });
+    sorted.erase(std::unique(sorted.begin(), sorted.end(), [](const diag::Error& a, const diag::Error& b) {
+        return a.pos == b.pos && a.message == b.message;
+    }), sorted.end());
+
+    std::cout << " - Errors:" << std::endl;
+
+    size_t count = 0;
+    for (const auto& it : sorted) {
+        if (++count > 20) {
+            std::cout << "     ... and " << (sorted.size() - 20) << " more" << std::endl;
+            break;
+        }
+
+        if (it.pos == diag::NO_POSITION) {
+            std::cout << "     " << path << " (" << it.kind_str() << ") " << it.message << std::endl;
+            continue;
+        }
+
+        const auto location = diag::locate(input, it.pos);
+        const auto line = diag::line_text(input, location.line);
+
+        std::cout << "     " << path << ':' << location.line << ':' << location.column << " (" << it.kind_str() << ") " << it.message << std::endl;
+        std::cout << "       " << line << std::endl;
+        std::cout << "       " << std::string(location.column > 0 ? location.column - 1 : 0, ' ') << '^' << std::endl;
+    }
 }
 
 /*
@@ -357,12 +396,13 @@ void write_wasm(const std::string& langname, const semantics::Schema& schema) {
     Generated Style and VSCode Extension
 */
 
-void write_style_files(const std::string& langname, const lss::Schema& style, const syntax::Schema& syntax) {
+void write_style_files(const std::string& langname, const std::string& path, const std::string& input, const lss::Schema& style, const syntax::Schema& syntax) {
     auto res = lss::write_style(langname, style, syntax);
 
     if (res.code != lss::writer::res_t::Code::OK) {
         std::cout << "ERROR: Failed generating the style files." << std::endl;
         std::cout << " - Style error code:" << +res.code << std::endl;
+        print_errors(path, input, res.errors);
         return;
     }
 
@@ -380,7 +420,7 @@ void write_style_files(const std::string& langname, const lss::Schema& style, co
     json_file << res.json;
     json_file.close();
 
-    auto extension = vscode::write_extension(langname, res.theme);
+    auto extension = vscode::write_extension(langname, style, res.theme);
 
     if (extension.code != vscode::res_t::Code::OK) {
         std::cout << "ERROR: Failed generating the VSCode extension." << std::endl;
@@ -411,6 +451,7 @@ int main(int argc, char* argv[]) {
 
     std::string on_error = "stop";
     std::string lss_path = "";
+    std::string lss_def = "";
 
     for (int i = 4; i < argc; i++) {
         const std::string arg = argv[i];
@@ -470,6 +511,7 @@ int main(int argc, char* argv[]) {
         std::cout << "ERROR: Failed parsing EBNF." << std::endl;
         std::cout << " - Parser error code:" << +syntax.code << std::endl;
         std::cout << " - EBNF error code:" << +syntax.syntax_error_code << std::endl;
+        print_errors(ebnf_path, ebnf, syntax.errors);
         return -1;
     }
     
@@ -483,6 +525,7 @@ int main(int argc, char* argv[]) {
         std::cout << "ERROR: Failed parsing GSF." << std::endl;
         std::cout << " - Parser error code:" << +semantics.code << std::endl;
         std::cout << " - GSF error code:" << +semantics.semantics_error_code << std::endl;
+        print_errors(gsf_path, gsf, semantics.errors);
         return -1;
     }
 
@@ -495,21 +538,22 @@ int main(int argc, char* argv[]) {
         std::ifstream lss_file(lss_path);
         std::ostringstream lss_file_str;
         lss_file_str << lss_file.rdbuf();
-        const std::string def = lss_file_str.str();
+        lss_def = lss_file_str.str();
         lss_file.close();
-        std::cout << " - LSS file has " << def.size() << " bytes" << std::endl;
+        std::cout << " - LSS file has " << lss_def.size() << " bytes" << std::endl;
 
-        if (def.size() == 0) {
+        if (lss_def.size() == 0) {
             std::cout << "ERROR: Empty or Not Found LSS file." << std::endl;
             return 1;
         }
 
         std::cout << " - Generating style parsers from LSS" << std::endl;
-        style.emplace(lss::build(*syntax.schema, *semantics.schema, def));
+        style.emplace(lss::build(*syntax.schema, *semantics.schema, lss_def));
 
         if (style->code != lss::res_t::Code::OK) {
             std::cout << "ERROR: Failed parsing LSS." << std::endl;
             std::cout << " - LSS error code:" << +style->code << std::endl;
+            print_errors(lss_path, lss_def, style->errors);
             delete syntax.schema;
             delete semantics.schema;
             return -1;
@@ -553,7 +597,7 @@ int main(int argc, char* argv[]) {
     // Project Style and VSCode Extension
 
     if (style.has_value()) {
-        write_style_files(langname, *style->schema, *syntax.schema);
+        write_style_files(langname, lss_path, lss_def, *style->schema, *syntax.schema);
         delete style->schema;
     }
 

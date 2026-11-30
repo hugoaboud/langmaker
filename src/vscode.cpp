@@ -30,7 +30,7 @@ const std::string vscode::extension_id(const std::string& langname) {
 const std::string VERSION = "0.0.1";
 const std::string ENGINE = "^1.75.0";
 
-const std::string write_package(const std::string& langname) {
+const std::string write_package(const std::string& langname, const lss::Schema& style) {
     const std::string id = vscode::extension_id(langname);
 
     std::ostringstream ss;
@@ -71,7 +71,19 @@ const std::string write_package(const std::string& langname) {
     ss << "        \"uiTheme\": \"vs-dark\"," << std::endl;
     ss << "        \"path\": \"./themes/" << langname << ".json\"" << std::endl;
     ss << "      }" << std::endl;
-    ss << "    ]" << std::endl;
+    ss << "    ]," << std::endl;
+    ss << "    \"configurationDefaults\": {" << std::endl;
+    ss << "      \"editor.semanticTokenColorCustomizations\": {" << std::endl;
+    ss << "        \"rules\": {";
+    const auto rules = lss::semantic_colors(style);
+    for (size_t i = 0; i < rules.size(); i++) {
+        ss << (i > 0 ? "," : "") << std::endl;
+        ss << "          \"" << json_escape(rules[i].selector) << "\": " << rules[i].value;
+    }
+    if (rules.size() > 0) ss << std::endl << "        ";
+    ss << "}" << std::endl;
+    ss << "      }" << std::endl;
+    ss << "    }" << std::endl;
     ss << "  }" << std::endl;
     ss << "}";
     return ss.str();
@@ -180,11 +192,24 @@ class Provider {
     }
 
     provideDocumentSemanticTokens(document) {
+        try {
+            return this.compute(document);
+        }
+        catch (error) {
+            log("ERROR while computing the semantic tokens of '" + document.uri.toString() + "': " + error);
+            if (error !== null && error !== undefined && error.stack !== undefined) log(error.stack);
+            return new vscode.SemanticTokens(new Uint32Array(0));
+        }
+    }
+
+    compute(document) {
+        const started = Date.now();
         const text = document.getText();
         const offsets = new Offsets(text);
 
         const ast = this.parser.parse(text);
         const nodes = ast.nodes();
+        const nodes_count = nodes.size();
         const items = new Map();
         for (let i = 0; i < nodes.size(); i++) {
             const node = nodes.get(i);
@@ -214,6 +239,7 @@ class Provider {
             previous.type = previous.type < 0 ? item.type : previous.type;
             previous.modifiers |= item.modifiers;
         }
+        const errors = ast.hasErrors() ? ast.allErrors().size() : 0;
         nodes.delete();
         ast.delete();
 
@@ -231,8 +257,17 @@ class Provider {
             line = current;
             char = column;
         }
+        log("parsed '" + document.uri.toString() + "': " + text.length + " chars, " + nodes_count + " nodes, " + errors + " errors, " + sorted.length + " tokens, " + (Date.now() - started) + " ms");
+        if (errors > 0) log(" - the document has errors, the highlighting is partial (see the AST errors above)");
         return new vscode.SemanticTokens(new Uint32Array(data));
     }
+}
+
+let channel = null;
+
+function log(message) {
+    if (channel === null) return;
+    channel.appendLine("[" + new Date().toISOString().substr(11, 8) + "] " + message);
 }
 
 function read_json(file) {
@@ -247,24 +282,57 @@ async function load_parser(context) {
 }
 
 async function activate(context) {
+    channel = vscode.window.createOutputChannel(LANG);
+    context.subscriptions.push(channel);
+    log(LANG + " activating");
+    log("extension path: " + context.extensionPath);
+
+    const editor = vscode.workspace.getConfiguration("editor");
+    log("editor.semanticHighlighting.enabled: " + JSON.stringify(editor.get("semanticHighlighting.enabled")));
+    const customizations = editor.inspect("semanticTokenColorCustomizations");
+    if (customizations === undefined || customizations === null) {
+        log("editor.semanticTokenColorCustomizations: none");
+    }
+    else {
+        log("editor.semanticTokenColorCustomizations defaults: " + JSON.stringify(customizations.defaultValue));
+        log("editor.semanticTokenColorCustomizations values: " + JSON.stringify(customizations.globalValue));
+    }
+
     const style = path.join(context.extensionPath, "style", LANG + ".lss.json");
     if (!fs.existsSync(style)) {
+        log("ERROR: '" + style + "' not found, run 'sh build.sh 5' to build the extension");
         vscode.window.showWarningMessage(LANG + ": '" + style + "' not found, run 'sh build.sh 5' to build the extension.");
         return;
     }
+    log("style: " + style);
 
     const lss = read_json(style);
     const legend = {
         types: Object.keys(lss.types),
         modifiers: Object.keys(lss.modifiers)
     };
-    if (legend.types.length === 0) return;
+    log("semantic token types: " + legend.types.join(", "));
+    log("semantic token modifiers: " + (legend.modifiers.length === 0 ? "(none)" : legend.modifiers.join(", ")));
+    log("syntax assignments: " + Object.keys(lss.assignments.syntax).length + ", semantics assignments: " + Object.keys(lss.assignments.semantics).length);
+
+    const useless = legend.types.filter((name) => {
+        const color = lss.types[name].color;
+        return color === undefined || color === null;
+    });
+    if (useless.length > 0) log("types without a color: " + useless.join(", ") + " (the editor theme decides their color)");
+
+    if (legend.types.length === 0) {
+        log("ERROR: the style sheet declares no types, semantic highlighting is disabled");
+        return;
+    }
 
     const parser = await load_parser(context);
     if (parser === null) {
+        log("ERROR: the wasm parser was not found, run 'sh build.sh 5' to build the extension");
         vscode.window.showWarningMessage(LANG + ": the wasm parser was not found, run 'sh build.sh 5' to build the extension.");
         return;
     }
+    log("wasm parser: " + path.join(context.extensionPath, "wasm", LANG + ".mjs"));
 
     context.subscriptions.push(
         vscode.languages.registerDocumentSemanticTokensProvider(
@@ -273,9 +341,13 @@ async function activate(context) {
             new vscode.SemanticTokensLegend(legend.types, legend.modifiers)
         )
     );
+    log("ready");
 }
 
-function deactivate() {}
+function deactivate() {
+    if (channel !== null) channel.dispose();
+    channel = null;
+}
 
 module.exports = { activate, deactivate };
 )JS";
@@ -292,7 +364,7 @@ module.exports = { activate, deactivate };
     Write
 */
 
-vscode::res_t vscode::write_extension(const std::string& langname, const std::string& theme) {
+vscode::res_t vscode::write_extension(const std::string& langname, const lss::Schema& style, const std::string& theme) {
     if (vscode::extension_id(langname).size() == 0) {
         return {
             .code = vscode::res_t::Code::INVALID_LANGNAME,
@@ -306,7 +378,7 @@ vscode::res_t vscode::write_extension(const std::string& langname, const std::st
     return {
         .code = vscode::res_t::Code::OK,
         .files = {
-            { .path = "package.json", .content = write_package(langname) },
+            { .path = "package.json", .content = write_package(langname, style) },
             { .path = "extension.js", .content = write_extension_js(langname) },
             { .path = theme_path.str(), .content = theme },
             { .path = "extension.vsixmanifest", .content = write_manifest(langname) },

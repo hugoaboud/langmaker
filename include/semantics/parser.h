@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 #include "ast.h"
+#include "diag.h"
 #include "syntax/parser.h"
 
 namespace semantics {
@@ -219,6 +220,7 @@ namespace semantics {
           NO_ROOT_RULE
       } code;
       const Schema* schema = nullptr;
+      const diag::Errors errors;
   };
 
   const CSTNode parse(std::string def);

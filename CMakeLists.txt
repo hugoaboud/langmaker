@@ -4,7 +4,7 @@ set (CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}" )
 
 set(CMAKE_BUILD_TYPE Debug)
-project (cpp-langmaker)
+project (langmaker)
 
 set(SYNTAX_SOURCES
     src/syntax/parser.cpp
@@ -21,6 +21,7 @@ set(SEMANTICS_SOURCES
 set(LSS_SOURCES
     src/lss/parser.cpp
     src/lss/impl.cpp
+    src/lss/ast.cpp
     src/lss/writer.cpp
 )
 
@@ -29,6 +30,28 @@ set(MAIN_SOURCES
     src/vscode.cpp
     src/wasm.cpp
 )
+
+# Assets inlined into generated languages (see tools/make_inline_header.cpp).
+# Keep this list authoritative: the inline header is generated from it, so it
+# can never drift from the headers langmaker is built with.
+
+set(INLINE_ASSETS
+    "include/cst.h=__INLINE_CST"
+    "include/ast.h=__INLINE_AST"
+    "include/util/string.h=__INLINE_UTIL_STRING"
+    "include/syntax/impl.h=__INLINE_SYNTAX_IMPL"
+    "include/semantics/impl.h=__INLINE_SEMANTICS_IMPL"
+)
+
+set(INLINE_DIR ${CMAKE_CURRENT_BINARY_DIR}/include)
+set(INLINE_HEADER ${INLINE_DIR}/inline.h)
+
+set(INLINE_FILES)
+foreach(ASSET ${INLINE_ASSETS})
+    string(REPLACE "=" ";" ASSET_PARTS ${ASSET})
+    list(GET ASSET_PARTS 0 ASSET_PATH)
+    list(APPEND INLINE_FILES ${PROJECT_SOURCE_DIR}/${ASSET_PATH})
+endforeach()
 
 # Tool: Make Semantics Parser (make-semantics)
 
@@ -40,8 +63,8 @@ target_include_directories(make-semantics
 
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-  OUTPUT ../src/semantics/impl.cpp
-  DEPENDS ../**/*
+  OUTPUT ${PROJECT_SOURCE_DIR}/src/semantics/impl.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf tools/make_semantics_parser.cpp
   COMMAND make-semantics
 )
 
@@ -55,9 +78,24 @@ target_include_directories(make-lss
 
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-  OUTPUT ../src/lss/impl.cpp
-  DEPENDS ../**/*
+  OUTPUT ${PROJECT_SOURCE_DIR}/src/lss/impl.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf tools/make_lss_parser.cpp
   COMMAND make-lss
+)
+
+# Tool: Make LSS Semantics Parser (make-lss-ast)
+
+add_executable(make-lss-ast ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} src/lss/impl.cpp tools/make_lss_semantics.cpp)
+
+target_include_directories(make-lss-ast
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
+)
+
+add_custom_command(
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  OUTPUT ${PROJECT_SOURCE_DIR}/src/lss/ast.cpp ${PROJECT_SOURCE_DIR}/include/lss/nodes.h
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf tools/make_lss_semantics.cpp
+  COMMAND make-lss-ast
 )
 
 # Tool: Make Inline Header (make-inline)
@@ -66,17 +104,18 @@ add_executable(make-inline tools/make_inline_header.cpp)
 
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-  OUTPUT ../include/inline.h
-  DEPENDS ../**/*
-  COMMAND make-inline
+  OUTPUT ${INLINE_HEADER}
+  DEPENDS tools/make_inline_header.cpp make-inline ${INLINE_FILES}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${INLINE_DIR}
+  COMMAND make-inline ${INLINE_HEADER} ${INLINE_ASSETS}
 )
 
 # Static Lib (llang.a)
 
-add_library(lang STATIC ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${LSS_SOURCES} ${MAIN_SOURCES} include/inline.h)
-add_dependencies(lang make-inline)
+add_library(lang STATIC ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${LSS_SOURCES} ${MAIN_SOURCES} ${INLINE_HEADER})
 
 target_include_directories(lang
+    PRIVATE ${INLINE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/include
 )
 

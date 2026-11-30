@@ -88,6 +88,8 @@ code --extensionDevelopmentPath=sandbox/vscode
 
 Open any `.sandbox` file to get the generated colors. The extension does not stop at the TextMate grammar: it parses the document with the WASM parser and colors every AST node that has a `semantics` assignment, so `Flag` nodes are colored as keywords and `Pair` nodes are struck through.
 
+If the colors look wrong, open the **Output** panel and select the `sandbox` channel: it logs the loaded files, the semantic tokens legend, the editor settings that decide how semantic tokens are colored, the types without a color, and a summary of every parse.
+
 ## WASM
 
 Building choice `4` emits `sandbox.ts`, which types the module and every node:

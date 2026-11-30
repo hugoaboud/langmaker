@@ -182,6 +182,11 @@ qb_suite(test_lss_writer, "lss > writer", {
             qb_assert(style_contains(res.theme, "\"settings\": {\"foreground\": \"#c678dd\"}"))
         })
 
+        qb_test("semantic highlighting is enabled", {
+            auto res = write_style();
+            qb_assert(style_contains(res.theme, "\"semanticHighlighting\": true,"))
+        })
+
         qb_test("semantic colors", {
             auto res = write_style();
             qb_assert(style_contains(res.theme, "\"semanticTokenColors\": {"))

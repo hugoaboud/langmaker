@@ -182,8 +182,10 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             qb_assert(contains(semantics.header, "enum class KindEnum { on, off, NONE };"))
             qb_assert(contains(semantics.header, "StateEnum state = StateEnum::NONE;"))
             qb_assert(contains(semantics.header, "KindEnum kind = KindEnum::NONE;"))
-            qb_assert(contains(semantics.cpp, "_state_labels[(size_t) state]"))
-            qb_assert(contains(semantics.cpp, "_kind_labels[(size_t) kind]"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Entry, state, Entry::StateEnum, _state_labels, 3,"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Entry, kind, Entry::KindEnum, _kind_labels, 3,"))
+            qb_assert(contains(semantics.cpp, "static const char* const _state_labels[] = { \"on\", \"off\", \"NONE\" };"))
+            qb_assert(contains(semantics.cpp, "static const char* const _kind_labels[] = { \"on\", \"off\", \"NONE\" };"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -220,7 +222,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "raw = _SMT_TEXT(cst);"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Config, raw, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P0()))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -235,8 +237,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_EACH(cst, _entries, {\"entry\", 0}) {"))
-            qb_assert(contains(semantics.cpp, "entries.push_back(_SMT_RULE(*_entries, Entry));"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -251,7 +252,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "bykey[_SMT_TEXT(*_bykey, {\"key\", 0})] = _SMT_RULE(*_bykey, Entry);"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE_MAP(Config, bykey, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_P1(\"key\", 0), _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -266,8 +267,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_SELECT(cst, _index_0, {nullptr, 2})"))
-            qb_assert(contains(semantics.cpp, "if (_index_0 != nullptr) index = _SMT_VALUE(*_index_0);"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_VALUE(Entry, index, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(nullptr, 2)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -282,8 +282,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_SELECT(cst, _debug_0, {\"entry\", 1})"))
-            qb_assert(contains(semantics.cpp, "if (_debug_0 != nullptr) debug = true;"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_BOOL(Config, debug, _SMT_OPT, _SMT_UNCHECKED, _SMT_ALT(_SMT_P1(\"entry\", 1)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -298,7 +297,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_SELECT(cst, _second_0, {nullptr, 1}, {nullptr, 3})"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Words, second, _SMT_OPT, _SMT_CHECKED, _SMT_ALT(_SMT_P2(nullptr, 1, nullptr, 3)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -313,7 +312,8 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "state = _SMT_CHOICE(cst, StateEnum, {\"on\", {{nullptr, 0}}, nullptr, 0}, {\"off\", {{nullptr, 2}}, nullptr, 0});"))
+            qb_assert(contains(semantics.cpp, "static const char* const _state_labels[] = { \"on\", \"off\", \"NONE\" };"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Flag, state, Flag::StateEnum, _state_labels, 3, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P1(nullptr, 0)), _SMT_ALT(_SMT_P1(nullptr, 2)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -333,11 +333,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_SELECT(cst, _entry_0, {\"entry\", 1})"))
-            qb_assert(contains(semantics.cpp, "if (_entry_0 != nullptr) entry = _SMT_RULE(*_entry_0, Entry);"))
-            qb_assert(contains(semantics.cpp, "else {"))
-            qb_assert(contains(semantics.cpp, "_SMT_SELECT(cst, _entry_1, {\"entry\", 0})"))
-            qb_assert(contains(semantics.cpp, "entry = _SMT_RULE(*_entry_1, Entry);"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entry, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"entry\", 1)), _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -363,8 +359,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "static const smt::Prop _shaper_0[] = { {\"count\", {{nullptr, 0}}, nullptr, 0} };"))
-            qb_assert(contains(semantics.cpp, "summary = _SMT_RULE_SHAPE(cst, Summary, {\"label\", {{nullptr, 0}}, nullptr, 0}, {\"nested\", {}, _shaper_0, 1});"))
+            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_1[] = { {\"count\", _SMT_P1(nullptr, 0), nullptr, 0} };"))
+            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_0[] = { {\"label\", _SMT_P1(nullptr, 0), nullptr, 0}, {\"nested\", {}, _shape_1, 1} };"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, summary, Summary, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT_SHAPE(_SMT_P0(), _shape_0, 2))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -382,9 +379,10 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "for (const auto& it: entries) delete it;"))
-            qb_assert(contains(semantics.cpp, "for (const auto& it: bykey) delete it.second;"))
-            qb_assert(contains(semantics.cpp, "delete value;"))
+            qb_assert(contains(semantics.cpp, "_SMT_NODE(Config, _fields_Config)"))
+            qb_assert(contains(semantics.cpp, "_SMT_NODE(Entry, _fields_Entry)"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry,"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE_MAP(Config, bykey, Entry,"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -399,8 +397,8 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "ss << \"  key: \" << \"'\" << key << \"'\" << std::endl;"))
-            qb_assert(contains(semantics.cpp, "ss << \"  state: \" << _state_labels[(size_t) state] << std::endl;"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Entry, key,"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Flag, state, Flag::StateEnum, _state_labels, 3,"))
             qb_assert(contains(semantics.cpp, "static const char* const _state_labels[] = { \"on\", \"off\", \"NONE\" };"))
 
             delete syntax.schema;
@@ -419,10 +417,10 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(!contains(semantics.cpp, "ASTNode(cst) {\n  if (!("))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"key\", 0}}) != nullptr)) { ast_error(this->errors, cst.start, \"Entry.key: no match\"); return; }"))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select(cst, {{\"number\", 0}}) != nullptr)) { ast_error(this->errors, cst.start, \"Entry.number: no match\"); return; }"))
-            qb_assert(contains(semantics.cpp, "if (!(smt::select_all(cst, {{\"entry\", 0}}).size() > 0)) { ast_error(this->errors, cst.start, \"Config.entries: no match\"); return; }"))
+            qb_assert(contains(semantics.cpp, "_SMT_NODE(Entry, _fields_Entry)"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Entry, key, _SMT_REQ, _SMT_CHECKED,"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Entry, number, _SMT_REQ, _SMT_CHECKED,"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry, _SMT_REQ, _SMT_CHECKED,"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -437,9 +435,8 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "ASTNode(cst) {\n  if (!("))
-            qb_assert(contains(semantics.cpp, " != nullptr && smt::select(cst, {{"))
-            qb_assert(contains(semantics.cpp, ")) { ast_error(this->errors, cst.start, \"Entry: required props did not resolve\"); return; }"))
+            qb_assert(contains(semantics.cpp, "_SMT_NODE_FAIL(Entry, _fields_Entry)"))
+            qb_assert(contains(semantics.cpp, "_SMT_NODE_FAIL(Config, _fields_Config)"))
 
             delete syntax.schema;
             delete semantics.schema;

@@ -242,78 +242,107 @@ static const semantics::Ruleset get_ruleset(const CSTNode& cst, const std::strin
     Validation
 */
 
-static semantics::res_t::Code check_cst_ref(const syntax::Schema& syntax, const semantics::CSTRef& ref, const bool rooted);
+static semantics::res_t::Code check_cst_ref(const syntax::Schema& syntax, diag::Errors& errors, const semantics::CSTRef& ref, const bool rooted);
 
-static semantics::res_t::Code check_selector(const syntax::Schema& syntax, const semantics::Selector& selector, const bool rooted) {
+static void ast_error(diag::Errors& errors, const std::string& message) {
+    errors.push_back({ .kind = diag::Error::Kind::AST, .message = message });
+}
+
+// A rule name is valid when it is declared in the EBNF, or when it names a
+// group the EBNF parser generates for a `( ... )` term, i.e. `<rule>_<index>`.
+static bool has_cst_rule(const syntax::Schema& syntax, const std::string& name) {
+    if (syntax.contains(name)) return true;
+
+    auto pos = name.rfind('_');
+    while (pos != std::string::npos && pos > 0) {
+        const std::string parent = name.substr(0, pos);
+        const std::string index = name.substr(pos + 1);
+        const auto it = syntax.find(parent);
+        if (
+            it != syntax.end()
+            && index.size() > 0
+            && index.find_first_not_of("0123456789") == std::string::npos
+        ) {
+            const size_t term = (size_t) std::stoul(index);
+            if (term < it->second.terms.size()) {
+                if (it->second.terms[term].type == syntax::Term::Type::GROUP) return true;
+            }
+        }
+        pos = name.rfind('_', pos - 1);
+    }
+    return false;
+}
+
+static semantics::res_t::Code check_selector(const syntax::Schema& syntax, diag::Errors& errors, const semantics::Selector& selector, const bool rooted) {
     if (!rooted || selector.terms.size() == 0) return semantics::res_t::Code::OK;
 
     const auto& term = selector.terms.front();
     if (term.rule.size() > 0) {
-        if (syntax.contains(term.rule)) return semantics::res_t::Code::OK;
-        std::cout << "Error: " << "Invalid CST rule '" << term.rule << "'" << std::endl;
+        if (has_cst_rule(syntax, term.rule)) return semantics::res_t::Code::OK;
+        ast_error(errors, "Invalid CST rule '" + term.rule + "'");
         return semantics::res_t::Code::INVALID_CST_RULE;
     }
     if (!syntax.contains("grammar")) return semantics::res_t::Code::OK;
     if (term.index < syntax.at("grammar").terms.size()) return semantics::res_t::Code::OK;
 
-    std::cout << "Error: " << "Invalid CST term '" << (uint16_t) term.index << "'" << std::endl;
+    ast_error(errors, "Invalid CST term '" + std::to_string((uint16_t) term.index) + "'");
     return semantics::res_t::Code::INVALID_CST_TERM;
 }
 
-static semantics::res_t::Code check_shaper(const syntax::Schema& syntax, const semantics::Shaper& shaper, const bool rooted) {
+static semantics::res_t::Code check_shaper(const syntax::Schema& syntax, diag::Errors& errors, const semantics::Shaper& shaper, const bool rooted) {
     for (const auto& it : shaper.props) {
-        auto code = check_cst_ref(syntax, it.second, rooted);
+        auto code = check_cst_ref(syntax, errors, it.second, rooted);
         if (code != semantics::res_t::Code::OK) return code;
     }
     return semantics::res_t::Code::OK;
 }
 
-static semantics::res_t::Code check_cst_ref(const syntax::Schema& syntax, const semantics::CSTRef& ref, const bool rooted) {
+static semantics::res_t::Code check_cst_ref(const syntax::Schema& syntax, diag::Errors& errors, const semantics::CSTRef& ref, const bool rooted) {
     if (ref.index() == 1) {
-        return check_shaper(syntax, *std::get<std::shared_ptr<semantics::Shaper>>(ref), rooted);
+        return check_shaper(syntax, errors, *std::get<std::shared_ptr<semantics::Shaper>>(ref), rooted);
     }
-    return check_selector(syntax, std::get<semantics::Selector>(ref), rooted);
+    return check_selector(syntax, errors, std::get<semantics::Selector>(ref), rooted);
 }
 
-static semantics::res_t::Code check_transform(const syntax::Schema& syntax, const std::unordered_set<std::string>& names, const semantics::Transform& transform, const bool rooted) {
+static semantics::res_t::Code check_transform(const syntax::Schema& syntax, diag::Errors& errors, const std::unordered_set<std::string>& names, const semantics::Transform& transform, const bool rooted) {
     switch (transform.index()) {
-        case 0: return check_selector(syntax, std::get<semantics::TextOfTransform>(transform).selector, rooted);
-        case 1: return check_selector(syntax, std::get<semantics::ValueOfTransform>(transform).selector, rooted);
-        case 2: return check_selector(syntax, std::get<semantics::ExistsTransform>(transform).selector, rooted);
-        case 3: return check_shaper(syntax, std::get<semantics::ChoiceTransform>(transform).shaper, rooted);
+        case 0: return check_selector(syntax, errors, std::get<semantics::TextOfTransform>(transform).selector, rooted);
+        case 1: return check_selector(syntax, errors, std::get<semantics::ValueOfTransform>(transform).selector, rooted);
+        case 2: return check_selector(syntax, errors, std::get<semantics::ExistsTransform>(transform).selector, rooted);
+        case 3: return check_shaper(syntax, errors, std::get<semantics::ChoiceTransform>(transform).shaper, rooted);
         case 4: {
             const auto& rule = std::get<semantics::RuleTransform>(transform);
             if (names.count(rule.rule) == 0) {
-                std::cout << "Error: " << "Missing AST rule '" << rule.rule << "'" << std::endl;
+                ast_error(errors, "Missing AST rule '" + rule.rule + "'");
                 return semantics::res_t::Code::MISSING_RULE;
             }
-            return check_cst_ref(syntax, rule.cst_ref, rooted);
+            return check_cst_ref(syntax, errors, rule.cst_ref, rooted);
         }
     }
     return semantics::res_t::Code::OK;
 }
 
-static semantics::res_t::Code check_prop(const syntax::Schema& syntax, const std::unordered_set<std::string>& names, const semantics::Prop& prop, const bool rooted) {
+static semantics::res_t::Code check_prop(const syntax::Schema& syntax, diag::Errors& errors, const std::unordered_set<std::string>& names, const semantics::Prop& prop, const bool rooted) {
     if (prop.map_selector.has_value()) {
-        auto code = check_selector(syntax, *prop.map_selector, false);
+        auto code = check_selector(syntax, errors, *prop.map_selector, false);
         if (code != semantics::res_t::Code::OK) return code;
     }
     for (const auto& transform : prop.variant.transforms) {
-        auto code = check_transform(syntax, names, transform, rooted);
+        auto code = check_transform(syntax, errors, names, transform, rooted);
         if (code != semantics::res_t::Code::OK) return code;
     }
     return semantics::res_t::Code::OK;
 }
 
-static semantics::res_t::Code check_rule(const syntax::Schema& syntax, const std::unordered_set<std::string>& names, const semantics::Rule& rule, const bool rooted) {
+static semantics::res_t::Code check_rule(const syntax::Schema& syntax, diag::Errors& errors, const std::unordered_set<std::string>& names, const semantics::Rule& rule, const bool rooted) {
     for (const auto& it : rule.props) {
-        auto code = check_prop(syntax, names, it.second, rooted);
+        auto code = check_prop(syntax, errors, names, it.second, rooted);
         if (code != semantics::res_t::Code::OK) return code;
     }
     return semantics::res_t::Code::OK;
 }
 
-static semantics::res_t::Code check_schema(const syntax::Schema& syntax, const semantics::Schema& schema) {
+static semantics::res_t::Code check_schema(const syntax::Schema& syntax, diag::Errors& errors, const semantics::Schema& schema) {
     std::unordered_set<std::string> names;
     if (schema.root.has_value()) names.insert(schema.root->name);
     for (const auto& item : schema.rules) {
@@ -325,17 +354,17 @@ static semantics::res_t::Code check_schema(const syntax::Schema& syntax, const s
         if (item.index() == 1) {
             for (const auto& name : std::get<semantics::Ruleset>(item).rules) {
                 if (names.count(name) > 0) continue;
-                std::cout << "Error: " << "Missing AST rule '" << name << "'" << std::endl;
+                ast_error(errors, "Missing AST rule '" + name + "'");
                 return semantics::res_t::Code::MISSING_RULE;
             }
             continue;
         }
-        auto code = check_rule(syntax, names, std::get<semantics::Rule>(item), false);
+        auto code = check_rule(syntax, errors, names, std::get<semantics::Rule>(item), false);
         if (code != semantics::res_t::Code::OK) return code;
     }
 
     if (!schema.root.has_value()) return semantics::res_t::Code::OK;
-    return check_rule(syntax, names, *schema.root, true);
+    return check_rule(syntax, errors, names, *schema.root, true);
 }
 
 /*
@@ -345,8 +374,18 @@ static semantics::res_t::Code check_schema(const syntax::Schema& syntax, const s
 const semantics::res_t semantics::build(const syntax::Schema& syntax, const std::string& def, const bool strict) {
     auto cst = semantics::parse(def);
     if (strict && cst.errors.size()) {
+        std::vector<CSTError> cst_errors;
+        cst.collect_errors(cst_errors);
+
+        diag::Errors errors;
+        for (const auto& it : cst_errors) {
+            errors.push_back({ .kind = diag::Error::Kind::CST, .pos = it.pos, .message = it.message });
+        }
+        const uint32_t stop = cst.end > 0 ? cst.end : (uint32_t) def.size();
+        errors.push_back({ .kind = diag::Error::Kind::CST, .pos = stop, .message = "Parsing stopped here, the GSF is incomplete" });
         return {
-            .code = semantics::res_t::Code::SYNTAX_ERROR
+            .code = semantics::res_t::Code::SYNTAX_ERROR,
+            .errors = errors
         };
     }
     auto schema = new semantics::Schema();
@@ -369,15 +408,18 @@ const semantics::res_t semantics::build(const syntax::Schema& syntax, const std:
     if (!schema->root.has_value()) {
         delete schema;
         return {
-            .code = semantics::res_t::Code::NO_ROOT_RULE
+            .code = semantics::res_t::Code::NO_ROOT_RULE,
+            .errors = {{ .kind = diag::Error::Kind::AST, .message = "Missing root rule, mark one with [brackets]" }}
         };
     }
 
-    auto code = check_schema(syntax, *schema);
+    diag::Errors errors;
+    auto code = check_schema(syntax, errors, *schema);
     if (code != semantics::res_t::Code::OK) {
         delete schema;
         return {
-            .code = code
+            .code = code,
+            .errors = errors
         };
     }
 

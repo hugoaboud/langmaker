@@ -93,4 +93,39 @@ qb_suite(test_syntax_writer, "syntax > writer", {
             qb_assert(status == 0)
         })
     })
+    qb_describe("Errors", {
+
+        qb_test("missing grammar rule", {
+            auto res = syntax::write_parser("mylang", "rule ::= 'a'\n");
+            qb_assert(res.code == syntax::writer::res_t::Code::NO_GRAMMAR_RULE)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Missing 'grammar' rule")
+            delete res.schema;
+        })
+
+        qb_test("invalid rule reference", {
+            auto res = syntax::write_parser("mylang", "grammar ::= a+\na ::= missing\n");
+            qb_assert(res.code == syntax::writer::res_t::Code::INVALID_CST_RULE)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Invalid CST rule 'missing' referenced by 'a'")
+            delete res.schema;
+        })
+
+        qb_test("invalid rule reference inside a group", {
+            auto res = syntax::write_parser("mylang", "grammar ::= a+\na ::= 'x' (missing | 'y')\n");
+            qb_assert(res.code == syntax::writer::res_t::Code::INVALID_CST_RULE)
+            qb_assert(res.errors[0].message == "Invalid CST rule 'missing' referenced by 'a'")
+            delete res.schema;
+        })
+
+        qb_test("syntax errors are reported", {
+            auto res = syntax::write_parser("mylang", "grammar ::= 'x");
+            qb_assert(res.code == syntax::writer::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].message == "Unexpected end of file, the last rule is incomplete")
+            delete res.schema;
+        })
+    })
 })

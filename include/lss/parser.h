@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "cst.h"
+#include "diag.h"
 #include "semantics/parser.h"
 #include "syntax/parser.h"
 
@@ -125,6 +126,7 @@ namespace lss {
             MISSING_SEMANTICS_TERM
         } code;
         const Schema* schema = nullptr;
+        const diag::Errors errors;
     };
 
     const CSTNode parse(std::string def);

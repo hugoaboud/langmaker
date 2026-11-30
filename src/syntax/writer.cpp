@@ -238,13 +238,33 @@ std::string write_fwd_declarations(const std::string& name, const std::vector<sy
     return cpp.str();
 }
 
+static void check_terms(const syntax::Schema& schema, diag::Errors& errors, const std::string& rule, const std::vector<syntax::Term>& terms) {
+    if (errors.size() > 0) return;
+
+    for (const auto& term : terms) {
+        if (term.type == syntax::Term::Type::GROUP) {
+            check_terms(schema, errors, rule, term.children);
+            continue;
+        }
+        if (term.type != syntax::Term::Type::IDENTIFIER) continue;
+        if (schema.count(term.content) > 0) continue;
+
+        errors.push_back({
+            .kind = diag::Error::Kind::AST,
+            .message = "Invalid CST rule '" + term.content + "' referenced by '" + rule + "'"
+        });
+        return;
+    }
+}
+
 syntax::writer::res_t syntax::write_parser(std::string langname, std::string def, const syntax::writer::Config& config) {
     auto res = syntax::parse(def);
     if (res.code != syntax::res_t::Code::OK) {
         delete res.schema;
         return {
             .code = syntax::writer::res_t::Code::SYNTAX_ERROR,
-            .syntax_error_code = res.code
+            .syntax_error_code = res.code,
+            .errors = res.errors
         };
     }
 
@@ -252,7 +272,23 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
         delete res.schema;
         return {
             .code = syntax::writer::res_t::Code::NO_GRAMMAR_RULE,
-            .syntax_error_code = 0
+            .syntax_error_code = 0,
+            .errors = {{ .kind = diag::Error::Kind::AST, .message = "Missing 'grammar' rule" }}
+        };
+    }
+
+    diag::Errors errors;
+    for (const auto& rule : *res.schema) {
+        check_terms(*res.schema, errors, rule.first, rule.second.terms);
+        if (errors.size() > 0) break;
+    }
+
+    if (errors.size() > 0) {
+        delete res.schema;
+        return {
+            .code = syntax::writer::res_t::Code::INVALID_CST_RULE,
+            .syntax_error_code = 0,
+            .errors = errors
         };
     }
 

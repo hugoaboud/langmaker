@@ -92,6 +92,11 @@ struct CSTNode {
         return "";
     }
     
+    void collect_errors(std::vector<CSTError>& out) const {
+        for (const auto& it : this->errors) out.push_back(it);
+        for (const auto& it : this->children) it.collect_errors(out);
+    }
+
     std::string text(std::string file) const {
         return file.substr(this->start, this->end-this->start);
     }

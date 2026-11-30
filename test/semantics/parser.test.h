@@ -564,4 +564,55 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             delete syntax;
         })
     })
+    qb_describe("Errors", {
+
+        qb_test("syntax errors carry positions", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            const std::string def = "[Root]:\n  raw = text_of()\n\nBroken line\n";
+            auto res = semantics::build(*syntax, def);
+            qb_assert(res.code == semantics::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.errors.size() > 0)
+            qb_assert(res.errors.front().kind == diag::Error::Kind::CST)
+
+            bool located = false;
+            for (const auto& it : res.errors) {
+                if (it.pos == diag::NO_POSITION) continue;
+                if (diag::locate(def, it.pos).line == 4) located = true;
+            }
+            qb_assert(located)
+
+            delete syntax;
+        })
+
+        qb_test("missing rule", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax, "[Root]:\n  raw = #Missing(animal)\n");
+            qb_assert(res.code == semantics::res_t::Code::MISSING_RULE)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Missing AST rule 'Missing'")
+            qb_assert(res.errors[0].pos == diag::NO_POSITION)
+            delete syntax;
+        })
+
+        qb_test("invalid cst rule", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax, "[Root]:\n  raw = text_of(missing)\n");
+            qb_assert(res.code == semantics::res_t::Code::INVALID_CST_RULE)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Invalid CST rule 'missing'")
+            delete syntax;
+        })
+
+        qb_test("missing root rule", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax, "Animal:\n type = text_of()\n");
+            qb_assert(res.code == semantics::res_t::Code::NO_ROOT_RULE)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message == "Missing root rule, mark one with [brackets]")
+            delete syntax;
+        })
+    })
 })

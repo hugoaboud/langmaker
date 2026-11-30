@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "lss/writer.h"
 
 namespace vscode {
 
@@ -23,6 +24,6 @@ namespace vscode {
 
     const std::string extension_id(const std::string& langname);
 
-    res_t write_extension(const std::string& langname, const std::string& theme);
+    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& theme);
 
 }

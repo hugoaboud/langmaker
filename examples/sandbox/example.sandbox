@@ -2,7 +2,7 @@
 host : localhost
 port : 8080
 debug : off
-names : bob, alice, carol
+names : 3
 
 [client]
 host : localhost

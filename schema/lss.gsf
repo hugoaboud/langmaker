@@ -1,0 +1,45 @@
+// LSS - langmaker Style Sheets.
+//
+// `lss.ebnf` describes how the input text becomes a CST, this file describes
+// how that CST becomes an AST (Abstract Syntax Tree). The styles are then
+// validated and mapped onto `lss::Schema` by `src/lss/parser.cpp`.
+
+// [Grammar] - the root rule, parses the root CST node.
+// The CST wraps every declaration in a `grammar_0` group node, so each
+// declaration is built from one group node.
+[Grammar]:
+  declarations[] = #Declaration(grammar_0)
+
+
+// A declaration is one of the three blocks, picked by the first rule that
+// finds its required selectors in the group node.
+Declaration<TypeDecl, ModifierDecl, AssignDecl>
+
+
+TypeDecl:
+  name = text_of(declaration.type_decl.1)
+  params[] = #Param(declaration.type_decl.6)
+
+ModifierDecl:
+  name = text_of(declaration.modifier_decl.1)
+  params[] = #Param(declaration.modifier_decl.6)
+
+AssignDecl:
+  scope = text_of(declaration.assign_decl.scope)
+  params[] = #AssignParam(declaration.assign_decl.5)
+
+
+// `key: value` inside a type or modifier block
+Param:
+  key = text_of(1)
+  value = text_of(5)
+
+
+// `name: type [modifier] [modifier]` inside a syntax or semantics block
+AssignParam:
+  key = text_of(1)
+  type? = text_of(5)
+  modifiers[] = #ModifierRef(modifier)
+
+ModifierRef:
+  name = text_of(3)

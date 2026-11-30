@@ -5,6 +5,7 @@
 #include <list>
 #include <string>
 #include <unordered_map>
+#include "diag.h"
 
 namespace syntax {
 
@@ -64,6 +65,7 @@ namespace syntax {
             NO_GRAMMAR_RULE
         } code;
         const syntax::Schema* schema = nullptr;
+        const diag::Errors errors;
     };
 
     const res_t parse(std::string ebnf);

@@ -1,12 +1,16 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <vector>
 
-#ifdef WIN32
-#define OS_SEP '\\'
-#else
-#define OS_SEP '/'
-#endif
+/*
+    Bundles the headers listed on the command line into a single generated
+    header of string macros, so generated languages always inline the exact
+    implementation langmaker was built with.
+
+    Usage: make-inline <output> <path>=<macro> [<path>=<macro> ...]
+*/
 
 const std::string read(const std::string& path) {
     std::cout << " - Reading '" << path << "'" << std::endl;
@@ -17,7 +21,7 @@ const std::string read(const std::string& path) {
     std::string str = buf.str();
     file.close();
     std::cout << "   - size: " << str.size() << " bytes" << std::endl;
-    
+
     if (str.size() == 0) {
         std::cout << "   ERROR: File empty or not found." << std::endl;
         return "";
@@ -47,38 +51,49 @@ const std::string encode(const std::string& str) {
     return "\"" + out + "\"";
 }
 
-int main() {
-    
-    std::ostringstream cst_path;
-    cst_path << "include" << OS_SEP << "cst.h";
-    auto cst = read(cst_path.str());
-    
-    std::ostringstream ast_path;
-    ast_path << "include" << OS_SEP << "ast.h";
-    auto ast = read(ast_path.str());
-    
-    std::ostringstream util_string_path;
-    util_string_path << "include" << OS_SEP << "util" << OS_SEP << "string.h";
-    auto util_string = read(util_string_path.str());
-    
-    std::ostringstream syntax_impl_path;
-    syntax_impl_path << "include" << OS_SEP << "syntax" << OS_SEP << "impl.h";
-    auto syntax_impl = read(syntax_impl_path.str());
-    
-    std::ostringstream semantics_impl_path;
-    semantics_impl_path << "include" << OS_SEP << "semantics" << OS_SEP << "impl.h";
-    auto semantics_impl = read(semantics_impl_path.str());
+struct Asset {
+    const std::string path;
+    const std::string macro;
+};
 
-    std::ostringstream inline_path;
-    inline_path << "include" << OS_SEP << "inline.h";
-    std::cout << " - Writing inline header at '" << inline_path.str() << "'" << std::endl;
+int main(int argc, char* argv[]) {
 
-    std::ofstream inline_h_file(inline_path.str());
-    inline_h_file << "#define __INLINE_CST " << encode(cst) << std::endl;
-    inline_h_file << "#define __INLINE_AST " << encode(ast) << std::endl;
-    inline_h_file << "#define __INLINE_UTIL_STRING " << encode(util_string) << std::endl;
-    inline_h_file << "#define __INLINE_SYNTAX_IMPL " << encode(syntax_impl) << std::endl;
-    inline_h_file << "#define __INLINE_SEMANTICS_IMPL " << encode(semantics_impl) << std::endl;
-    inline_h_file.close();
+    if (argc < 3) {
+        std::cout << "ERROR: Usage: make-inline <output> <path>=<macro> [<path>=<macro> ...]" << std::endl;
+        return 1;
+    }
 
+    const std::string output = argv[1];
+
+    std::vector<Asset> assets;
+    for (int i = 2; i < argc; i++) {
+        const std::string arg = argv[i];
+        const auto pos = arg.rfind('=');
+        if (pos == std::string::npos) {
+            std::cout << "ERROR: Invalid asset '" << arg << "', expected <path>=<macro>." << std::endl;
+            return 1;
+        }
+        assets.push_back({ .path = arg.substr(0, pos), .macro = arg.substr(pos + 1) });
+    }
+
+    std::ofstream file(output);
+    if (!file.is_open()) {
+        std::cout << "ERROR: Cannot write inline header at '" << output << "'." << std::endl;
+        return 1;
+    }
+
+    for (const auto& asset : assets) {
+        auto content = read(asset.path);
+        if (content.size() == 0) {
+            std::cout << "ERROR: Cannot inline '" << asset.path << "'." << std::endl;
+            return 1;
+        }
+        std::cout << " - Inlining '" << asset.path << "' as " << asset.macro << std::endl;
+        file << "#define " << asset.macro << ' ' << encode(content) << std::endl;
+    }
+
+    file.close();
+    std::cout << " - Writing inline header at '" << output << "'" << std::endl;
+
+    return 0;
 }

@@ -10,13 +10,15 @@ namespace syntax {
             const enum Code {
                 OK = 0x00,
                 SYNTAX_ERROR,
-                NO_GRAMMAR_RULE
+                NO_GRAMMAR_RULE,
+                INVALID_CST_RULE
             } code;
             const uint8_t syntax_error_code;
             
             const syntax::Schema* schema;
             const std::string header;
             const std::string cpp;
+            const diag::Errors errors;
         };
     
         struct Config {

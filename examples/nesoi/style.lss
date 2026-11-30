@@ -1,0 +1,7 @@
+#keyword {
+    color: #0088bb
+}
+
+syntax {
+    type_kw: keyword
+}

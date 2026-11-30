@@ -48,6 +48,10 @@ A C++ tool for building language parsers from metasyntax notations.
 
 ### What does it build?
 
+Generated code is self-contained: the headers it needs (`cst.h`, `ast.h`, `util/string.h`, `syntax/impl.h`, `semantics/impl.h`) are inlined into `inline.h`, which CMake generates into `build/include/` from the very headers langmaker is built with (see `INLINE_ASSETS` in `CMakeLists.txt`), so it cannot drift from them.
+
+The generated CST and AST parsers are both macro driven: `_STX_*` macros describe how text becomes a CST, `_SMT_*` macros describe how a CST becomes an AST, and the implementation of every macro lives in the two `impl.h` headers.
+
 Parsers can be built as:
 - Static C++ libraries: `lang.h` + `llang.a`
 - Dynamic C++ libraries: `lang.h` + `llang.so`
@@ -214,7 +218,7 @@ The extension is named after the language, claims the `.<langname>` file extensi
 
 - syntax highlighting, from the TextMate grammar in `style/`;
 - semantic highlighting, from the AST the WASM parser builds: every node whose rule has a `semantics` assignment is colored with the assigned type and font styles;
-- the color theme generated from the styling sheet, so the colors of the LSS are used without configuring anything.
+- the color theme generated from the styling sheet, and the same colors contributed as `editor.semanticTokenColorCustomizations` defaults, so the colors of the LSS are used whichever theme is active.
 
 ```sh
 sh build.sh 5
@@ -239,6 +243,52 @@ vscode/
 The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_Types].xml` at the root, the rest under `extension/`), so no npm package is needed: `python3` packs it, or `zip` when `python3` is missing. To try it without installing, use `code --extensionDevelopmentPath=vscode`.
 
 `extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Nodes that share a range are merged: the first type wins and their modifiers are combined, and an assignment with no type at all falls back to the first LSS type, so a modifier alone (like `Pair: [deprecated]`) still highlights.
+
+#### Errors
+
+When `langmaker` cannot read one of its inputs it prints every error it found, with the position in the file, the offending line and a caret. Errors are tagged `CST` when they come from the parser and `AST` when they come from validating what was parsed:
+
+```
+ERROR: Failed parsing GSF.
+ - Parser error code:1
+ - GSF error code:1
+ - Errors:
+     mylang.gsf:4:1 (CST) eol contains errors
+       Broken line
+       ^
+     mylang.gsf:4:1 (CST) Parsing stopped here, the GSF is incomplete
+       Broken line
+       ^
+```
+
+```
+ERROR: Failed parsing LSS.
+ - LSS error code:5
+ - Errors:
+     mylang.lss (AST) Missing LSS type '#missing' referenced by 'syntax flag: missing'
+```
+
+Errors that only make sense for the whole file, like a rule that references a rule that does not exist or a missing root rule, are printed without a position:
+
+```
+ERROR: Failed parsing EBNF.
+ - Parser error code:3
+ - EBNF error code:0
+ - Errors:
+     mylang.ebnf (AST) Invalid CST rule 'letter' referenced by 'a'
+```
+
+#### Diagnosing highlighting
+
+Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a document is opened, so a file is first colored by the grammar and then re-colored by the parser. A semantic token whose type the active theme does not color is painted with the editor's plain foreground, which looks like the highlighting is lost.
+
+To see what is going on, open the **Output** panel and pick the channel named after the language (`mylang`). The extension logs, for each activation:
+
+- the paths it loaded, and whether they were found;
+- the semantic tokens legend, the number of syntax/semantics assignments, and the types that have no color;
+- `editor.semanticHighlighting.enabled`, and the effective `editor.semanticTokenColorCustomizations` (the contributed defaults and your own values) — if the defaults are missing, the extension was not installed correctly;
+
+and, for each parsed document: its size, node count, AST errors, number of tokens emitted and the time it took. Failures and exceptions are reported there instead of silently leaving the file unhighlighted.
 
 
 ## Notations
@@ -346,6 +396,19 @@ A selector can specify the name of a cst rule:
 
 ```
 animal
+```
+
+Rule names start with a letter or `_` and may contain digits and `_`, e.g. `body_0`.
+
+A selector can also name a group the EBNF parser generates for a `( ... )` term: `rule_3` is the group node of the fourth term of rule `rule`. This is how a repeated block is reached, since groups are children of their rule and not of each other:
+
+```
+grammar ::= (entry | eol)+
+```
+
+```
+[Config]:
+  entries[] = #Entry(grammar_0)
 ```
 
 ##### Term Index
@@ -544,7 +607,9 @@ Which can be output as a JSON:
 
 ### Styling: Langmaker Styling Sheet (LSS)
 
-LSS allows declaring how a given language is styled. It references syntax and semantic terms, and controls their color.
+LSS allows declaring how a given language is styled. Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/lss/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
+
+LSS references syntax and semantic terms, and controls their color.
 
 ```lss
 #comment {

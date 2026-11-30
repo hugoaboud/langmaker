@@ -1,0 +1,17 @@
+grammar ::= (type_decl | eol)+
+
+type_decl ::= type_kw ws* name eol
+
+type_kw ::= 'type'
+
+name ::= (spchar | letter) (spchar | letter | digit)*
+
+word ::= letter+
+number ::= digit+
+
+letter ::= [a-zA-Z]
+spchar ::= [_-]
+digit ::= [0-9]
+
+ws ::= [#x20#x09]+
+eol ::= ws? [#x0A#x0D#x00]

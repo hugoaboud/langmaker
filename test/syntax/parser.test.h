@@ -892,4 +892,56 @@ qb_suite(test_syntax_parser, "syntax > parser", {
             delete res.schema;
         })
     })
+    qb_describe("Errors", {
+
+        qb_test("empty literal", {
+            const std::string def = "grammar ::= a+\na ::= letter+\nletter ::= [a-z]\nb ::= ''\n";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == syntax::res_t::Code::EMPTY_LITERAL)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::CST)
+            qb_assert(res.errors[0].message == "Empty literal")
+            qb_assert(res.errors[0].pos != diag::NO_POSITION)
+
+            const auto location = diag::locate(def, res.errors[0].pos);
+            qb_assert(location.line == 4)
+            qb_assert(diag::line_text(def, location.line) == "b ::= ''")
+
+            delete res.schema;
+        })
+
+        qb_test("empty character map", {
+            const std::string def = "grammar ::= []\n";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == syntax::res_t::Code::EMPTY_CHARMAP)
+            qb_assert(res.errors[0].message == "Empty character map")
+            qb_assert(diag::locate(def, res.errors[0].pos).line == 1)
+            delete res.schema;
+        })
+
+        qb_test("empty rule", {
+            const std::string def = "grammar ::= \na ::= 'x'\n";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == syntax::res_t::Code::EMPTY_RULE)
+            qb_assert(res.errors[0].message == "Rule without terms")
+            delete res.schema;
+        })
+
+        qb_test("unexpected end of line", {
+            const std::string def = "grammar ::= 'x\ny ::= 'z'\n";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOL)
+            qb_assert(res.errors[0].message == "Unexpected end of line, expected a rule")
+            qb_assert(diag::locate(def, res.errors[0].pos).line == 1)
+            delete res.schema;
+        })
+
+        qb_test("unexpected end of file", {
+            const std::string def = "grammar ::= 'x";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF)
+            qb_assert(res.errors[0].message == "Unexpected end of file, the last rule is incomplete")
+            delete res.schema;
+        })
+    })
 })

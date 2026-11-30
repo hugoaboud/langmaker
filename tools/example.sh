@@ -1,6 +1,6 @@
 set -e
 
-clear
+clear 2>/dev/null || true
 cd build
 cmake ..
 make

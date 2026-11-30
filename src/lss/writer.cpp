@@ -263,14 +263,38 @@ const std::string write_semantic_settings(const lss::Params& params) {
 
     std::ostringstream ss;
     ss << '{';
-    if (color != nullptr) ss << "\"foreground\": \"" << json_escape(color) << '"';
+    bool first = true;
+    if (color != nullptr) {
+        ss << "\"foreground\": \"" << json_escape(color) << '"';
+        first = false;
+    }
     for (const auto& key : {"italic", "bold", "underline", "strikethrough"}) {
         if (font.find(key) == std::string::npos) continue;
-        if (color != nullptr || std::string(key) != "italic") ss << ", ";
+        if (!first) ss << ", ";
+        first = false;
         ss << '"' << key << "\": true";
     }
     ss << '}';
     return ss.str();
+}
+
+const std::vector<lss::ColorRule> lss::semantic_colors(const lss::Schema& style) {
+    std::vector<lss::ColorRule> rules;
+
+    for (const auto& type : style.types) {
+        if (color_of(type.params) == nullptr && style_of(type.params).size() == 0) continue;
+        rules.push_back({ .selector = type.name, .value = write_semantic_settings(type.params) });
+    }
+
+    for (const auto& modifier : style.modifiers) {
+        auto params = modifier.params;
+        if (color_of(params) == nullptr && style_of(params).size() == 0) {
+            params.push_back({ .key = "italic", .value = "true" });
+        }
+        rules.push_back({ .selector = "*." + modifier.name, .value = write_semantic_settings(params) });
+    }
+
+    return rules;
 }
 
 const std::string write_theme(const std::string& langname, const lss::Schema& style) {
@@ -278,6 +302,7 @@ const std::string write_theme(const std::string& langname, const lss::Schema& st
     ss << "{" << std::endl;
     ss << "  \"name\": \"" << langname << "\"," << std::endl;
     ss << "  \"type\": \"dark\"," << std::endl;
+    ss << "  \"semanticHighlighting\": true," << std::endl;
 
     std::vector<std::string> entries;
     for (const auto& type : style.types) {
@@ -300,16 +325,8 @@ const std::string write_theme(const std::string& langname, const lss::Schema& st
     ss << "]," << std::endl;
 
     entries = {};
-    for (const auto& type : style.types) {
-        if (color_of(type.params) == nullptr && style_of(type.params).size() == 0) continue;
-        entries.push_back("    \"" + json_escape(type.name) + "\": " + write_semantic_settings(type.params));
-    }
-    for (const auto& modifier : style.modifiers) {
-        auto params = modifier.params;
-        if (color_of(params) == nullptr && style_of(params).size() == 0) {
-            params.push_back({ .key = "italic", .value = "true" });
-        }
-        entries.push_back("    \"*." + json_escape(modifier.name) + "\": " + write_semantic_settings(params));
+    for (const auto& rule : lss::semantic_colors(style)) {
+        entries.push_back("    \"" + json_escape(rule.selector) + "\": " + rule.value);
     }
     ss << "  \"semanticTokenColors\": {";
     for (size_t i = 0; i < entries.size(); i++) {
@@ -334,24 +351,24 @@ lss::writer::res_t lss::write_style(const std::string& langname, const lss::Sche
 
         auto rule = syntax.find(it.name);
         if (rule == syntax.end()) {
-            std::cout << "Error: " << "Missing syntax term '" << it.name << "' in LSS" << std::endl;
             return {
                 .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
                 .grammar = "",
                 .json = "",
-                .theme = ""
+                .theme = "",
+                .errors = {{ .kind = diag::Error::Kind::AST, .message = "Missing syntax term '" + it.name + "' in LSS" }}
             };
         }
 
         std::vector<std::string> stack = {it.name};
         auto regex = regex_of_terms(rule->second.terms, syntax, stack);
         if (!regex.ok || regex.text.size() == 0) {
-            std::cout << "Error: " << "Cannot build a regex for syntax term '" << it.name << "'" << std::endl;
             return {
                 .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
                 .grammar = "",
                 .json = "",
-                .theme = ""
+                .theme = "",
+                .errors = {{ .kind = diag::Error::Kind::AST, .message = "Cannot build a regex for syntax term '" + it.name + "', it is recursive" }}
             };
         }
 

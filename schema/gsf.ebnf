@@ -25,7 +25,8 @@ term ::= (word ('[' number ']')?) | number
 comment ::= '/' '/' text*
 text ::= [#x09 -~]
 
-word ::= letter+
+word ::= (letter | spchar) (letter | spchar | number)*
+spchar ::= [_]
 letter ::= [a-zA-Z]
 number ::= [0-9]+
 
