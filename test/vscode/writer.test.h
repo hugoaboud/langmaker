@@ -163,8 +163,15 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             const auto& code = res.files[1].content;
             qb_assert(vscode_contains(code, "registerHoverProvider"))
             qb_assert(vscode_contains(code, "new vscode.Hover("))
-            qb_assert(vscode_contains(code, "**AST node**: `\" + escape(best.rule) + \"`"))
-            qb_assert(vscode_contains(code, "**CST node**: `\" + escape(best.kind) + \"`"))
+            qb_assert(vscode_contains(code, "**AST node**: `\" + escape(rule) + \"`"))
+            qb_assert(vscode_contains(code, "**CST node**: `\" + escape(kind) + \"`"))
+            // the tooltip describes the hovered node only, never its subtree
+            qb_assert(!vscode_contains(code, "appendCodeblock"))
+            qb_assert(!vscode_contains(code, "toStr()"))
+            // it is built once, when the document is parsed, and read from memory
+            qb_assert(vscode_contains(code, "tooltip: \"**AST node**: `\" + escape(rule) + \"`\""))
+            qb_assert(vscode_contains(code, "new vscode.Hover(new vscode.MarkdownString(best.tooltip), state.offsets.range(best.start, best.end))"))
+            qb_assert(vscode_contains(code, "let state = this.states.get(uri);"))
         })
 
         qb_test("ast cache and debounced diffs", {

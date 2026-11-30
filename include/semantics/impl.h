@@ -32,7 +32,14 @@ namespace smt {
             : node.rule == term.rule;
     }
 
+    // `^` steps to the parent cst node, then the rest of the path applies to it
+    inline bool is_parent(const Term& term) {
+        return term.rule != nullptr && term.rule[0] == '^' && term.rule[1] == '\0';
+    }
+
     inline const CSTNode* select(const CSTNode& cst, const Term& term) {
+        if (is_parent(term)) return cst.parent;
+
         uint16_t index = term.index;
         for (const auto& it : cst.children) {
             if (!matches(it, term)) continue;
@@ -583,47 +590,25 @@ namespace smt {
     */
 
     template <typename Self, typename M, typename K>
-    inline void error_field(const Self& self, const Field<M, K>& field, std::vector<ASTError>& out) {
+    inline void child_field(const Self& self, const Field<M, K>& field, std::vector<const ASTNode*>& out) {
         if constexpr (is_rule_kind<K>::value) {
             constexpr uint8_t card = card_of<M>::value;
             const auto& value = self.*(field.member);
             if constexpr (card == 0x1) {
-                for (const auto& it : value) if (it != nullptr) it->collect_errors(out);
+                for (const auto& it : value) if (it != nullptr) out.push_back(it);
             }
             else if constexpr (card == 0x2) {
-                for (const auto& it : value) if (it.second != nullptr) it.second->collect_errors(out);
+                for (const auto& it : value) if (it.second != nullptr) out.push_back(it.second);
             }
             else {
-                if (value != nullptr) value->collect_errors(out);
+                if (value != nullptr) out.push_back(value);
             }
         }
     }
 
     template <typename Self, typename... F>
-    inline void errors_fields(const Self& self, const std::tuple<F...>& fields, std::vector<ASTError>& out) {
-        std::apply([&](const auto&... field) { (error_field(self, field, out), ...); }, fields);
-    }
-
-    template <typename Self, typename M, typename K>
-    inline void node_field(const Self& self, const Field<M, K>& field, std::vector<const ASTNode*>& out) {
-        if constexpr (is_rule_kind<K>::value) {
-            constexpr uint8_t card = card_of<M>::value;
-            const auto& value = self.*(field.member);
-            if constexpr (card == 0x1) {
-                for (const auto& it : value) if (it != nullptr) it->collect_nodes(out);
-            }
-            else if constexpr (card == 0x2) {
-                for (const auto& it : value) if (it.second != nullptr) it.second->collect_nodes(out);
-            }
-            else {
-                if (value != nullptr) value->collect_nodes(out);
-            }
-        }
-    }
-
-    template <typename Self, typename... F>
-    inline void nodes_fields(const Self& self, const std::tuple<F...>& fields, std::vector<const ASTNode*>& out) {
-        std::apply([&](const auto&... field) { (node_field(self, field, out), ...); }, fields);
+    inline void children_fields(const Self& self, const std::tuple<F...>& fields, std::vector<const ASTNode*>& out) {
+        std::apply([&](const auto&... field) { (child_field(self, field, out), ...); }, fields);
     }
 
     /*
@@ -738,13 +723,8 @@ namespace smt {
         ss << '}'; \
         return ss.str(); \
     } \
-    void NAME::collect_errors(std::vector<ASTError>& out) const { \
-        ASTNode::collect_errors(out); \
-        smt::errors_fields(*this, FIELDS, out); \
-    } \
-    void NAME::collect_nodes(std::vector<const ASTNode*>& out) const { \
-        ASTNode::collect_nodes(out); \
-        smt::nodes_fields(*this, FIELDS, out); \
+    void NAME::collect_children(std::vector<const ASTNode*>& out) const { \
+        smt::children_fields(*this, FIELDS, out); \
     }
 
 #define _SMT_NODE_FAIL(NAME, FIELDS) \
@@ -781,13 +761,8 @@ namespace smt {
         ss << '}'; \
         return ss.str(); \
     } \
-    void NAME::collect_errors(std::vector<ASTError>& out) const { \
-        ASTNode::collect_errors(out); \
-        smt::errors_fields(*this, FIELDS, out); \
-    } \
-    void NAME::collect_nodes(std::vector<const ASTNode*>& out) const { \
-        ASTNode::collect_nodes(out); \
-        smt::nodes_fields(*this, FIELDS, out); \
+    void NAME::collect_children(std::vector<const ASTNode*>& out) const { \
+        smt::children_fields(*this, FIELDS, out); \
     }
 
 #define _SMT_CASE(RULE, FIELDS) smt::try_bind<RULE>(*this, cst, input, FIELDS, _matched);
@@ -810,11 +785,6 @@ namespace smt {
         ss << '}'; \
         return ss.str(); \
     } \
-    void NAME::collect_errors(std::vector<ASTError>& out) const { \
-        ASTNode::collect_errors(out); \
-        std::visit([&out](auto&& it) { if (it != nullptr) it->collect_errors(out); }, this->node); \
-    } \
-    void NAME::collect_nodes(std::vector<const ASTNode*>& out) const { \
-        ASTNode::collect_nodes(out); \
-        std::visit([&out](auto&& it) { if (it != nullptr) it->collect_nodes(out); }, this->node); \
+    void NAME::collect_children(std::vector<const ASTNode*>& out) const { \
+        std::visit([&out](auto&& it) { if (it != nullptr) out.push_back(it); }, this->node); \
     }

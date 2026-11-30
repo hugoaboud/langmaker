@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include "../lib/test.h"
+#include "lss/nodes.h"
 #include "lss/parser.h"
 #include "semantics/parser.h"
 #include "syntax/parser.h"
@@ -54,6 +55,15 @@ static const std::string LSS_STYLE =
     "  Flag: [deprecated]\n"
     "}\n";
 
+static const CSTNode* find_cst(const CSTNode& node, const std::string& rule) {
+    if (node.rule == rule) return &node;
+    for (const auto& it : node.children) {
+        const CSTNode* res = find_cst(it, rule);
+        if (res != nullptr) return res;
+    }
+    return nullptr;
+}
+
 static bool lss_contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
 }
@@ -105,14 +115,40 @@ qb_suite(test_lss_parser, "lss > parser", {
             qb_assert(root.errors.size() == 0)
         })
 
+        // errors stay on the node that failed, they are not copied to parents
         qb_test("missing closing brace, must fail", {
             auto root = lss::parse("#keyword {\n  color: #c678dd\n");
-            qb_assert(root.errors.size() > 0)
+            qb_assert(root.has_errors())
+            qb_assert(root.errors.size() == 0)
+            std::vector<CSTError> errors;
+            root.collect_errors(errors);
+            qb_assert(errors.size() > 0)
         })
 
         qb_test("parameter without value, must fail", {
             auto root = lss::parse("#keyword {\n  color:\n}\n");
-            qb_assert(root.errors.size() > 0)
+            qb_assert(root.has_errors())
+            qb_assert(root.errors.size() == 0)
+            std::vector<CSTError> errors;
+            root.collect_errors(errors);
+            qb_assert(errors.size() > 0)
+        })
+    })
+
+    qb_describe("AST", {
+
+        qb_test("parent selection", {
+            auto cst = lss::parse("#alpha {\n  color: #fff\n}\n");
+            cst_set_parents(cst);
+
+            const CSTNode* param = find_cst(cst, "param");
+            qb_assert(param != nullptr)
+            if (param == nullptr) return;
+
+            const CSTNode* parent = smt::select(*param, { smt::Term{ "^", 0 } });
+            qb_assert(parent != nullptr)
+            qb_assert(parent->rule == "type_decl")
+            qb_assert(smt::select(*param, { smt::Term{ "^", 0 }, smt::Term{ nullptr, 1 } })->text("#alpha {\n  color: #fff\n}\n") == "alpha")
         })
     })
 

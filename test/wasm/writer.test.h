@@ -205,7 +205,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         qb_test("Entry points", {
             qb_assert(wasm_contains(module.cpp, "wlang::Config* parse(const std::string& input) {"))
             qb_assert(wasm_contains(module.cpp, "return new wlang::Config(wlang::build(input));"))
-            qb_assert(wasm_contains(module.cpp, "CSTNode* parse_cst(const std::string& input) { return new CSTNode(wlang::parse(input)); }"))
+            qb_assert(wasm_contains(module.cpp, "auto* cst = new CSTNode(wlang::parse(input));"))
             qb_assert(wasm_contains(module.cpp, "function(\"parse\", &parse, allow_raw_pointers());"))
             qb_assert(wasm_contains(module.cpp, "function(\"parseCst\", &parse_cst, allow_raw_pointers());"))
         })
@@ -216,7 +216,8 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         qb_test("bindings", {
             auto cst = wasm::write_cst_module("wlang");
             qb_assert(cst.code == wasm::res_t::Code::OK)
-            qb_assert(wasm_contains(cst.cpp, "CSTNode* parse_cst(const std::string& input) { return new CSTNode(wlang::parse(input)); }"))
+            qb_assert(wasm_contains(cst.cpp, "auto* cst = new CSTNode(wlang::parse(input));"))
+            qb_assert(wasm_contains(cst.cpp, "cst_set_parents(*cst);"))
             qb_assert(wasm_contains(cst.cpp, "class_<CSTNode>(\"CSTNode\")"))
             qb_assert(wasm_contains(cst.cpp, "function(\"parseCst\", &parse_cst, allow_raw_pointers());"))
             qb_assert(!wasm_contains(cst.cpp, "class_<ASTNode>"))

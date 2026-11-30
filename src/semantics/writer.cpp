@@ -54,7 +54,8 @@ const std::string write_path(const semantics::Selector& selector) {
     ss << "_SMT_P" << (uint16_t) selector.terms.size() << '(';
     for (const auto& it : selector.terms) {
         if (&it != &selector.terms.front()) ss << ", ";
-        if (it.rule.size() == 0) ss << "nullptr";
+        if (it.parent) ss << "\"^\"";
+        else if (it.rule.size() == 0) ss << "nullptr";
         else ss << '"' << it.rule << '"';
         ss << ", " << (uint16_t) it.index;
     }
@@ -367,6 +368,7 @@ const std::string write_build(const std::string& langname, const semantics::Rule
     std::ostringstream ss;
     ss << "const " << grammar_rule.name << " build(std::string input) {" << std::endl;
     ss << "  auto cst = std::make_shared<CSTNode>(parse(input));" << std::endl;
+    ss << "  cst_set_parents(*cst);" << std::endl;
     ss << "  " << grammar_rule.name << " ast(*cst, input);" << std::endl;
     ss << "  ast.cst_owner = cst;" << std::endl;
     ss << "  return ast;" << std::endl;
@@ -418,8 +420,7 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     header << "    const std::string to_str() const; \\" << std::endl;
     header << "    const std::string to_json() const; \\" << std::endl;
     header << "    const char* rule() const; \\" << std::endl;
-    header << "    void collect_errors(std::vector<ASTError>& out) const; \\" << std::endl;
-    header << "    void collect_nodes(std::vector<const ASTNode*>& out) const;" << std::endl;
+    header << "    void collect_children(std::vector<const ASTNode*>& out) const;" << std::endl;
     header << std::endl;
 
     header << "namespace " << langname << " {" << std::endl;

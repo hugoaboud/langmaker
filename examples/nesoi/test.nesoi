@@ -1,5 +1,5 @@
 type A = 'oi'
 
 type B = {
-    q: 'oi'
+    q: 'oi'   
 }

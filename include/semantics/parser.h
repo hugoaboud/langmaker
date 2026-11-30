@@ -17,10 +17,14 @@ namespace semantics {
   struct Term {
     const std::string rule = "";
     const uint8_t index = 0x0;
+    /** The term is `^`: it steps to the parent cst node. */
+    const bool parent = false;
 
     const std::string to_str() const {
       std::ostringstream ss;
-      if (rule.size() == 0)
+      if (parent)
+        ss << '^';
+      else if (rule.size() == 0)
         ss << (uint16_t) index;
       else
         ss << rule << '[' << (uint16_t) index << ']';

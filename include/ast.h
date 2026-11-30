@@ -86,23 +86,30 @@ struct ASTNode {
   virtual const std::string to_str() const = 0;
   virtual const std::string to_json() const = 0;
 
-  virtual void collect_errors(std::vector<ASTError>& out) const {
-    for (const auto& it : this->errors) out.push_back(it);
-  }
+  // The nodes this node holds directly, implemented by every generated node.
+  virtual void collect_children(std::vector<const ASTNode*>& out) const {}
 
-  virtual void collect_nodes(std::vector<const ASTNode*>& out) const {
-    out.push_back(this);
-  }
-
-  const std::vector<ASTError> all_errors() const {
-    std::vector<ASTError> out;
-    this->collect_errors(out);
+  /** This node and its descendants, breadth first. */
+  const std::vector<const ASTNode*> all_nodes() const {
+    std::vector<const ASTNode*> out;
+    std::vector<const ASTNode*> queue = { this };
+    for (size_t i = 0; i < queue.size(); i++) {
+      out.push_back(queue[i]);
+      queue[i]->collect_children(queue);
+    }
     return out;
   }
 
-  const std::vector<const ASTNode*> all_nodes() const {
-    std::vector<const ASTNode*> out;
-    this->collect_nodes(out);
+  /**
+    The errors of this node and of its descendants, breadth first. Each error is
+    reported once, on the node where it happened: a node never reports the
+    errors of its children.
+  */
+  const std::vector<ASTError> all_errors() const {
+    std::vector<ASTError> out;
+    for (const auto* node : this->all_nodes()) {
+      for (const auto& it : node->errors) out.push_back(it);
+    }
     return out;
   }
 };

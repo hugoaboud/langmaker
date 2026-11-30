@@ -233,6 +233,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << ast_ns << "::" << schema->root->name << "* parse(const std::string& input) {" << std::endl;
         if (config.ast_from_cst) {
             ss << "  auto cst = std::make_shared<CSTNode>(" << langname << "::parse(input));" << std::endl;
+            ss << "  cst_set_parents(*cst);" << std::endl;
             ss << "  auto* ast = new " << ast_ns << "::" << schema->root->name << "(*cst, input);" << std::endl;
             ss << "  ast->cst_owner = cst;" << std::endl;
             ss << "  return ast;" << std::endl;
@@ -242,7 +243,11 @@ static const std::string write_bindings(const std::string& langname, const seman
         }
         ss << '}' << std::endl;
     }
-    ss << "CSTNode* parse_cst(const std::string& input) { return new CSTNode(" << langname << "::parse(input)); }" << std::endl;
+    ss << "CSTNode* parse_cst(const std::string& input) {" << std::endl;
+    ss << "  auto* cst = new CSTNode(" << langname << "::parse(input));" << std::endl;
+    ss << "  cst_set_parents(*cst);" << std::endl;
+    ss << "  return cst;" << std::endl;
+    ss << '}' << std::endl;
     ss << std::endl;
 
     if (cpp.size() > 0) {
@@ -351,7 +356,8 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })" << std::endl;
     ss << "    .function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })" << std::endl;
     ss << "    .function(\"rule\", +[](const ASTNode& node) -> std::string { return node.rule(); })" << std::endl;
-    ss << "    .function(\"cst\", +[](const ASTNode& node) -> const CSTNode* { return node.cst; }, allow_raw_pointers())" << std::endl;
+    // the cst is handed out mutable: the bindings take it by reference
+    ss << "    .function(\"cst\", +[](const ASTNode& node) -> CSTNode* { return const_cast<CSTNode*>(node.cst); }, allow_raw_pointers())" << std::endl;
     ss << "    .function(\"errors\", &ast_errors)" << std::endl;
     ss << "    .function(\"allErrors\", &ast_all_errors)" << std::endl;
     ss << "    .function(\"nodes\", &ast_nodes);" << std::endl;
@@ -564,7 +570,7 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  cst(): CSTNode | null;" << std::endl;
     ss << "  errors(): Vector<ASTError>;" << std::endl;
     ss << "  allErrors(): Vector<ASTError>;" << std::endl;
-    ss << "  /** This node and all of its children, in traversal order. */" << std::endl;
+    ss << "  /** This node and its descendants, breadth first. */" << std::endl;
     ss << "  nodes(): Vector<ASTNode>;" << std::endl;
     ss << "  delete(): void;" << std::endl;
     ss << "}" << std::endl;

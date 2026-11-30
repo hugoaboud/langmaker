@@ -78,6 +78,12 @@ struct CSTNode {
     
     std::vector<CSTNode> children;
     std::vector<CSTError> errors;
+    // Set by cst_set_parents() once the tree is complete, so a GSF selector can
+    // step up with `^`. Copies of a node do not carry it.
+    const CSTNode* parent = nullptr;
+    // A descendant has errors: errors are never copied to this node, this flag
+    // only lets the parser know that a child failed.
+    bool errors_below = false;
 
     // For identation-sensitive languages
     uint8_t tab = 0;
@@ -92,6 +98,10 @@ struct CSTNode {
         return "";
     }
     
+    bool has_errors() const {
+        return this->errors.size() > 0 || this->errors_below;
+    }
+
     void collect_errors(std::vector<CSTError>& out) const {
         for (const auto& it : this->errors) out.push_back(it);
         for (const auto& it : this->children) it.collect_errors(out);
@@ -169,3 +179,9 @@ struct CSTNode {
         return ss.str();
     }
 };
+
+/** Links every node to its parent; call it once, after parsing. */
+inline void cst_set_parents(CSTNode& node, const CSTNode* parent = nullptr) {
+    node.parent = parent;
+    for (auto& it : node.children) cst_set_parents(it, &node);
+}

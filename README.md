@@ -167,7 +167,7 @@ When the input has errors, they are printed to `stderr` and the exit code is non
 
 ### AST Errors
 
-Every AST node carries the errors of the CST node it was built from, plus the errors of the semantics parsing (a required property that did not resolve). `all_errors()` gathers the errors of a node and of all of its children:
+An error belongs to the node where it happened, and to that node only: `all_errors()` walks the tree breadth first and gathers the errors of every node once, so an error is never reported by the parents of the node that failed.
 
 ```cpp
 auto ast = mylang::build(input);
@@ -439,11 +439,19 @@ animal.1.word
 
 ##### Parent
 
-A empty selector refers to the parent cst, not one of it's children:
+A term can be `^`: the parent cst node of the node the property is read from. It composes like any other term, so a rule can read what encloses it:
 
+```gsf
+Entry:
+  // the entry itself
+  key = text_of(key)
+  // the name of the section this entry belongs to
+  section = text_of(^.name)
+  // the section's parent, then its third term
+  outer = text_of(^.^.2)
 ```
 
-```
+`^` works on a complete tree: langmaker links every cst node to its parent once parsing is over, before the AST is built.
 
 #### Comments
 

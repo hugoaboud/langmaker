@@ -19,7 +19,7 @@ cst ::= shaper | selector
 
 shaper ::= '{' eol (ws* word ws* ':' ws* cst eol)+ ws* '}'
 selector ::= term ('.' term)*
-term ::= (word ('[' number ']')?) | number
+term ::= (word ('[' number ']')?) | number | caret
 
 /* [//]: line comments; comment-only and empty lines are plain eols */
 comment ::= '/' '/' text*
@@ -29,6 +29,7 @@ word ::= (letter | spchar) (letter | spchar | number)*
 spchar ::= [_]
 letter ::= [a-zA-Z]
 number ::= [0-9]+
+caret ::= '^'
 
 eol ::= ws* comment? [#x0A#x0D#x00]
 ws ::= [#xA0#x20#x09]

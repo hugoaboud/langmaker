@@ -161,7 +161,8 @@ const lss::res_t lss::build(const syntax::Schema& syntax, const semantics::Schem
 
 const lss::res_t lss::build(const std::string& def) {
     auto cst = lss::parse(def);
-    if (cst.errors.size()) {
+    cst_set_parents(cst);
+    if (cst.has_errors()) {
         std::vector<CSTError> cst_errors;
         cst.collect_errors(cst_errors);
 

@@ -66,7 +66,7 @@ target_include_directories(make-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/semantics/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf tools/make_semantics_parser.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf tools/make_semantics_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
   COMMAND make-semantics
 )
 
@@ -81,7 +81,7 @@ target_include_directories(make-lss
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/lss/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf tools/make_lss_parser.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf tools/make_lss_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
   COMMAND make-lss
 )
 
@@ -96,7 +96,7 @@ target_include_directories(make-lss-ast
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/lss/ast.cpp ${PROJECT_SOURCE_DIR}/include/lss/nodes.h
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf tools/make_lss_semantics.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf tools/make_lss_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
   COMMAND make-lss-ast
 )
 

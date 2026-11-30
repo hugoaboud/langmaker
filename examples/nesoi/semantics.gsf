@@ -1,14 +1,14 @@
 [File]:
-  types[] = #Type(type_decl)
+  types[] = #Type(0.type_decl)
     
 Type:
   name = text_of(name)
-  def? = #TypeDef(type_def)
+  def? = #TypeDef(3.type_def)
 
 TypeDef<Literal, Object>
 
 Literal:
-  value = text_of(name)
+  value = text_of(literal.name)
 
 Object:
-  props{} = {name} #TypeDef(type_def)
+  props{} = {^.object_key} #TypeDef(object.object_prop.type_def)

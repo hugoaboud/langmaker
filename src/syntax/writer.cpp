@@ -1,23 +1,17 @@
 #include <sstream>
 #include "syntax/writer.h"
 
-std::string write_term_name(const syntax::Term& term, uint8_t t) {
-    std::ostringstream ss;
+// A term is named the way the grammar names it: after its rule or its literal.
+// A charmap and a group have no name of their own, so the rule that holds them
+// is used, e.g. `eol is required` rather than `[\10\13\0] is required`.
+std::string write_term_name(const syntax::Term& term, const std::string& rule) {
     switch (term.type) {
-        case syntax::Term::Type::LITERAL: ss << "'" << term.content << "'"; break;
-        case syntax::Term::Type::CHARMAP: {
-            ss << "[";
-            for (auto pair : term.charmap) {
-                if (pair.first == pair.second) ss << "\\\\" << +pair.first;
-                else ss << "\\\\" << +pair.first << "-\\\\" << +pair.second;
-            }
-            ss << "]";
-            break;
-        }
-        case syntax::Term::Type::IDENTIFIER: ss << term.content; break;
-        case syntax::Term::Type::GROUP: ss << "Group"; break;
+        case syntax::Term::Type::LITERAL: return "'" + term.content + "'";
+        case syntax::Term::Type::IDENTIFIER: return term.content;
+        case syntax::Term::Type::CHARMAP:
+        case syntax::Term::Type::GROUP: return rule;
     }
-    return ss.str();
+    return rule;
 }
 
 std::string write_on_error(const syntax::writer::Config& config, const std::string& kind, const std::string& rule, const syntax::Term& term, uint8_t t) {
@@ -26,7 +20,7 @@ std::string write_on_error(const syntax::writer::Config& config, const std::stri
         case syntax::writer::Config::OnError::FAIL: ss << "    _STX___ON_ERROR_FAIL," << std::endl; break;
         case syntax::writer::Config::OnError::STOP:
         case syntax::writer::Config::OnError::CONTINUE: {
-            auto term_name = write_term_name(term, t);
+            auto term_name = write_term_name(term, rule);
             ss << "    _STX__ON_ERROR_NONFAIL(" << kind << ",";
             switch (term.modifier) {
                 case syntax::Term::Modifier::NONE: ss << "_STX__ON_ERROR_MOD_REQUIRED"; break;
@@ -66,7 +60,7 @@ std::string write_else(const syntax::writer::Config& config, const syntax::Term 
         switch (config.on_error) {
             case syntax::writer::Config::OnError::FAIL: ss << "    _STX__ELSE_REQUIRED_FAIL()"; break;
             case syntax::writer::Config::OnError::STOP: {
-                ss << "    _STX__ELSE_REQUIRED_STOP" << "(\"" << write_term_name(term, t) << "\", \"" << rule << "\")" << std::endl; break;
+                ss << "    _STX__ELSE_REQUIRED_STOP" << "(\"" << write_term_name(term, rule) << "\", \"" << rule << "\")" << std::endl; break;
             }
             case syntax::writer::Config::OnError::CONTINUE:
                 ss << "    _STX__ELSE_REQUIRED_CONTINUE"; break;
@@ -192,16 +186,16 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             tc++;
             switch (term.type) {
                 case syntax::Term::Type::LITERAL:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, t) << "\")" << std::endl;
+                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
                     break;
                 case syntax::Term::Type::CHARMAP:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, t) << "\")" << std::endl;
+                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
                     break;
                 case syntax::Term::Type::IDENTIFIER:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, t) << "\")" << std::endl;
+                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
                     break;
                 case syntax::Term::Type::GROUP:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, t) << "\")" << std::endl;
+                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
                     break;
             }
         }

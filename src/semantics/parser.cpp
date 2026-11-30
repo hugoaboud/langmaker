@@ -17,6 +17,15 @@ static const semantics::Term get_term(const CSTNode& cst, const std::string& inp
     std::string rule = "";
     uint8_t index = 0x0;
 
+    _SMT_SELECT(cst, caret, {nullptr, 4})
+    if (caret != nullptr) {
+        return {
+            .rule = "",
+            .index = 0,
+            .parent = true
+        };
+    }
+
     _SMT_SELECT(cst, group, {nullptr, 0})
     if (group != nullptr) {
         rule = _SMT_TEXT(*group, {nullptr, 0});
@@ -277,6 +286,7 @@ static semantics::res_t::Code check_selector(const syntax::Schema& syntax, diag:
     if (!rooted || selector.terms.size() == 0) return semantics::res_t::Code::OK;
 
     const auto& term = selector.terms.front();
+    if (term.parent) return semantics::res_t::Code::OK;
     if (term.rule.size() > 0) {
         if (has_cst_rule(syntax, term.rule)) return semantics::res_t::Code::OK;
         ast_error(errors, "Invalid CST rule '" + term.rule + "'");
@@ -373,7 +383,8 @@ static semantics::res_t::Code check_schema(const syntax::Schema& syntax, diag::E
 
 const semantics::res_t semantics::build(const syntax::Schema& syntax, const std::string& def, const bool strict) {
     auto cst = semantics::parse(def);
-    if (strict && cst.errors.size()) {
+    cst_set_parents(cst);
+    if (strict && cst.has_errors()) {
         std::vector<CSTError> cst_errors;
         cst.collect_errors(cst_errors);
 

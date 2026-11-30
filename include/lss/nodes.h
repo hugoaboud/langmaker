@@ -10,8 +10,7 @@
     const std::string to_str() const; \
     const std::string to_json() const; \
     const char* rule() const; \
-    void collect_errors(std::vector<ASTError>& out) const; \
-    void collect_nodes(std::vector<const ASTNode*>& out) const;
+    void collect_children(std::vector<const ASTNode*>& out) const;
 
 namespace lss_ast {
 

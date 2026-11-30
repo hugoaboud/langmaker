@@ -14,18 +14,32 @@ qb_suite(test_semantics_parser, "semantics > parser", {
 
     qb_describe("Parse", {
     
+        // errors stay on the node that failed, a parent only knows one happened
         qb_test("Incomplete rule, must fail", {
             std::string input = "Box\n";
             auto root = semantics::parse(input);
-            // std::cout << root.to_str(input) << std::endl;
-            qb_assert(root.errors.size() == 1)
+            qb_assert(root.has_errors())
+            qb_assert(root.errors.size() == 0)
+            std::vector<CSTError> errors;
+            root.collect_errors(errors);
+            qb_assert(errors.size() == 1)
         })
 
         qb_test("Rule without prop, must fail", {
             std::string input = "Box:\n";
             auto root = semantics::parse(input);
-            // std::cout << root.to_str(input) << std::endl;
-            qb_assert(root.errors.size() == 1)
+            qb_assert(root.has_errors())
+            qb_assert(root.errors.size() == 0)
+            std::vector<CSTError> errors;
+            root.collect_errors(errors);
+            qb_assert(errors.size() == 1)
+        })
+
+        // `^` steps to the parent cst node, composed like any other term
+        qb_test("Parent term", {
+            std::string input = "Box:\n name = text_of(^.name)\n";
+            auto root = semantics::parse(input);
+            qb_assert(root.has_errors() == false)
         })
 
         qb_test("Rule with single prop", {
@@ -212,6 +226,23 @@ qb_suite(test_semantics_parser, "semantics > parser", {
     })
 
     qb_describe("Build", {
+
+        qb_test("Parent term", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax, "[Zoo]:\n kind = text_of(^.animal)\n");
+            qb_assert_or(res.code == semantics::res_t::Code::OK, { delete syntax; })
+            const auto& rule = *res.schema->root;
+            const auto prop = rule.props.find("kind");
+            qb_assert_or(prop != rule.props.end(), { delete res.schema; delete syntax; })
+            const auto& transform = std::get<semantics::TextOfTransform>(prop->second.variant.transforms.front());
+            qb_assert(transform.selector.terms.size() == 2)
+            qb_assert(transform.selector.terms[0].parent == true)
+            qb_assert(transform.selector.terms[1].rule == "animal")
+            qb_assert(transform.selector.terms[1].index == 0)
+            qb_assert(transform.selector.to_str() == "^.animal[0]")
+            delete res.schema;
+            delete syntax;
+        })
 
         qb_test("Invalid GSF, must fail", {
             auto syntax = build_syntax(PARSER_SYNTAX);

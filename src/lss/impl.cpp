@@ -31,11 +31,11 @@ _STX_RULE(ws,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     ch == 160 || ch == 32 || ch == 9,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\160\\32\\9]", "ws")
+    _STX__ELSE_REQUIRED_STOP("ws", "ws")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\160\\32\\9]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("ws")
 )
 
 _STX_RULE(eol,RULE,
@@ -52,18 +52,18 @@ _STX_RULE(eol,RULE,
   if (ti == 2) _STX_TERM_CHARMAP(2,
     ch == 10 || ch == 13 || ch == 0,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\10\\13\\0]", "eol")
+    _STX__ELSE_REQUIRED_STOP("eol", "eol")
   )
   else break;
 ,
- if (ti <= 2) _STX__ERROR_REQUIRED("[\\10\\13\\0]")
+ if (ti <= 2) _STX__ERROR_REQUIRED("eol")
 )
 
 _STX_RULE(quoted,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     ch == 34,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\34]", "quoted")
+    _STX__ELSE_REQUIRED_STOP("quoted", "quoted")
   )
   if (ti == 1) _STX_TERM_RULE(qtext,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "quoted", "qtext"),
@@ -73,12 +73,12 @@ _STX_RULE(quoted,RULE,
   if (ti == 2) _STX_TERM_CHARMAP(2,
     ch == 34 || ch == 34,
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\34\\34]", "quoted")
+    _STX__ELSE_REQUIRED_STOP("quoted", "quoted")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\34]")
- else if (ti <= 2) _STX__ERROR_REQUIRED("[\\34\\34]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("quoted")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("quoted")
 )
 
 _STX_RULE(comment,RULE,
@@ -105,11 +105,11 @@ _STX_RULE(qtext,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     ch == 9 || ch == 10 || (ch >= 32 && ch <= 33) || (ch >= 35 && ch <= 126),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\9\\10\\32-\\33\\35-\\126]", "qtext")
+    _STX__ELSE_REQUIRED_STOP("qtext", "qtext")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\9\\10\\32-\\33\\35-\\126]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("qtext")
 )
 
 _STX_RULE(pvalue,RULE,
@@ -209,11 +209,11 @@ _STX_RULE(number,RULE,
     (ch >= 48 && ch <= 57),
     _STX__AFTER_ONE_OR_N,
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("[\\48-\\57]", "number")
+    _STX__ELSE_REQUIRED_STOP("number", "number")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\48-\\57]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("number")
 )
 
 _STX_RULE(modifier_decl,RULE,
@@ -293,11 +293,11 @@ _STX_RULE(text,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     ch == 9 || (ch >= 32 && ch <= 126),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\9\\32-\\126]", "text")
+    _STX__ELSE_REQUIRED_STOP("text", "text")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\9\\32-\\126]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("text")
 )
 
 _STX_RULE(param,RULE,
@@ -392,14 +392,14 @@ _STX_RULE(assign_param,RULE,
 
 _STX_RULE(grammar,GRAMMAR,
   if (ti == 0) _STX_TERM_RULE(grammar_0,0,
-    _STX__ON_ERROR_NONFAIL(GRAMMAR,_STX__ON_ERROR_MOD_MANY(0, "Group", true), "grammar", "Group"),
+    _STX__ON_ERROR_NONFAIL(GRAMMAR,_STX__ON_ERROR_MOD_MANY(0, "grammar", true), "grammar", "grammar"),
     _STX__AFTER_ONE_OR_N,
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("Group", "grammar")
+    _STX__ELSE_REQUIRED_STOP("grammar", "grammar")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+ if (ti <= 0) _STX__ERROR_REQUIRED("grammar")
 )
 
 _STX_RULE(grammar_0,GROUP,
@@ -510,23 +510,23 @@ _STX_RULE(letter,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("[\\97-\\122\\65-\\90]", "letter")
+    _STX__ELSE_REQUIRED_STOP("letter", "letter")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("[\\97-\\122\\65-\\90]")
+ if (ti <= 0) _STX__ERROR_REQUIRED("letter")
 )
 
 _STX_RULE(term,RULE,
   if (ti == 0) _STX_TERM_RULE(term_0,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(0, "Group", false), "term", "Group"),
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(0, "term", false), "term", "term"),
     _STX__AFTER_ONE_OR_N,
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("Group", "term")
+    _STX__ELSE_REQUIRED_STOP("term", "term")
   )
   else break;
 ,
- if (ti <= 0) _STX__ERROR_REQUIRED("Group")
+ if (ti <= 0) _STX__ERROR_REQUIRED("term")
 )
 
 _STX_RULE(term_0,GROUP,

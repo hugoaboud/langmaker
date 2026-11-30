@@ -416,25 +416,21 @@ class Language {
                 const node = items.get(i);
                 const cst = node.cst();
                 const rule = node.rule();
-                let detail = "";
-                try {
-                    detail = node.toStr();
-                }
-                catch (error) {
-                    detail = "";
-                }
                 nodes.push({
                     rule: rule,
                     kind: "AST",
                     start: cst === null ? -1 : cst.start,
                     end: cst === null ? -1 : cst.end,
-                    detail: detail
+                    tooltip: "**AST node**: `" + escape(rule) + "`"
                 });
             }
         }
         finally {
             items.delete();
         }
+
+        const cst = root.cst();
+        if (cst !== null) this.collectCstErrors(cst, errors);
 
         const list = root.allErrors();
         try {
@@ -448,15 +444,42 @@ class Language {
         }
     }
 
+    // errors are not copied to parents, so cst errors are read where they are
+    collectCstErrors(node, errors) {
+        const list = node.errors();
+        try {
+            for (let i = 0; i < list.size(); i++) {
+                const error = list.get(i);
+                errors.push({ kind: "cst", pos: error.pos, message: error.message });
+            }
+        }
+        finally {
+            list.delete();
+        }
+
+        const children = node.children();
+        try {
+            for (let i = 0; i < children.size(); i++) this.collectCstErrors(children.get(i), errors);
+        }
+        finally {
+            children.delete();
+        }
+    }
+
     collectCstNodes(node, depth, nodes, errors) {
+        const kind = name_of(node.kind, CST_KINDS) || "CST";
+        let tooltip = "**CST node**: `" + escape(kind) + "`";
+        if (node.rule.length > 0) tooltip += "\n\nrule: `" + escape(node.rule) + "`";
+        if (node.term !== undefined) tooltip += ", term: `" + node.term + "`";
+
         nodes.push({
             rule: node.rule,
-            kind: name_of(node.kind, CST_KINDS) || "CST",
+            kind: kind,
             term: node.term,
             start: node.start,
             end: node.end,
             depth: depth,
-            detail: ""
+            tooltip: tooltip
         });
 
         const children = node.children();
@@ -578,7 +601,12 @@ class Language {
 
     publish(uri, state) {
         const list = [];
+        const seen = new Set();
         for (const error of state.errors) {
+            const key = error.pos + ":" + error.message;
+            if (seen.has(key)) continue;
+            seen.add(key);
+
             const start = Math.max(0, Math.min(error.pos, state.offsets.bytes));
             const end = Math.min(Math.max(state.offsets.lineEnd(start) + 1, start + 1), state.offsets.bytes);
             const severity = error.kind === "semantics" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
@@ -651,8 +679,15 @@ class Language {
     provideHover(document, position) {
         if (!this.config.parser) return undefined;
         try {
-            const state = this.stateFor(document);
-            if (state === null) return undefined;
+            const uri = document.uri.toString();
+            let state = this.states.get(uri);
+            if (state === undefined) {
+                // the document was not parsed yet: parse it once, then answer
+                // every hover from the tree kept in memory
+                this.open(document);
+                state = this.states.get(uri);
+                if (state === undefined || state.root === null) return undefined;
+            }
 
             const byte = state.offsets.byteOf(position);
             let best = null;
@@ -662,19 +697,7 @@ class Language {
             }
             if (best === null || best.start >= best.end) return undefined;
 
-            const contents = new vscode.MarkdownString();
-            if (state.kind === "ast") {
-                contents.appendMarkdown("**AST node**: `" + escape(best.rule) + "`");
-            }
-            else {
-                contents.appendMarkdown("**CST node**: `" + escape(best.kind) + "`");
-                if (best.rule.length > 0) contents.appendMarkdown("\n\nrule: `" + escape(best.rule) + "`");
-                if (best.term !== undefined) contents.appendMarkdown(", term: `" + best.term + "`");
-            }
-            if (best.detail !== undefined && best.detail.length > 0) {
-                contents.appendCodeblock(best.detail.length > 400 ? best.detail.substring(0, 400) + "..." : best.detail);
-            }
-            return new vscode.Hover(contents, state.offsets.range(best.start, best.end));
+            return new vscode.Hover(new vscode.MarkdownString(best.tooltip), state.offsets.range(best.start, best.end));
         }
         catch (error) {
             log("ERROR while computing the hover of '" + document.uri.toString() + "': " + error);

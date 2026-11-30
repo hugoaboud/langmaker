@@ -13,12 +13,14 @@
         .end = i, \
         .children = children, \
         .errors = errors, \
+        .errors_below = errors_below, \
     }); \
 
 #define _STX_RULE(NAME, KIND, FN, GUARD) \
     const CSTNode* parse_##NAME(const std::string& input, uint32_t n, uint32_t i, uint8_t term) { \
         std::vector<CSTNode> children; \
         std::vector<CSTError> errors; \
+        bool errors_below = false; \
         uint32_t start = i; \
         uint8_t ti = 0; \
         while (i < n) { \
@@ -82,13 +84,17 @@
 // After
 
 #define _STX___ON_ERROR_FAIL \
-    if (node == nullptr || node->errors.size()) return nullptr;
+    if (node == nullptr || node->has_errors()) return nullptr;
+
+// A failing child is kept as is: its errors stay on it, they are never copied to
+// the parents, so diagnostics cover the failing node only. The parent records
+// that a descendant failed, which is all the parser needs to know.
 #define _STX__ON_ERROR_NONFAIL(CPPKIND, MODIFIER, RULE, TERM) \
-    if (node->errors.size()) { \
+    if (node->has_errors()) { \
         MODIFIER \
         children.push_back(*node); \
         delete node; \
-        _STX__ERROR_INNER(TERM) \
+        errors_below = true; \
         _STX__RETURN(CPPKIND, RULE) \
     }
 
@@ -105,7 +111,7 @@
         if (IS_GRAMMAR) {\
             children.push_back(*node); \
             i = node->end; \
-            _STX__ERROR_INNER(TERM) \
+            errors_below = true; \
         } \
         delete node; \
         ti++; \
@@ -113,7 +119,7 @@
     }
 
 #define _STX__ON_ERROR_OR \
-    if (node == nullptr || node->errors.size()) { \
+    if (node == nullptr || node->has_errors()) { \
         delete node; \
         ti += 2; \
         continue; \
@@ -168,15 +174,6 @@
         .pi = (uint16_t)(children.size()-1), \
         .ti = (uint8_t) ti, \
         .message = TERM " is required" \
-    });
-
-#define _STX__ERROR_INNER(TERM) \
-    errors.push_back({ \
-        .code = CSTError::Code::REQUIRED_TERM, \
-        .pos = i, \
-        .pi = (uint16_t)(children.size()-1), \
-        .ti = (uint8_t) ti, \
-        .message = TERM " contains errors" \
     });
 
 namespace syntax {

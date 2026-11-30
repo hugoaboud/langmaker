@@ -1,21 +1,32 @@
 grammar ::= (type_decl | eol)+
 
+/* types */
+
 type_decl ::= type_kw ws* name (ws* define_sym ws* type_def)? eol
 type_def ::= literal | object
 
+/* types: objects */
+
 object ::= '{' eol object_prop* '}'
-object_prop ::= ws* name ws* declare_sym ws* type_def eol
+object_key ::= name | ('[' name ']')
+object_prop ::= ws* object_key opt_sym? ws* declare_sym ws* type_def eol
+
+/* keywords and symbols */
+
+type_kw ::= 'type'
+
+quote_sym ::= [#x27]
+opt_sym ::= '?'
+declare_sym ::= ':'
+define_sym ::= '='
+
+/* primitives */
 
 literal ::= quote_sym name quote_sym
 name ::= (spchar | letter) (spchar | letter | digit)*
 
 word ::= letter+
 number ::= digit+
-
-type_kw ::= 'type'
-quote_sym ::= [#x27]
-declare_sym ::= ':'
-define_sym ::= '='
 
 letter ::= [a-zA-Z]
 spchar ::= [_-]
