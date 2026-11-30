@@ -6,7 +6,10 @@ namespace lss {
 
 const CSTNode* parse_ws(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_eol(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_quoted(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_comment(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_qtext(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_pvalue(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_declaration(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_type_decl(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_number(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
@@ -56,6 +59,28 @@ _STX_RULE(eol,RULE,
  if (ti <= 2) _STX__ERROR_REQUIRED("[\\10\\13\\0]")
 )
 
+_STX_RULE(quoted,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    ch == 34,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\34]", "quoted")
+  )
+  if (ti == 1) _STX_TERM_RULE(qtext,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "quoted", "qtext"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 2) _STX_TERM_CHARMAP(2,
+    ch == 34 || ch == 34,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\34\\34]", "quoted")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\34]")
+ else if (ti <= 2) _STX__ERROR_REQUIRED("[\\34\\34]")
+)
+
 _STX_RULE(comment,RULE,
   if (ti == 0) _STX_TERM_LITERAL(0, "/", 1,
     _STX__AFTER_REQUIRED,
@@ -74,6 +99,32 @@ _STX_RULE(comment,RULE,
 ,
  if (ti <= 0) _STX__ERROR_REQUIRED("'/'")
  else if (ti <= 1) _STX__ERROR_REQUIRED("'/'")
+)
+
+_STX_RULE(qtext,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    ch == 9 || ch == 10 || (ch >= 32 && ch <= 33) || (ch >= 35 && ch <= 126),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("[\\9\\10\\32-\\33\\35-\\126]", "qtext")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("[\\9\\10\\32-\\33\\35-\\126]")
+)
+
+_STX_RULE(pvalue,RULE,
+  if (ti == 0) _STX_TERM_RULE(quoted,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE(term,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "pvalue", "term"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("term", "pvalue")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("pvalue")
 )
 
 _STX_RULE(declaration,RULE,
@@ -274,10 +325,10 @@ _STX_RULE(param,RULE,
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 5) _STX_TERM_RULE(term,5,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "term"),
+  if (ti == 5) _STX_TERM_RULE(pvalue,5,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "pvalue"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("term", "param")
+    _STX__ELSE_REQUIRED_STOP("pvalue", "param")
   )
   if (ti == 6) _STX_TERM_RULE(eol,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "eol"),
@@ -288,7 +339,7 @@ _STX_RULE(param,RULE,
 ,
  if (ti <= 1) _STX__ERROR_REQUIRED("term")
  else if (ti <= 3) _STX__ERROR_REQUIRED("':'")
- else if (ti <= 5) _STX__ERROR_REQUIRED("term")
+ else if (ti <= 5) _STX__ERROR_REQUIRED("pvalue")
  else if (ti <= 6) _STX__ERROR_REQUIRED("eol")
 )
 

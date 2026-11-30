@@ -8,13 +8,19 @@
     AST Parsers
 */
 
+// param values can be quoted, to hold text such as a regular expression
+static const std::string unquote(const std::string& value) {
+    if (value.size() < 2 || value.front() != '"' || value.back() != '"') return value;
+    return value.substr(1, value.size() - 2);
+}
+
 static const lss::Params get_params(const std::vector<lss_ast::Param*>& params) {
     lss::Params res;
     for (const auto* it : params) {
         if (it == nullptr) continue;
         res.push_back({
             .key = it->key,
-            .value = it->value
+            .value = unquote(it->value)
         });
     }
     return res;

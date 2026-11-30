@@ -3,3 +3,12 @@
     
 Type:
   name = text_of(name)
+  def? = #TypeDef(type_def)
+
+TypeDef<Literal, Object>
+
+Literal:
+  value = text_of(name)
+
+Object:
+  props{} = {name} #TypeDef(type_def)

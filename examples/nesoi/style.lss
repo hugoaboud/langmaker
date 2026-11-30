@@ -2,6 +2,14 @@
     color: #0088bb
 }
 
+#identifier {
+    color: #bb8800
+}
+
 syntax {
     type_kw: keyword
+}
+
+semantics {
+    Literal: identifier
 }

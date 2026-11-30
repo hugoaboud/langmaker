@@ -72,6 +72,49 @@ static const lss::writer::res_t write_style(const std::string& def = STYLE_LSS) 
 
 qb_suite(test_lss_writer, "lss > writer", {
 
+    qb_describe("Regex styles", {
+
+        const std::string regex_style =
+            "#comment {\n  color: #7f848e\n  match: \"/\\*.*?\\*/\"\n}\n"
+            "#keyword {\n  color: #c678dd\n  match: \"::=|\\|\"\n}\n";
+
+        qb_test("patterns from match parameters", {
+            auto style = lss::build(regex_style);
+            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.schema->types.size() == 2)
+            qb_assert(style.schema->types[0].params.size() == 2)
+            qb_assert(style.schema->types[0].params[1].key == "match")
+            qb_assert(style.schema->types[0].params[1].value == "/\\*.*?\\*/")
+
+            auto res = lss::write_regex_style("mylang", *style.schema);
+            qb_assert(res.code == lss::writer::res_t::Code::OK)
+            qb_assert(style_contains(res.grammar, "\"name\": \"comment\""))
+            qb_assert(style_contains(res.grammar, "\"match\": \"/\\\\*.*?\\\\*/\""))
+            qb_assert(style_contains(res.grammar, "\"name\": \"keyword\""))
+            qb_assert(style_contains(res.json, "\"match\": \"/\\\\*.*?\\\\*/\""))
+
+            delete style.schema;
+        })
+
+        qb_test("quoted values keep their text", {
+            auto style = lss::build("#a {\n  match: \"a b\"\n}\n");
+            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.schema->types[0].params[0].key == "match")
+            qb_assert(style.schema->types[0].params[0].value == "a b")
+            delete style.schema;
+        })
+
+        qb_test("no match parameter, must fail", {
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\n");
+            qb_assert(style.code == lss::res_t::Code::OK)
+            auto res = lss::write_regex_style("mylang", *style.schema);
+            qb_assert(res.code == lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM)
+            qb_assert(res.grammar == "")
+            qb_assert(res.errors.size() == 1)
+            delete style.schema;
+        })
+    })
+
     qb_describe("Grammar", {
 
         qb_test("scope and patterns", {

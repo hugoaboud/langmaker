@@ -1,0 +1,37 @@
+// Style sheet for the EBNF notation.
+//
+// EBNF is the only meta grammar without a parser: it is styled by regex only,
+// so every type that declares a `match` parameter becomes a TextMate pattern,
+// in declaration order. Patterns that must win over an earlier one, such as a
+// comment over an operator, are declared first.
+
+#comment {
+  color: #7f848e
+  italic: true
+  match: "/\*.*?\*/"
+}
+
+#string {
+  color: #98c379
+  match: "'[^'\n]*'"
+}
+
+#charmap {
+  color: #98c379
+  match: "\[[^\]\n]*\]"
+}
+
+#keyword {
+  color: #c678dd
+  match: "::=|[|?*+]"
+}
+
+#property {
+  color: #e5c07b
+  match: "[A-Za-z_][A-Za-z0-9_]*"
+}
+
+#number {
+  color: #d19a66
+  match: "#x[0-9A-Fa-f]+"
+}

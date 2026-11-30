@@ -3,3 +3,5 @@ build
 zoo
 lang.o
 .clangd
+tools/vscode
+.reasonix

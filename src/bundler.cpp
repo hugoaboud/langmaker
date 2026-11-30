@@ -1,7 +1,7 @@
 #include "bundler.h"
 #include "inline.h"
 
-void bundle(const std::string& langname, const syntax::writer::res_t& syntax, const semantics::writer::res_t& semantics, const std::string& include_path, const std::string& src_path) {
+void bundle(const std::string& langname, const syntax::writer::res_t& syntax, const semantics::writer::res_t* semantics, const std::string& include_path, const std::string& src_path) {
 
     // header
 
@@ -20,10 +20,11 @@ void bundle(const std::string& langname, const syntax::writer::res_t& syntax, co
     h_file << syntax_header;
     h_file << std::endl;
     
+    if (semantics != nullptr) {
     h_file << "/* semantics */" << std::endl;
     h_file << std::endl;
 
-    auto semantics_header = std::string(semantics.header);
+    auto semantics_header = std::string(semantics->header);
     {
         auto&& pos = semantics_header.find("#include \"ast.h\"", size_t{});
         if (pos != std::string::npos) semantics_header.replace(pos, 16, __INLINE_AST);
@@ -38,6 +39,7 @@ void bundle(const std::string& langname, const syntax::writer::res_t& syntax, co
     }
     h_file << semantics_header;
     h_file << std::endl;
+    }
     
     h_file.close();
 
@@ -76,10 +78,11 @@ void bundle(const std::string& langname, const syntax::writer::res_t& syntax, co
 
     cpp_file << std::endl;
 
+    if (semantics != nullptr) {
     cpp_file << "/* semantics */" << std::endl;
     cpp_file << std::endl;
     
-    auto semantics_cpp = std::string(semantics.cpp);
+    auto semantics_cpp = std::string(semantics->cpp);
     {
         auto&& pos = semantics_cpp.find("#include \"util/string.h\"", size_t{});
         if (pos != std::string::npos) semantics_cpp.replace(pos, 24, __INLINE_UTIL_STRING);
@@ -102,5 +105,6 @@ void bundle(const std::string& langname, const syntax::writer::res_t& syntax, co
     }
     cpp_file << semantics_cpp;
     cpp_file << std::endl;
+    }
 
 }

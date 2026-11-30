@@ -211,6 +211,39 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         })
     })
 
+    qb_describe("CST-only module", {
+
+        qb_test("bindings", {
+            auto cst = wasm::write_cst_module("wlang");
+            qb_assert(cst.code == wasm::res_t::Code::OK)
+            qb_assert(wasm_contains(cst.cpp, "CSTNode* parse_cst(const std::string& input) { return new CSTNode(wlang::parse(input)); }"))
+            qb_assert(wasm_contains(cst.cpp, "class_<CSTNode>(\"CSTNode\")"))
+            qb_assert(wasm_contains(cst.cpp, "function(\"parseCst\", &parse_cst, allow_raw_pointers());"))
+            qb_assert(!wasm_contains(cst.cpp, "class_<ASTNode>"))
+            qb_assert(!wasm_contains(cst.cpp, "function(\"parse\","))
+            qb_assert(!wasm_contains(cst.cpp, "ASTErrorKind"))
+        })
+
+        qb_test("typescript", {
+            auto cst = wasm::write_cst_module("wlang");
+            qb_assert(wasm_contains(cst.ts, "parseCst(input: string): CSTNode;"))
+            qb_assert(!wasm_contains(cst.ts, "parse(input: string):"))
+            qb_assert(!wasm_contains(cst.ts, "ASTError"))
+        })
+
+        qb_test("AST built from its CST node", {
+            auto ast = wasm::write_module("wlang", *semantics.schema, {
+                .ast_ns = "wlang_ast",
+                .ast_from_cst = true
+            });
+            qb_assert(ast.code == wasm::res_t::Code::OK)
+            qb_assert(wasm_contains(ast.cpp, "auto cst = std::make_shared<CSTNode>(wlang::parse(input));"))
+            qb_assert(wasm_contains(ast.cpp, "auto* ast = new wlang_ast::Config(*cst, input);"))
+            qb_assert(wasm_contains(ast.cpp, "ast->cst_owner = cst;"))
+            qb_assert(wasm_contains(ast.cpp, "class_<wlang_ast::Config, base<ASTNode>>(\"Config\")"))
+        })
+    })
+
     qb_describe("Typescript", {
 
         qb_test("CST", {
@@ -268,7 +301,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             stub << EMSCRIPTEN_BIND_STUB;
             stub.close();
 
-            bundle("wlang", syntax, semantics, "tmp/", "tmp/");
+            bundle("wlang", syntax, &semantics, "tmp/", "tmp/");
             std::ofstream cpp("tmp/wasm.cpp");
             cpp << module.cpp;
             cpp.close();

@@ -327,6 +327,14 @@ const syntax::res_t syntax::parse(std::string def) {
 
         // MODIFIERS
 
+        // a modifier follows a completed term: skip the check while scanning a
+        // literal, a charmap or an identifier, and before any term was added
+        if (
+            state != ParserState::RULE
+         || stack.size() == 0
+         || stack.front()->children.size() == 0
+        ) continue;
+
         if (ch1 == '?') {
             stack.front()->children.back().modifier = syntax::Term::Modifier::OPTIONAL;
             col++;

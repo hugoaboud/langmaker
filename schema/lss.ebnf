@@ -5,7 +5,7 @@ type_decl ::= '#' term ws* '{' eol ws* param* ws* '}' eol
 modifier_decl ::= '@' term ws* '{' eol ws* param* ws* '}' eol
 assign_decl ::= scope ws* '{' eol ws* assign_param* ws* '}' eol
 
-param ::= ws* term ws* ':' ws* term eol
+param ::= ws* term ws* ':' ws* pvalue eol
 assign_param ::= ws* term ws* ':' ws* term? modifier* eol
 
 scope ::= 'syntax' | 'semantics'
@@ -14,6 +14,11 @@ term ::= (letter | number | spchar)+
 letter ::= [a-zA-Z]
 number ::= [0-9]+
 spchar ::= '_' | '-' | '#'
+
+/* [//]: a value is a term, or any text quoted with double quotes */
+pvalue ::= quoted | term
+quoted ::= ["] qtext* [""]
+qtext ::= [#x09#x0A -!#-~]
 
 /* [//]: line comments; comment-only and empty lines are plain eols */
 comment ::= '/' '/' text*

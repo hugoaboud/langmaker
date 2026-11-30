@@ -7,6 +7,18 @@ static bool vscode_contains(const std::string& haystack, const std::string& need
     return haystack.find(needle) != std::string::npos;
 }
 
+static const vscode::Extension multi_language_extension() {
+    return {
+        .name = "langmaker",
+        .display = "Langmaker",
+        .languages = {
+            { .name = "ebnf", .extensions = {".ebnf"}, .parser = false, .ast = false, .theme = "{\"ebnf\": true}" },
+            { .name = "gsf", .extensions = {".gsf"}, .ast = false, .theme = "{\"gsf\": true}" },
+            { .name = "lss", .extensions = {".lss"}, .ast = true, .theme = "{\"lss\": true}" }
+        }
+    };
+}
+
 qb_suite(test_vscode_writer, "vscode > writer", {
 
     qb_describe("Extension", {
@@ -103,37 +115,130 @@ qb_suite(test_vscode_writer, "vscode > writer", {
         })
     })
 
+    qb_describe("Parser-less languages", {
+
+        qb_test("configuration", {
+            const vscode::Extension extension = {
+                .name = "langmaker",
+                .languages = {
+                    { .name = "ebnf", .extensions = {".ebnf"}, .parser = false, .ast = false },
+                    { .name = "lss", .extensions = {".lss"}, .parser = true, .ast = true }
+                }
+            };
+            auto res = vscode::write_extension(extension);
+            qb_assert(res.code == vscode::res_t::Code::OK)
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "{\"id\": \"ebnf\", \"parser\": false, \"ast\": false"))
+            qb_assert(vscode_contains(code, "{\"id\": \"lss\", \"parser\": true, \"ast\": true"))
+            qb_assert(vscode_contains(code, "if (!this.config.parser) {\n            log(this.config.id + \": regex styling only\");"))
+            qb_assert(vscode_contains(code, "if (!config.parser) {\n            log(config.id + \": no diagnostics, no hover (regex styling only)\")"))
+        })
+    })
+
     qb_describe("Extension script", {
 
         qb_test("semantic tokens provider", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& code = res.files[1].content;
-            qb_assert(vscode_contains(code, "const LANG = \"mylang\";"))
+            qb_assert(vscode_contains(code, "const EXTENSION = {\"name\": \"mylang\""))
+            qb_assert(vscode_contains(code, "\"wasm\": \"wasm/mylang.mjs\""))
+            qb_assert(vscode_contains(code, "\"style\": \"style/mylang.lss.json\""))
             qb_assert(vscode_contains(code, "registerDocumentSemanticTokensProvider"))
-            qb_assert(vscode_contains(code, "new vscode.SemanticTokensLegend(legend.types, legend.modifiers)"))
+            qb_assert(vscode_contains(code, "new vscode.SemanticTokensLegend(language.legend.types, language.legend.modifiers)"))
+            qb_assert(vscode_contains(code, "onDidChangeSemanticTokens: language.changed.event"))
             qb_assert(vscode_contains(code, "module.exports = { activate, deactivate };"))
         })
 
-        qb_test("output channel", {
+        qb_test("diagnostics", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& code = res.files[1].content;
-            qb_assert(vscode_contains(code, "channel = vscode.window.createOutputChannel(LANG);"))
-            qb_assert(vscode_contains(code, "channel.appendLine("))
-            qb_assert(vscode_contains(code, "editor.semanticHighlighting.enabled: "))
-            qb_assert(vscode_contains(code, "editor.semanticTokenColorCustomizations defaults: "))
-            qb_assert(vscode_contains(code, "semantic token types: "))
-            qb_assert(vscode_contains(code, "types without a color: "))
-            qb_assert(vscode_contains(code, "ERROR while computing the semantic tokens of"))
-            qb_assert(vscode_contains(code, "if (channel !== null) channel.dispose();"))
+            qb_assert(vscode_contains(code, "vscode.languages.createDiagnosticCollection(config.id)"))
+            qb_assert(vscode_contains(code, "new vscode.Diagnostic("))
+            qb_assert(vscode_contains(code, "vscode.DiagnosticSeverity.Warning"))
+            qb_assert(vscode_contains(code, "this.diagnostics.set(uri, list);"))
+        })
+
+        qb_test("hover", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "registerHoverProvider"))
+            qb_assert(vscode_contains(code, "new vscode.Hover("))
+            qb_assert(vscode_contains(code, "**AST node**: `\" + escape(best.rule) + \"`"))
+            qb_assert(vscode_contains(code, "**CST node**: `\" + escape(best.kind) + \"`"))
+        })
+
+        qb_test("ast cache and debounced diffs", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "registerHoverProvider"))
+            qb_assert(vscode_contains(code, "const DEBOUNCE_MS = 250;"))
+            qb_assert(vscode_contains(code, "vscode.workspace.onDidChangeTextDocument"))
+            qb_assert(vscode_contains(code, "state.offsets.charOf(change.range.start)"))
+            qb_assert(vscode_contains(code, "setTimeout(() => {"))
+            qb_assert(vscode_contains(code, "this.states.set(uri, state);"))
+            qb_assert(vscode_contains(code, "state.dispose();"))
         })
 
         qb_test("wasm parser and style json", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& code = res.files[1].content;
-            qb_assert(vscode_contains(code, "path.join(context.extensionPath, \"wasm\", LANG + \".mjs\")"))
-            qb_assert(vscode_contains(code, "path.join(context.extensionPath, \"style\", LANG + \".lss.json\")"))
-            qb_assert(vscode_contains(code, "this.parser.parse(text)"))
-            qb_assert(vscode_contains(code, "ast.nodes()"))
+            qb_assert(vscode_contains(code, "url.pathToFileURL(wasm).href"))
+            qb_assert(vscode_contains(code, "this.module.parse(text)"))
+            qb_assert(vscode_contains(code, "root.nodes()"))
+            qb_assert(vscode_contains(code, "root.allErrors()"))
+            qb_assert(vscode_contains(code, "this.module.parseCst(text)"))
+        })
+    })
+
+    qb_describe("Multiple languages", {
+
+        qb_test("files", {
+            auto res = vscode::write_extension(multi_language_extension());
+            qb_assert(res.code == vscode::res_t::Code::OK)
+            qb_assert(res.files.size() == 7)
+            qb_assert(res.files[0].path == "package.json")
+            qb_assert(res.files[1].path == "extension.js")
+            qb_assert(res.files[2].path == "themes/ebnf.json")
+            qb_assert(res.files[3].path == "themes/gsf.json")
+            qb_assert(res.files[4].path == "themes/lss.json")
+            qb_assert(res.files[4].content == "{\"lss\": true}")
+            qb_assert(res.files[5].path == "extension.vsixmanifest")
+            qb_assert(res.files[6].path == "[Content_Types].xml")
+        })
+
+        qb_test("package", {
+            auto res = vscode::write_extension(multi_language_extension());
+            const auto& pkg = res.files[0].content;
+            qb_assert(vscode_contains(pkg, "\"displayName\": \"Langmaker\""))
+            qb_assert(vscode_contains(pkg, "\"onLanguage:ebnf\""))
+            qb_assert(vscode_contains(pkg, "\"onLanguage:gsf\""))
+            qb_assert(vscode_contains(pkg, "\"onLanguage:lss\""))
+            qb_assert(vscode_contains(pkg, "\"id\": \"ebnf\""))
+            qb_assert(vscode_contains(pkg, "\"extensions\": [\".gsf\"]"))
+            qb_assert(vscode_contains(pkg, "\"scopeName\": \"source.lss\""))
+            qb_assert(vscode_contains(pkg, "\"path\": \"./themes/gsf.json\""))
+        })
+
+        qb_test("script configuration", {
+            auto res = vscode::write_extension(multi_language_extension());
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "{\"id\": \"ebnf\", \"parser\": false, \"ast\": false"))
+            qb_assert(vscode_contains(code, "{\"id\": \"gsf\", \"parser\": true, \"ast\": false"))
+            qb_assert(vscode_contains(code, "{\"id\": \"lss\", \"parser\": true, \"ast\": true"))
+            qb_assert(vscode_contains(code, "if (config.ast && language.legend.types.length > 0) {"))
+        })
+
+        qb_test("manifest", {
+            auto res = vscode::write_extension(multi_language_extension());
+            const auto& manifest = res.files[5].content;
+            qb_assert(vscode_contains(manifest, "Id=\"langmaker\""))
+            qb_assert(vscode_contains(manifest, "<Tags>langmaker,ebnf,gsf,lss</Tags>"))
+        })
+
+        qb_test("no languages, must fail", {
+            auto res = vscode::write_extension(vscode::Extension{ .name = "langmaker" });
+            qb_assert(res.code == vscode::res_t::Code::NO_LANGUAGES)
+            qb_assert(res.files.size() == 0)
         })
     })
 })

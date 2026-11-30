@@ -680,6 +680,15 @@ style/
 ```
 
 - `mylang.tmLanguage.json` is a [TextMate grammar](https://macromates.com/manual/en/language_grammars). Each `syntax` assignment becomes a `pattern`, whose `match` is the regular expression derived from the EBNF rule and whose `name` is the LSS type. Patterns are tried in declaration order.
+
+  A type can also declare its own `match`, a regular expression, for languages that are styled without being parsed: those patterns come from the type declarations, again in declaration order. Every value can be quoted, so a regular expression is written as-is:
+
+```lss
+#comment {
+  color: #bbbbbb
+  match: "/\*.*?\*/"
+}
+```
 - `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `syntax` and `semantics` `assignments`.
 
 ```json
@@ -700,6 +709,23 @@ style/
   }
 }
 ```
+
+#### Meta grammar extension
+
+`make_vscode_extension` generates the VSCode extension of the three meta grammars, in [`tools/vscode`](tools/vscode):
+
+```sh
+./build/make-vscode-extension
+sh tools/vscode/build.sh
+```
+
+It reads the same files as any language (`schema/*.ebnf`, `schema/lss.gsf`, `schema/style/*.lss`), then writes a single extension with one language per meta grammar:
+
+- `lss` is parsed (CST and AST), so it gets semantic tokens, diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor.
+- `gsf` is parsed into a CST only, so it gets diagnostics from its CST errors, and a tooltip with its CST kind.
+- `ebnf` has no parser: it is highlighted by the `match` regular expressions of [`schema/style/ebnf.lss`](schema/style/ebnf.lss).
+
+For every language it keeps the tree of an open document in memory, applies the text changes the editor sends (a diff, not the whole file) after a short debounce, and re-parses once.
 
 ## Examples
 

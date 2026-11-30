@@ -12,6 +12,8 @@
 struct Regex {
     const bool ok;
     const bool atom;
+    /** The text is a top-level alternation, it must be grouped before use. */
+    const bool alternation = false;
     const std::string text;
 };
 
@@ -58,6 +60,13 @@ const Regex apply_modifier(const syntax::Term::Modifier modifier, const bool ato
 
 const Regex regex_of_terms(const std::vector<syntax::Term>& terms, const syntax::Schema& schema, std::vector<std::string>& stack);
 
+// keep an expanded alternation together, so a group or a rule can be repeated
+// or concatenated without swallowing what follows it
+const Regex wrap(const Regex& inner, const syntax::Term::Modifier modifier) {
+    if (!inner.alternation) return apply_modifier(modifier, inner.atom, inner.text);
+    return apply_modifier(modifier, true, "(?:" + inner.text + ')');
+}
+
 const Regex regex_of_term(const syntax::Term& term, const syntax::Schema& schema, std::vector<std::string>& stack) {
     switch (term.type) {
         case syntax::Term::Type::LITERAL: {
@@ -77,7 +86,7 @@ const Regex regex_of_term(const syntax::Term& term, const syntax::Schema& schema
         case syntax::Term::Type::GROUP: {
             auto inner = regex_of_terms(term.children, schema, stack);
             if (!inner.ok) return inner;
-            return apply_modifier(term.modifier, inner.atom, inner.text);
+            return wrap(inner, term.modifier);
         }
         case syntax::Term::Type::OR:
             return { .ok = false, .atom = false, .text = "" };
@@ -91,7 +100,7 @@ const Regex regex_of_term(const syntax::Term& term, const syntax::Schema& schema
             auto inner = regex_of_terms(it->second.terms, schema, stack);
             stack.pop_back();
             if (!inner.ok) return inner;
-            return apply_modifier(term.modifier, inner.atom, inner.text);
+            return wrap(inner, term.modifier);
         }
     }
     return { .ok = false, .atom = false, .text = "" };
@@ -125,7 +134,7 @@ const Regex regex_of_terms(const std::vector<syntax::Term>& terms, const syntax:
         if (i > 0) ss << '|';
         ss << alternatives[i];
     }
-    return { .ok = true, .atom = false, .text = ss.str() };
+    return { .ok = true, .atom = false, .alternation = true, .text = ss.str() };
 }
 
 /*
@@ -342,6 +351,33 @@ const std::string write_theme(const std::string& langname, const lss::Schema& st
 /*
     Write
 */
+
+lss::writer::res_t lss::write_regex_style(const std::string& langname, const lss::Schema& style) {
+    std::vector<std::pair<std::string, std::string>> patterns;
+
+    for (const auto& type : style.types) {
+        const auto match = find_param(type.params, "match");
+        if (match == nullptr) continue;
+        patterns.emplace_back(type.name, match->value);
+    }
+
+    if (patterns.size() == 0) {
+        return {
+            .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
+            .grammar = "",
+            .json = "",
+            .theme = "",
+            .errors = {{ .kind = diag::Error::Kind::AST, .message = "No LSS type declares a 'match' regular expression" }}
+        };
+    }
+
+    return {
+        .code = lss::writer::res_t::Code::OK,
+        .grammar = write_grammar(langname, patterns),
+        .json = write_json(style),
+        .theme = write_theme(langname, style)
+    };
+}
 
 lss::writer::res_t lss::write_style(const std::string& langname, const lss::Schema& style, const syntax::Schema& syntax) {
     std::vector<std::pair<std::string, std::string>> patterns;

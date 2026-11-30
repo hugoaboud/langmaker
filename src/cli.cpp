@@ -584,7 +584,7 @@ int main(int argc, char* argv[]) {
     
     // Project Bundle (Header and CPP)
 
-    bundle(langname, syntax, semantics, include_folder.str(), src_folder.str());
+    bundle(langname, syntax, &semantics, include_folder.str(), src_folder.str());
 
     // Project CLI
 

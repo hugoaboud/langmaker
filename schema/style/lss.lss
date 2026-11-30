@@ -1,0 +1,47 @@
+// Style sheet for the LSS notation, the styling of a langmaker language.
+//
+// LSS is the only meta grammar with an AST, so it is styled both from its
+// syntax (rules of `schema/lss.ebnf`) and from its semantics (the nodes built
+// by `schema/lss.gsf`).
+
+#comment {
+  color: #7f848e
+  italic: true
+}
+
+#keyword {
+  color: #c678dd
+}
+
+#type {
+  color: #e5c07b
+}
+
+#property {
+  color: #61afef
+}
+
+#number {
+  color: #d19a66
+}
+
+@declaration {
+  bold: true
+}
+
+syntax {
+  comment: comment
+  scope: keyword
+  modifier: type
+  number: number
+}
+
+semantics {
+  Declaration: [declaration]
+  TypeDecl: type
+  ModifierDecl: type
+  AssignDecl: keyword
+  Param: property
+  AssignParam: property
+  ModifierRef: type
+}

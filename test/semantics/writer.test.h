@@ -67,7 +67,7 @@ static const semantics::writer::res_t write_semantics(const std::string& langnam
 
 static int compile(const std::string& langname, const syntax::writer::res_t& syntax, const semantics::writer::res_t& semantics) {
 
-    bundle(langname, syntax, semantics, "tmp/", "tmp/");
+    bundle(langname, syntax, &semantics, "tmp/", "tmp/");
 
     std::ofstream main_file("tmp/main.cpp");
     main_file << "#include <iostream>" << std::endl;
@@ -580,7 +580,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            bundle("mylang", syntax, semantics, "tmp/", "tmp/");
+            bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");
             main_file << "#include <iostream>" << std::endl;
@@ -622,7 +622,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            bundle("mylang", syntax, semantics, "tmp/", "tmp/");
+            bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");
             main_file << "#include <iostream>" << std::endl;

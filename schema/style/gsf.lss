@@ -1,0 +1,31 @@
+// Style sheet for the GSF notation, the semantics of a langmaker language.
+//
+// GSF is highlighted from its CST: assignments below name the rules of
+// `schema/gsf.ebnf`. Rules that span multiple lines (rules, properties and
+// transformations) cannot be expressed as a single TextMate pattern, so their
+// parts are styled instead.
+
+#comment {
+  color: #7f848e
+  italic: true
+}
+
+#keyword {
+  color: #c678dd
+}
+
+#property {
+  color: #e5c07b
+}
+
+#number {
+  color: #d19a66
+}
+
+syntax {
+  comment: comment
+  transformer: keyword
+  selector: property
+  word: property
+  number: number
+}
