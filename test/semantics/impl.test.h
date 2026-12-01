@@ -10,9 +10,9 @@
 */
 
 struct DocNode : public ASTNode {
-    std::string text = "";
-    DocNode(const CSTNode& cst, const std::string& input): ASTNode(cst) {
-        text = cst.text(input);
+    Text text = {};
+    DocNode(const CSTNode& cst, ASTSource& source): ASTNode(source, span_of(cst)) {
+        text = { span_of(cst), &source };
     }
     const std::string to_str() const {
         return text;
@@ -166,15 +166,17 @@ qb_suite(test_semantics_impl, "semantics > implementation", {
 
         qb_test("Rule", {
             const auto cst = make_sample();
-            std::unique_ptr<DocNode> node(smt::rule<DocNode>(cst, {{"animal", 0}}, SAMPLE_INPUT));
+            ASTSource source(SAMPLE_INPUT);
+            std::unique_ptr<DocNode> node(smt::rule<DocNode>(cst, {{"animal", 0}}, source));
             qb_assert(node != nullptr)
-            qb_assert(node->text == "cat")
-            qb_assert(node->cst == smt::select(cst, {{"animal", 0}}))
+            qb_assert(node->text.str() == "cat")
+            qb_assert(node->span.start == smt::select(cst, {{"animal", 0}})->start)
         })
 
         qb_test("Rule, missing", {
             const auto cst = make_sample();
-            std::unique_ptr<DocNode> node(smt::rule<DocNode>(cst, {{"animal", 2}}, SAMPLE_INPUT));
+            ASTSource source(SAMPLE_INPUT);
+            std::unique_ptr<DocNode> node(smt::rule<DocNode>(cst, {{"animal", 2}}, source));
             qb_assert(node == nullptr)
         })
     })

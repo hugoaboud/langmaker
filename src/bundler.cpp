@@ -4,8 +4,8 @@
 /*
     Shared runtime
 
-    The generated parsers are built on `cst.h`, `ast.h` and the `impl.h` macro
-    headers. A project ships them once: a language header includes them, so the
+    The generated parsers are built on `errors.h`, `cst.h`, `ast.h` and the
+    `impl.h` macro headers. A project ships them once: a language header includes them, so the
     headers of every language of the project can be used together.
 */
 
@@ -15,6 +15,8 @@ static void write_runtime_file(const std::string& path, const char* content) {
 }
 
 void bundle_runtime(const std::string& include_path, const std::string& src_path) {
+    write_runtime_file(include_path + "errors.h", __INLINE_ERRORS);
+    write_runtime_file(include_path + "diag.h", __INLINE_DIAG);
     write_runtime_file(include_path + "cst.h", __INLINE_CST);
     write_runtime_file(include_path + "ast.h", __INLINE_AST);
     write_runtime_file(include_path + "util/string.h", __INLINE_UTIL_STRING);

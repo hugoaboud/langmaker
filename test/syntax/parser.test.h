@@ -16,7 +16,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
 
         qb_test("a comment runs to the end of its line", {
             auto res = syntax::parse("// comment\ngrammar ::= 'a'\n");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             qb_assert(res.schema->size() == 1);
             qb_assert(res.schema->begin()->first == "grammar");
             delete res.schema;
@@ -24,27 +24,27 @@ qb_suite(test_syntax_parser, "syntax > parser", {
 
         qb_test("a comment after a rule", {
             auto res = syntax::parse("grammar ::= 'a' // trailing\n");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             qb_assert(res.schema->size() == 1);
             delete res.schema;
         })
 
         qb_test("  // indented comment", {
             auto res = syntax::parse("  // indented\ngrammar ::= 'a'\n");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             qb_assert(res.schema->size() == 1);
             delete res.schema;
         })
 
         qb_test("a lone slash is not a comment", {
             auto res = syntax::parse("grammar ::= '/' '/' 'x'\n");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             delete res.schema;
         })
 
         qb_test("a block comment is not a comment any more", {
             auto res = syntax::parse("/* comment */\n");
-            qb_assert(res.code != syntax::res_t::Code::OK);
+            qb_assert(res.code != err::Code::OK);
             delete res.schema;
         })
     })
@@ -53,65 +53,65 @@ qb_suite(test_syntax_parser, "syntax > parser", {
     
         qb_test("[UNEXPECTED_EOF] rule", {
             auto res = syntax::parse("rule");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOF);
             delete res.schema;
         })
     
         qb_test("[UNEXPECTED_EOL] rule\\n", {
             auto res = syntax::parse("rule\n");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOL);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL);
             delete res.schema;
         })
     
         qb_test("[EMPTY_RULE] rule ::=", {
             auto res = syntax::parse("rule ::=");
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_RULE);
+            qb_assert(res.code == err::Code::EBNF_EMPTY_RULE);
             delete res.schema;
         })
     
         qb_test("[EMPTY_RULE] rule ::= \\n", {
             auto res = syntax::parse("rule ::= \n");
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_RULE);
+            qb_assert(res.code == err::Code::EBNF_EMPTY_RULE);
             delete res.schema;
         })
     
         qb_test("[UNEXPECTED_EOF] rule ::= 'lite", {
             auto res = syntax::parse("rule ::= 'lite");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOF);
             delete res.schema;
         })
 
         qb_test("[UNEXPECTED_EOL] rule ::= 'lite\\n", {
             auto res = syntax::parse("rule ::= 'lite\n");
-            LOG(res.code)
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOL);
+            LOG(err::name(res.code))
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL);
             delete res.schema;
         })
 
         qb_test("[UNEXPECTED_EOF] rule1 ::= 'a' \\nrule2 ::= 'b'\\n rule3 ::= ", {
             auto res = syntax::parse("'rule1 ::= 'a' \nrule2 ::= 'b'\n rule3 ::= '");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOF);
             qb_assert(res.schema->size() == 2);
             delete res.schema;
         })
         
         qb_test("[UNEXPECTED_EOL] rule1 ::= 'a' \\nrule2 ::= 'b'\\n rule3 ::= '\\n", {
             auto res = syntax::parse("'rule1 ::= 'a' \nrule2 ::= 'b'\n rule3 ::= '\n");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOL);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL);
             qb_assert(res.schema->size() == 2);
             delete res.schema;
         })
 
         qb_test("[EMPTY_RULE] rule1 ::= 'a' \\nrule2 ::= \\n rule3 ::= 'c", {
             auto res = syntax::parse("'rule1 ::= 'a' \nrule2 ::= \n rule3 ::= 'c'");
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_RULE);
+            qb_assert(res.code == err::Code::EBNF_EMPTY_RULE);
             qb_assert(res.schema->size() == 1);
             delete res.schema;
         })
         
         qb_test("rule ::= 'a' 'b' 'c'", {
             auto res = syntax::parse("'rule ::= 'a' 'b' 'c'");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             qb_assert(res.schema->size() == 1);
             qb_assert(res.schema->at("rule").terms.size() == 3);
             delete res.schema;
@@ -119,7 +119,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
 
         qb_test("rule1 ::= 'a' \\nrule2 ::= 'b'\\n rule3 ::= 'c'", {
             auto res = syntax::parse("'rule1 ::= 'a' \nrule2 ::= 'b'\n rule3 ::= 'c'");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             qb_assert(res.schema->size() == 3);
             qb_assert(res.schema->at("rule1").terms.size() == 1);
             qb_assert(res.schema->at("rule2").terms.size() == 1);
@@ -132,13 +132,13 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("[EMPTY_LITERAL] rule ::= ''", {
             auto res = syntax::parse("rule ::= ''");
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_LITERAL);
+            qb_assert(res.code == err::Code::EBNF_EMPTY_LITERAL);
             delete res.schema;
         })
 
         qb_test("rule ::= 'literal'", {
             auto res = syntax::parse("rule ::= 'literal'");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::LITERAL)
@@ -148,7 +148,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
     
         qb_test("rule ::= '\\''", {
             auto res = syntax::parse("rule ::= '\\''");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::LITERAL)
@@ -161,13 +161,13 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("[EMPTY_CHARMAP] rule ::= []", {
             auto res = syntax::parse("rule ::= []");
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_CHARMAP);
+            qb_assert(res.code == err::Code::EBNF_EMPTY_CHARMAP);
             delete res.schema;
         })
 
         qb_test("rule ::= [abc]", {
             auto res = syntax::parse("rule ::= [abc]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -183,7 +183,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
 
         qb_test("rule ::= [a-c]", {
             auto res = syntax::parse("rule ::= [a-c]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -196,7 +196,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= [-c]", {
             auto res = syntax::parse("rule ::= [-c]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -210,7 +210,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= [a-]", {
             auto res = syntax::parse("rule ::= [a-]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -224,7 +224,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= [a-c0-4]", {
             auto res = syntax::parse("rule ::= [a-c0-4]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -238,7 +238,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= [#x20]", {
             auto res = syntax::parse("rule ::= [#x20]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -251,7 +251,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= [#x20#x09]", {
             auto res = syntax::parse("rule ::= [#x20#x09]");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
@@ -269,7 +269,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("rule ::= ('a')", {
             auto res = syntax::parse("rule ::= ('a')");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::GROUP)
@@ -280,7 +280,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= ('a' 'b' 'c')", {
             auto res = syntax::parse("rule ::= ('a' 'b' 'c')");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 1)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::GROUP)
@@ -295,7 +295,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         })
         qb_test("rule ::= ('a' 'b') 'c' 'd'", {
             auto res = syntax::parse("rule ::= ('a' 'b') 'c' 'd'");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 3)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::GROUP)
@@ -317,7 +317,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("rule1 ::= rule2", {
             auto res = syntax::parse("rule1 ::= rule2");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule1")
             qb_assert(res.schema->at("rule1").terms.size() == 1)
             qb_assert(res.schema->at("rule1").terms[0].type == syntax::Term::Type::IDENTIFIER)
@@ -327,7 +327,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("rule1 ::= rule2   ", {
             auto res = syntax::parse("rule1 ::= rule2   ");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule1")
             qb_assert(res.schema->at("rule1").terms.size() == 1)
             qb_assert(res.schema->at("rule1").terms[0].type == syntax::Term::Type::IDENTIFIER)
@@ -337,7 +337,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
 
         qb_test("rule1 ::= rule2\\n", {
             auto res = syntax::parse("rule1 ::= rule2\n");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule1")
             qb_assert(res.schema->at("rule1").terms.size() == 1)
             qb_assert(res.schema->at("rule1").terms[0].type == syntax::Term::Type::IDENTIFIER)
@@ -347,7 +347,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
      
         qb_test("rule1 ::= rule2 rule3", {
             auto res = syntax::parse("rule1 ::= rule2 rule3");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule1")
             qb_assert(res.schema->at("rule1").terms.size() == 2)
             qb_assert(res.schema->at("rule1").terms[0].type == syntax::Term::Type::IDENTIFIER)
@@ -362,7 +362,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("rule ::= 'a' | 'b'", {
             auto res = syntax::parse("rule ::= 'a' | 'b'");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 3)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::LITERAL)
@@ -379,7 +379,7 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
         qb_test("rule ::= 'a' | [b] | ('c'|'d') | e", {
             auto res = syntax::parse("rule ::= 'a' | [b] | ('c'|'d') | e");
-            qb_assert(res.code == syntax::res_t::Code::OK);
+            qb_assert(res.code == err::Code::OK);
             ASSERT_RULES("rule")
             qb_assert(res.schema->at("rule").terms.size() == 7)
             qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::LITERAL)
@@ -903,10 +903,10 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         qb_test("empty literal", {
             const std::string def = "grammar ::= a+\na ::= letter+\nletter ::= [a-z]\nb ::= ''\n";
             auto res = syntax::parse(def);
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_LITERAL)
+            qb_assert(res.code == err::Code::EBNF_EMPTY_LITERAL)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::CST)
-            qb_assert(res.errors[0].message == "Empty literal")
+            qb_assert(res.errors[0].message() == "Empty literal")
             qb_assert(res.errors[0].pos != diag::NO_POSITION)
 
             const auto location = diag::locate(def, res.errors[0].pos);
@@ -919,8 +919,8 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         qb_test("empty character map", {
             const std::string def = "grammar ::= []\n";
             auto res = syntax::parse(def);
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_CHARMAP)
-            qb_assert(res.errors[0].message == "Empty character map")
+            qb_assert(res.code == err::Code::EBNF_EMPTY_CHARMAP)
+            qb_assert(res.errors[0].message() == "Empty character map")
             qb_assert(diag::locate(def, res.errors[0].pos).line == 1)
             delete res.schema;
         })
@@ -928,16 +928,16 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         qb_test("empty rule", {
             const std::string def = "grammar ::= \na ::= 'x'\n";
             auto res = syntax::parse(def);
-            qb_assert(res.code == syntax::res_t::Code::EMPTY_RULE)
-            qb_assert(res.errors[0].message == "Rule without terms")
+            qb_assert(res.code == err::Code::EBNF_EMPTY_RULE)
+            qb_assert(res.errors[0].message() == "Rule without terms")
             delete res.schema;
         })
 
         qb_test("unexpected end of line", {
             const std::string def = "grammar ::= 'x\ny ::= 'z'\n";
             auto res = syntax::parse(def);
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOL)
-            qb_assert(res.errors[0].message == "Unexpected end of line, expected a rule")
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL)
+            qb_assert(res.errors[0].message() == "Unexpected end of line, expected a rule")
             qb_assert(diag::locate(def, res.errors[0].pos).line == 1)
             delete res.schema;
         })
@@ -945,8 +945,8 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         qb_test("unexpected end of file", {
             const std::string def = "grammar ::= 'x";
             auto res = syntax::parse(def);
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF)
-            qb_assert(res.errors[0].message == "Unexpected end of file, the last rule is incomplete")
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOF)
+            qb_assert(res.errors[0].message() == "Unexpected end of file, the last rule is incomplete")
             delete res.schema;
         })
     })

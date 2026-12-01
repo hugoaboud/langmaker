@@ -32,7 +32,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
 
         qb_test("files", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
-            qb_assert(res.code == vscode::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.files.size() == 5)
             qb_assert(res.files[0].path == "package.json")
             qb_assert(res.files[1].path == "extension.js")
@@ -61,6 +61,20 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(pkg, "\"extensions\": [\".mylang\"]"))
         })
 
+        qb_test("the author is written as the manifest has it", {
+            auto res = vscode::write_extension({
+                .name = "mylang",
+                .display = "Mylang",
+                .publisher = "Hugo Aboud",
+                .languages = {
+                    { .name = "mylang", .extensions = {".mylang"}, .parser = true, .ast = true, .grammar = "{}" }
+                }
+            });
+            qb_assert(res.code == err::Code::OK)
+            qb_assert(vscode_contains(res.files[0].content, "\"publisher\": \"Hugo Aboud\""))
+            qb_assert(vscode_contains(res.files[3].content, "Publisher=\"Hugo Aboud\""))
+        })
+
         qb_test("grammar contribution", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& pkg = res.files[0].content;
@@ -84,10 +98,10 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             auto style = lss::build(
                 "#keyword {\n  color: #c678dd\n}\n"
                 "@deprecated {\n  strikethrough: true\n}\n"
-                "syntax {\n  flag: keyword\n}\n"
+                "regex {\n  flag: keyword\n}\n"
                 "semantics {\n  Flag: [deprecated]\n}\n"
             );
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = vscode::write_extension("mylang", *style.schema, "{}");
             const auto& pkg = res.files[0].content;
@@ -104,18 +118,25 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             auto style = lss::build(
                 "#keyword {\n  color: #c678dd\n}\n"
                 "@deprecated {\n  strikethrough: true\n}\n"
-                "syntax {\n  flag: keyword\n}\n"
+                "regex {\n  flag: keyword\n}\n"
                 "semantics {\n  Flag: [deprecated]\n}\n"
             );
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = vscode::write_extension("mylang", *style.schema, "{}");
             const auto& pkg = res.files[0].content;
             qb_assert(vscode_contains(pkg, "\"configurationDefaults\": {"))
+            // a type of a regex assignment is a textmate scope
+            qb_assert(vscode_contains(pkg, "\"editor.tokenColorCustomizations\": {"))
+            qb_assert(vscode_contains(pkg, "\"textMateRules\": ["))
+            qb_assert(vscode_contains(pkg, "\"scope\": \"keyword\","))
+            qb_assert(vscode_contains(pkg, "\"settings\": { \"foreground\": \"#c678dd\" }"))
+            // a type or a modifier of a semantics assignment is a token selector
             qb_assert(vscode_contains(pkg, "\"editor.semanticTokenColorCustomizations\": {"))
             qb_assert(vscode_contains(pkg, "\"rules\": {"))
-            qb_assert(vscode_contains(pkg, "\"keyword\": \"#c678dd\""))
             qb_assert(vscode_contains(pkg, "\"*.deprecated\": {\"strikethrough\": true}"))
+            // `keyword` is used by a regex assignment only, so it is not a token
+            qb_assert(!vscode_contains(pkg, "\"keyword\": \"#c678dd\""))
 
             delete style.schema;
         })
@@ -157,7 +178,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
                 }
             };
             auto res = vscode::write_extension(extension);
-            qb_assert(res.code == vscode::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             const auto& code = res.files[1].content;
             qb_assert(vscode_contains(code, "{\"id\": \"ebnf\", \"parser\": false, \"ast\": false"))
             qb_assert(vscode_contains(code, "{\"id\": \"lss\", \"parser\": true, \"ast\": true"))
@@ -183,16 +204,28 @@ qb_suite(test_vscode_writer, "vscode > writer", {
         qb_test("semantic tokens from both trees", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& code = res.files[1].content;
-            // semantics styles the ast, syntax styles the cst of what it leaves
-            qb_assert(vscode_contains(code, "const semantics = state.kind === \"ast\" ? (all.semantics || {}) : {};"))
-            qb_assert(vscode_contains(code, "for (const node of state.cstNodes) {"))
-            qb_assert(vscode_contains(code, "if (styled.has(this.key_of(node.cst))) continue;"))
+            // semantics styles the ast, syntax styles the cst of a language without one
+            qb_assert(vscode_contains(code, "const semantics = all.semantics || {};"))
+            qb_assert(vscode_contains(code, "start: root.start(),"))
+            // a selector walks the props of the ast, by the names the gsf gives them
+            qb_assert(vscode_contains(code, "this.collectProps(node.ast, path, 1, props);"))
+            qb_assert(vscode_contains(code, "this.collectProps(this.module.propNode(node, i), path, index + 1, out);"))
+            // a single term styles the node itself, and `ref<Type>` the refs to it
+            qb_assert(vscode_contains(code, "if (path.length === 1) {"))
+            qb_assert(vscode_contains(code, "if (node.ref.rule() !== rule) continue;"))
             // the longest selector wins, over cst parents as over ast parents
-            qb_assert(vscode_contains(code, "assignment_of(assignments, path) {"))
             qb_assert(vscode_contains(code, "const chain = rule.length > 0 ? path.concat(rule) : path;"))
             // semantic tokens must not overlap, the innermost one wins
             qb_assert(vscode_contains(code, "resolve_overlaps(items)"))
             qb_assert(vscode_contains(code, "|| b.order - a.order"))
+        })
+
+        qb_test("a reference goes to the node it resolved to", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "vscode.languages.registerDefinitionProvider("))
+            qb_assert(vscode_contains(code, "provideDefinition(document, position)"))
+            qb_assert(vscode_contains(code, "language.provideDefinition(document, position)"))
         })
 
         qb_test("diagnostics", {
@@ -212,7 +245,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             // the tooltip shows the cst and the ast of the hovered node
             qb_assert(vscode_contains(code, "**AST node**: `\" + escape(name) + \"`"))
             qb_assert(vscode_contains(code, "**CST node**: `\" + escape(node.kind) + \"`"))
-            qb_assert(vscode_contains(code, "CST of `\" + escape(name) + \"`:\\n```\\n\" + trim(node.cst.toStr(state.text))"))
+            qb_assert(vscode_contains(code, "Refers to `\" + escape(node.ref.rule()) + \"`"))
             qb_assert(vscode_contains(code, "AST of `\" + escape(name) + \"`:\\n```\\n\" + trim(node.ast.toStr())"))
             // it is built once per node, from the trees kept in memory
             qb_assert(vscode_contains(code, "if (best.tooltip === undefined) best.tooltip = tooltip(state, best);"))
@@ -246,7 +279,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
 
         qb_test("files", {
             auto res = vscode::write_extension(multi_language_extension());
-            qb_assert(res.code == vscode::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.files.size() == 7)
             qb_assert(res.files[0].path == "package.json")
             qb_assert(res.files[1].path == "extension.js")
@@ -289,7 +322,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
 
         qb_test("no languages, must fail", {
             auto res = vscode::write_extension(vscode::Extension{ .name = "langmaker" });
-            qb_assert(res.code == vscode::res_t::Code::NO_LANGUAGES)
+            qb_assert(res.code == err::Code::VSCODE_NO_LANGUAGES)
             qb_assert(res.files.size() == 0)
         })
     })

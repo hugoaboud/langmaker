@@ -30,8 +30,15 @@ enum class Kind {
     VALUE,
     EXISTS,
     CHOICE,
-    RULE
+    RULE,
+    /** A `ref` prop, which points at the node it resolved to. */
+    REF
 };
+
+// a reference is a node of the tree, so it is exposed as one
+static bool is_node_kind(const Kind kind) {
+    return kind == Kind::RULE || kind == Kind::REF;
+}
 
 static Kind prop_kind(const semantics::Prop& prop) {
     switch (prop.variant.transforms.front().index()) {
@@ -40,6 +47,7 @@ static Kind prop_kind(const semantics::Prop& prop) {
         case 2: return Kind::EXISTS;
         case 3: return Kind::CHOICE;
         case 4: return Kind::RULE;
+        case 5: return Kind::REF;
     }
     return Kind::RULE;
 }
@@ -60,6 +68,7 @@ static const std::string ts_prop_type(const std::string& rule, const semantics::
         case Kind::EXISTS: return "boolean";
         case Kind::CHOICE: return prop_enum_type(rule, prop);
         case Kind::RULE: return prop_rule(prop).rule;
+        case Kind::REF: return "ASTNode | null";
     }
     return "any";
 }
@@ -72,6 +81,7 @@ static const std::string ts_element_type(const semantics::Prop& prop) {
         case Kind::EXISTS: return "number";
         case Kind::CHOICE: return "number";
         case Kind::RULE: return prop_rule(prop).rule;
+        case Kind::REF: return "ASTNode";
     }
     return "any";
 }
@@ -84,6 +94,7 @@ static const std::string cpp_element_type(const std::string& langname, const sem
         case Kind::EXISTS: return "int";
         case Kind::CHOICE: return "int";
         case Kind::RULE: return langname + "::" + prop_rule(prop).rule + '*';
+        case Kind::REF: return "ASTNode*";
     }
     return "int";
 }
@@ -92,6 +103,7 @@ static const std::string cpp_element_default(const semantics::Prop& prop) {
     switch (prop_kind(prop)) {
         case Kind::TEXT: return "\"\"";
         case Kind::RULE: return "nullptr";
+        case Kind::REF: return "nullptr";
         default: return "0";
     }
 }
@@ -144,7 +156,11 @@ static const std::string write_accessor(const std::string& ast_ns, const std::st
             ss << '}' << std::endl;
             break;
         }
-        default: {
+        case semantics::Prop::SINGLE: {
+            if (prop_kind(prop) == Kind::REF) {
+                ss << "ASTNode* " << fn << '(' << node << ") { return node." << prop.key << "; }" << std::endl;
+                break;
+            }
             ss << "auto " << fn << '(' << node << ") { return node." << prop.key << "; }" << std::endl;
             break;
         }
@@ -199,6 +215,8 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "namespace {" << std::endl;
     ss << std::endl;
 
+    ss << "struct FlatError { std::string code; std::string message; uint32_t pos; uint32_t line; uint32_t column; };" << std::endl;
+    ss << std::endl;
     ss << "/* CST */" << std::endl;
     ss << std::endl;
     ss << "std::vector<CSTNode*> cst_children(const CSTNode& node) {" << std::endl;
@@ -207,7 +225,11 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "  return out;" << std::endl;
     ss << '}' << std::endl;
     ss << std::endl;
-    ss << "std::vector<CSTError> cst_errors(const CSTNode& node) { return node.errors; }" << std::endl;
+    ss << "std::vector<FlatError> cst_errors(const CSTNode& node) {" << std::endl;
+    ss << "  std::vector<FlatError> out;" << std::endl;
+    ss << "  for (const auto& it : node.errors) out.push_back({ err::name(it.code), it.message(), it.pos, 0, 0 });" << std::endl;
+    ss << "  return out;" << std::endl;
+    ss << '}' << std::endl;
     ss << "std::string cst_text(const CSTNode& node, const std::string& input) { return node.text(input); }" << std::endl;
     ss << "std::string cst_to_str(const CSTNode& node, const std::string& input) { return node.to_str(input); }" << std::endl;
     ss << "std::string cst_to_json(const CSTNode& node, const std::string& input) { return node.to_json(input); }" << std::endl;
@@ -216,8 +238,31 @@ static const std::string write_bindings(const std::string& langname, const seman
     if (schema != nullptr) {
         ss << "/* AST */" << std::endl;
         ss << std::endl;
-        ss << "std::vector<ASTError> ast_errors(const ASTNode& node) { return node.errors; }" << std::endl;
-        ss << "std::vector<ASTError> ast_all_errors(const ASTNode& node) { return node.all_errors(); }" << std::endl;
+        ss << "struct WasmProp { std::string key; uint32_t start; uint32_t end; bool node; };" << std::endl;
+        ss << std::endl;
+        ss << "std::vector<FlatError> ast_errors_of(const ASTNode& node, bool all) {" << std::endl;
+        ss << "  std::vector<FlatError> out;" << std::endl;
+        ss << "  for (const auto& it : (all ? node.all_errors() : node.errors())) {" << std::endl;
+        ss << "    out.push_back({ err::name(it.code), it.message(), 0, it.line, it.column });" << std::endl;
+        ss << "  }" << std::endl;
+        ss << "  return out;" << std::endl;
+        ss << '}' << std::endl;
+        ss << "std::vector<WasmProp> props_of(const ASTNode& node) {" << std::endl;
+        ss << "  std::vector<FlatProp> items;" << std::endl;
+        ss << "  node.collect_props(items);" << std::endl;
+        ss << "  std::vector<WasmProp> out;" << std::endl;
+        ss << "  for (const auto& it : items) out.push_back({ it.key, it.span.start, it.span.end, it.node != nullptr });" << std::endl;
+        ss << "  return out;" << std::endl;
+        ss << '}' << std::endl;
+        // a prop that holds a node hands it out by its place in the prop list
+        ss << "ASTNode* prop_node_at(const ASTNode& node, uint32_t index) {" << std::endl;
+        ss << "  std::vector<FlatProp> items;" << std::endl;
+        ss << "  node.collect_props(items);" << std::endl;
+        ss << "  if (index >= items.size()) return nullptr;" << std::endl;
+        ss << "  return const_cast<ASTNode*>(items[index].node);" << std::endl;
+        ss << '}' << std::endl;
+        ss << "std::vector<FlatError> ast_errors(const ASTNode& node) { return ast_errors_of(node, false); }" << std::endl;
+        ss << "std::vector<FlatError> ast_all_errors(const ASTNode& node) { return ast_errors_of(node, true); }" << std::endl;
         ss << "std::vector<ASTNode*> ast_nodes(const ASTNode& node) {" << std::endl;
         ss << "  const auto items = node.all_nodes();" << std::endl;
         ss << "  std::vector<ASTNode*> out;" << std::endl;
@@ -240,10 +285,10 @@ static const std::string write_bindings(const std::string& langname, const seman
     if (schema != nullptr) {
         ss << ast_ns << "::" << schema->root->name << "* parse(const std::string& input) {" << std::endl;
         if (config.ast_from_cst) {
-            ss << "  auto cst = std::make_shared<CSTNode>(" << langname << "::parse(input));" << std::endl;
-            ss << "  cst_set_parents(*cst);" << std::endl;
-            ss << "  auto* ast = new " << ast_ns << "::" << schema->root->name << "(*cst, input);" << std::endl;
-            ss << "  ast->cst_owner = cst;" << std::endl;
+            ss << "  CSTNode cst = " << langname << "::parse(input);" << std::endl;
+            ss << "  cst_set_parents(cst);" << std::endl;
+            ss << "  auto* ast = new " << ast_ns << "::" << schema->root->name << "(cst, input);" << std::endl;
+            ss << "  ast::link_refs(*ast);" << std::endl;
             ss << "  return ast;" << std::endl;
         }
         else {
@@ -279,16 +324,21 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .value(\"GROUP\", CSTNode::Kind::GROUP)" << std::endl;
     ss << "    .value(\"RULE\", CSTNode::Kind::RULE);" << std::endl;
     ss << std::endl;
-    ss << "  enum_<CSTError::Code>(\"CSTErrorCode\")" << std::endl;
-    ss << "    .value(\"REQUIRED_TERM\", CSTError::Code::REQUIRED_TERM)" << std::endl;
-    ss << "    .value(\"PARSING_FAILED\", CSTError::Code::PARSING_FAILED);" << std::endl;
-    ss << std::endl;
     if (schema != nullptr) {
-        ss << "  enum_<ASTError::Kind>(\"ASTErrorKind\")" << std::endl;
-        ss << "    .value(\"SYNTAX\", ASTError::Kind::SYNTAX)" << std::endl;
-        ss << "    .value(\"SEMANTICS\", ASTError::Kind::SEMANTICS);" << std::endl;
+        ss << "  value_object<WasmProp>(\"FlatProp\")" << std::endl;
+        ss << "    .field(\"key\", &WasmProp::key)" << std::endl;
+        ss << "    .field(\"start\", &WasmProp::start)" << std::endl;
+        ss << "    .field(\"end\", &WasmProp::end)" << std::endl;
+        ss << "    .field(\"node\", &WasmProp::node);" << std::endl;
         ss << std::endl;
     }
+    ss << "  value_object<FlatError>(\"FlatError\")" << std::endl;
+    ss << "    .field(\"code\", &FlatError::code)" << std::endl;
+    ss << "    .field(\"message\", &FlatError::message)" << std::endl;
+    ss << "    .field(\"pos\", &FlatError::pos)" << std::endl;
+    ss << "    .field(\"line\", &FlatError::line)" << std::endl;
+    ss << "    .field(\"column\", &FlatError::column);" << std::endl;
+    ss << std::endl;
 
     // > choice enums
 
@@ -311,32 +361,21 @@ static const std::string write_bindings(const std::string& langname, const seman
 
     // > value objects
 
-    ss << "  value_object<CSTError>(\"CSTError\")" << std::endl;
-    ss << "    .field(\"code\", &CSTError::code)" << std::endl;
-    ss << "    .field(\"pos\", &CSTError::pos)" << std::endl;
-    ss << "    .field(\"pi\", &CSTError::pi)" << std::endl;
-    ss << "    .field(\"ti\", &CSTError::ti)" << std::endl;
-    ss << "    .field(\"message\", &CSTError::message);" << std::endl;
-    ss << std::endl;
-    if (schema != nullptr) {
-        ss << "  value_object<ASTError>(\"ASTError\")" << std::endl;
-        ss << "    .field(\"kind\", &ASTError::kind)" << std::endl;
-        ss << "    .field(\"pos\", &ASTError::pos)" << std::endl;
-        ss << "    .field(\"message\", &ASTError::message);" << std::endl;
-        ss << std::endl;
-    }
+
 
     // > vectors
 
     ss << "  register_vector<CSTNode*>(\"CSTNodeVector\");" << std::endl;
-    ss << "  register_vector<CSTError>(\"CSTErrorVector\");" << std::endl;
+    ss << "  register_vector<FlatError>(\"FlatErrorVector\");" << std::endl;
     if (schema != nullptr) {
-        ss << "  register_vector<ASTError>(\"ASTErrorVector\");" << std::endl;
+        ss << "  register_vector<WasmProp>(\"FlatPropVector\");" << std::endl;
         ss << "  register_vector<ASTNode*>(\"ASTNodeVector\");" << std::endl;
     }
     for (const auto& it : vectors) {
         if (it == "std::string") { ss << "  register_vector<std::string>(\"StringVector\");" << std::endl; continue; }
         if (it == "int") { ss << "  register_vector<int>(\"IntVector\");" << std::endl; continue; }
+        // references are nodes, and their vector is registered with them
+        if (it == "ASTNode*") continue;
         ss << "  register_vector<" << it << ">(\"" << vector_name(it) << "\");" << std::endl;
     }
     ss << std::endl;
@@ -364,8 +403,16 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })" << std::endl;
     ss << "    .function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })" << std::endl;
     ss << "    .function(\"rule\", +[](const ASTNode& node) -> std::string { return node.rule(); })" << std::endl;
-    // the cst is handed out mutable: the bindings take it by reference
-    ss << "    .function(\"cst\", +[](const ASTNode& node) -> CSTNode* { return const_cast<CSTNode*>(node.cst); }, allow_raw_pointers())" << std::endl;
+    // the tree keeps no cst: a node knows where it is in the text it came from
+    ss << "    .function(\"start\", +[](const ASTNode& node) -> uint32_t { return node.span.start; })" << std::endl;
+    ss << "    .function(\"end\", +[](const ASTNode& node) -> uint32_t { return node.span.end; })" << std::endl;
+    ss << "    .function(\"text\", +[](const ASTNode& node) -> std::string { return node.text(); })" << std::endl;
+    // a reference node points at the node its selector names
+    ss << "    .function(\"isRef\", +[](const ASTNode& node) -> bool { return node.as_ref() != nullptr; })" << std::endl;
+    ss << "    .function(\"refValue\", +[](const ASTNode& node) -> std::string { return node.as_ref() == nullptr ? std::string() : node.as_ref()->value.str(); })" << std::endl;
+    ss << "    .function(\"refPath\", +[](const ASTNode& node) -> std::string { return node.as_ref() == nullptr ? std::string() : node.as_ref()->path.to_str(); })" << std::endl;
+    ss << "    .function(\"refTarget\", +[](const ASTNode& node) -> ASTNode* { return node.as_ref() == nullptr ? nullptr : const_cast<ASTNode*>(node.as_ref()->target); }, allow_raw_pointers())" << std::endl;
+    ss << "    .function(\"props\", &props_of)" << std::endl;
     ss << "    .function(\"errors\", &ast_errors)" << std::endl;
     ss << "    .function(\"allErrors\", &ast_all_errors)" << std::endl;
     ss << "    .function(\"nodes\", &ast_nodes)" << std::endl;
@@ -383,7 +430,7 @@ static const std::string write_bindings(const std::string& langname, const seman
                 const auto& it2 = prop.second;
                 if (it2.cardinality == semantics::Prop::MAP) {
                     ss << "    .function(\"" << it2.key << "Keys\", &" << accessor_name(ast_ns, it.name, it2.key + "_keys") << ')' << std::endl;
-                    if (prop_kind(it2) == Kind::RULE) {
+                    if (is_node_kind(prop_kind(it2))) {
                         ss << "    .function(\"" << it2.key << "At\", &" << accessor_name(ast_ns, it.name, it2.key + "_at") << ", allow_raw_pointers())" << std::endl;
                     }
                     else {
@@ -395,7 +442,7 @@ static const std::string write_bindings(const std::string& langname, const seman
                     ss << "    .function(\"" << it2.key << "\", &" << accessor_name(ast_ns, it.name, it2.key) << ')' << std::endl;
                     continue;
                 }
-                if (prop_kind(it2) == Kind::RULE) {
+                if (is_node_kind(prop_kind(it2))) {
                     ss << "    .function(\"" << it2.key << "\", &" << accessor_name(ast_ns, it.name, it2.key) << ", allow_raw_pointers())" << std::endl;
                     continue;
                 }
@@ -424,7 +471,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         const auto& it = prop.second;
         if (it.cardinality == semantics::Prop::MAP) {
             ss << "    .function(\"" << it.key << "Keys\", &" << accessor_name(ast_ns, schema->root->name, it.key + "_keys") << ')' << std::endl;
-            if (prop_kind(it) == Kind::RULE) {
+            if (is_node_kind(prop_kind(it))) {
                 ss << "    .function(\"" << it.key << "At\", &" << accessor_name(ast_ns, schema->root->name, it.key + "_at") << ", allow_raw_pointers())" << std::endl;
             }
             else {
@@ -436,7 +483,7 @@ static const std::string write_bindings(const std::string& langname, const seman
             ss << "    .function(\"" << it.key << "\", &" << accessor_name(ast_ns, schema->root->name, it.key) << ')' << std::endl;
             continue;
         }
-        if (prop_kind(it) == Kind::RULE) {
+        if (is_node_kind(prop_kind(it))) {
             ss << "    .function(\"" << it.key << "\", &" << accessor_name(ast_ns, schema->root->name, it.key) << ", allow_raw_pointers())" << std::endl;
             continue;
         }
@@ -448,7 +495,10 @@ static const std::string write_bindings(const std::string& langname, const seman
 
     // > entry points
 
-    if (schema != nullptr) ss << "  function(\"parse\", &parse, allow_raw_pointers());" << std::endl;
+    if (schema != nullptr) {
+        ss << "  function(\"parse\", &parse, allow_raw_pointers());" << std::endl;
+        ss << "  function(\"propNode\", &prop_node_at, allow_raw_pointers());" << std::endl;
+    }
     ss << "  function(\"parseCst\", &parse_cst, allow_raw_pointers());" << std::endl;
     ss << '}' << std::endl;
     return ss.str();
@@ -472,7 +522,7 @@ static const std::string write_ts_node(const semantics::Rule& rule) {
             ss << "  " << it.key << "(): Vector<" << ts_element_type(it) << ">;" << std::endl;
             continue;
         }
-        if (prop_kind(it) == Kind::RULE) {
+        if (is_node_kind(prop_kind(it))) {
             ss << "  " << it.key << "(): " << ts_prop_type(rule.name, it) << " | null;" << std::endl;
             continue;
         }
@@ -507,12 +557,27 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << std::endl;
     ss << "export enum CSTKind { GRAMMAR = 0, LITERAL = 1, GROUP = 2, RULE = 3 }" << std::endl;
     ss << std::endl;
-    ss << "export enum CSTErrorCode { REQUIRED_TERM = 0, PARSING_FAILED = 1 }" << std::endl;
+    ss << "export interface FlatProp {" << std::endl;
+    ss << "  /** The name the GSF gives this prop, e.g. 'name'. */" << std::endl;
+    ss << "  key: string;" << std::endl;
+    ss << "  /** The range of the value in the text: a text prop, or a node. */" << std::endl;
+    ss << "  start: number;" << std::endl;
+    ss << "  end: number;" << std::endl;
+    ss << "  /** True when the prop holds a node, false when it holds a text. */" << std::endl;
+    ss << "  node: boolean;" << std::endl;
+    ss << "}" << std::endl;
     ss << std::endl;
-    if (schema != nullptr) {
-        ss << "export enum ASTErrorKind { SYNTAX = 0, SEMANTICS = 1 }" << std::endl;
-        ss << std::endl;
-    }
+    ss << "export interface FlatError {" << std::endl;
+    ss << "  /** The name of the error code, e.g. 'CST_REQUIRED_TERM'. */" << std::endl;
+    ss << "  code: string;" << std::endl;
+    ss << "  message: string;" << std::endl;
+    ss << "  /** Where the error is in the text, when it was found while parsing it. */" << std::endl;
+    ss << "  pos: number;" << std::endl;
+    ss << "  /** Where the error is, when it was found in the tree. */" << std::endl;
+    ss << "  line: number;" << std::endl;
+    ss << "  column: number;" << std::endl;
+    ss << "}" << std::endl;
+    ss << std::endl;
 
     for (const auto& rule : rules) {
         if (rule.index() != 0) continue;
@@ -538,21 +603,7 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "}" << std::endl;
     ss << std::endl;
     ss << "export interface CSTError {" << std::endl;
-    ss << "  code: CSTErrorCode;" << std::endl;
-    ss << "  pos: number;" << std::endl;
-    ss << "  pi: number;" << std::endl;
-    ss << "  ti: number;" << std::endl;
-    ss << "  message: string;" << std::endl;
-    ss << "}" << std::endl;
-    ss << std::endl;
-    if (schema != nullptr) {
-        ss << "export interface ASTError {" << std::endl;
-        ss << "  kind: ASTErrorKind;" << std::endl;
-        ss << "  pos: number;" << std::endl;
-        ss << "  message: string;" << std::endl;
-        ss << "}" << std::endl;
-        ss << std::endl;
-    }
+
     ss << "export interface CSTNode {" << std::endl;
     ss << "  kind: CSTKind;" << std::endl;
     ss << "  rule: string;" << std::endl;
@@ -575,10 +626,20 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  hasErrors(): boolean;" << std::endl;
     ss << "  /** The AST rule this node was built from. */" << std::endl;
     ss << "  rule(): string;" << std::endl;
-    ss << "  /** The CST node this AST node was built from. */" << std::endl;
-    ss << "  cst(): CSTNode | null;" << std::endl;
-    ss << "  errors(): Vector<ASTError>;" << std::endl;
-    ss << "  allErrors(): Vector<ASTError>;" << std::endl;
+    ss << "  /** Where this node is in the text, in bytes. */" << std::endl;
+    ss << "  start(): number;" << std::endl;
+    ss << "  end(): number;" << std::endl;
+    ss << "  /** The text this node holds. */" << std::endl;
+    ss << "  text(): string;" << std::endl;
+    ss << "  /** A reference names another node: `refTarget` is null until it is linked. */" << std::endl;
+    ss << "  isRef(): boolean;" << std::endl;
+    ss << "  refValue(): string;" << std::endl;
+    ss << "  refPath(): string;" << std::endl;
+    ss << "  refTarget(): ASTNode | null;" << std::endl;
+    ss << "  /** The props this node holds, with the names the GSF gives them. */" << std::endl;
+    ss << "  props(): Vector<FlatProp>;" << std::endl;
+    ss << "  errors(): Vector<FlatError>;" << std::endl;
+    ss << "  allErrors(): Vector<FlatError>;" << std::endl;
     ss << "  /** This node and its descendants, breadth first. */" << std::endl;
     ss << "  nodes(): Vector<ASTNode>;" << std::endl;
     ss << "  /** The nodes this node holds directly, the way the GSF names them. */" << std::endl;
@@ -622,7 +683,7 @@ static const std::string write_ts(const std::string& langname, const semantics::
 const wasm::res_t wasm::write_module(const std::string& langname, const semantics::Schema& schema, const wasm::Config& config) {
     if (!schema.root.has_value()) {
         return {
-            .code = wasm::res_t::Code::NO_ROOT_RULE,
+            .code = err::Code::WASM_NO_ROOT_RULE,
             .cpp = "",
             .ts = ""
         };
@@ -637,7 +698,7 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
     const auto write_rule_accessors = [&](const semantics::Rule& rule) {
         for (const auto& prop : rule.props) {
             const auto& it = prop.second;
-            if (it.cardinality == semantics::Prop::SINGLE && prop_kind(it) != Kind::RULE) continue;
+            if (it.cardinality == semantics::Prop::SINGLE && !is_node_kind(prop_kind(it))) continue;
             accessors << write_accessor(ast_ns, rule.name, it);
             if (it.cardinality == semantics::Prop::MAP) {
                 vectors.push_back("std::string");
@@ -665,7 +726,7 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
     }
 
     return {
-        .code = wasm::res_t::Code::OK,
+        .code = err::Code::OK,
         .cpp = write_bindings(langname, &schema, config, accessors.str(), unique),
         .ts = write_ts(langname, &schema)
     };
@@ -673,7 +734,7 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
 
 const wasm::res_t wasm::write_cst_module(const std::string& langname, const Config& config) {
     return {
-        .code = wasm::res_t::Code::OK,
+        .code = err::Code::OK,
         .cpp = write_bindings(langname, nullptr, config, "", {}),
         .ts = write_ts(langname, nullptr)
     };

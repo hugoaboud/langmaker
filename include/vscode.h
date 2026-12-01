@@ -1,5 +1,7 @@
 #pragma once
 
+#include "errors.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,11 +54,8 @@ namespace vscode {
     };
 
     struct res_t {
-        const enum Code {
-            OK = 0x00,
-            INVALID_LANGNAME,
-            NO_LANGUAGES
-        } code;
+        typedef err::Code Code;
+        const Code code;
         const Files files;
     };
 

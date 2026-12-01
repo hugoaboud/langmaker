@@ -14,9 +14,11 @@ map_prop ::= word '{' '}' '?'? ws* '=' ws* '{' ws* selector ws* '}' ws* variant 
 variant ::= transform (ws* '|' ws* transform)*
 transform ::= transformer ws* '(' ws* cst? ws* ')'
 
-transformer ::= op_transformer | rule_transformer
+transformer ::= op_transformer | rule_transformer | ref_transformer
 op_transformer ::= 'text_of' | 'value_of' | 'exists' | 'choice' 
 rule_transformer ::= ('#' word)
+ref_transformer ::= 'ref' ws* '<' ws* ast_selector ws* '>'
+ast_selector ::= word (ws* '.' ws* word)*
 
 cst ::= shaper | selector
 

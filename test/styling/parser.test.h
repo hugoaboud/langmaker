@@ -47,10 +47,10 @@ static const std::string LSS_STYLE =
     "  color: #e06c75\n"
     "  strikethrough: true\n"
     "}\n"
-    "syntax {\n"
+    "regex {\n"
     "  flag: keyword\n"
     "  number: number\n"
-    "  word: keyword [deprecated]\n"
+    "  \"w[a-z]+\": keyword [deprecated]\n"
     "}\n"
     "semantics {\n"
     "  Entry: number\n"
@@ -76,15 +76,15 @@ qb_suite(test_lss_parser, "lss > parser", {
 
         qb_test("EBNF", {
             auto syntax = syntax::parse(LSS_SYNTAX);
-            qb_assert(syntax.code == syntax::res_t::Code::OK)
+            qb_assert(syntax.code == err::Code::OK)
             delete syntax.schema;
         })
 
         qb_test("GSF", {
             auto syntax = syntax::parse(LSS_SYNTAX);
-            qb_assert(syntax.code == syntax::res_t::Code::OK)
+            qb_assert(syntax.code == err::Code::OK)
             auto semantics = semantics::build(*syntax.schema, LSS_GSF);
-            qb_assert(semantics.code == semantics::res_t::Code::OK)
+            qb_assert(semantics.code == err::Code::OK)
             delete semantics.schema;
             delete syntax.schema;
         })
@@ -102,9 +102,14 @@ qb_suite(test_lss_parser, "lss > parser", {
             qb_assert(root.errors.size() == 0)
         })
 
-        qb_test("syntax declaration", {
-            auto root = lss::parse("syntax {\n  flag: keyword\n}\n");
+        qb_test("regex declaration", {
+            auto root = lss::parse("regex {\n  \"[a-z]+\": keyword\n}\n");
             qb_assert(root.errors.size() == 0)
+        })
+
+        qb_test("syntax is not a declaration any more", {
+            auto root = lss::parse("syntax {\n  flag: keyword\n}\n");
+            qb_assert(root.has_errors())
         })
 
         qb_test("semantics declaration", {
@@ -121,7 +126,7 @@ qb_suite(test_lss_parser, "lss > parser", {
         // end of input matches the null every rule ends its line with
         qb_test("no trailing newline", {
             auto res = lss::build("#keyword {\n  color: #c678dd\n}");
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->types.size() == 1)
             delete res.schema;
         })
@@ -166,7 +171,7 @@ qb_suite(test_lss_parser, "lss > parser", {
 
         qb_test("types, modifiers and assignments", {
             auto res = lss::build(LSS_STYLE);
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->types.size() == 2)
             qb_assert(res.schema->modifiers.size() == 1)
             qb_assert(res.schema->assignments.size() == 5)
@@ -193,18 +198,20 @@ qb_suite(test_lss_parser, "lss > parser", {
             delete res.schema;
         })
 
-        qb_test("syntax assignment", {
+        qb_test("regex assignment", {
             auto res = lss::build(LSS_STYLE);
-            qb_assert(res.schema->assignments[1].scope == lss::Assignment::Scope::SYNTAX)
+            qb_assert(res.schema->assignments[1].scope == lss::Assignment::Scope::REGEX)
             qb_assert(res.schema->assignments[1].name() == "number")
             qb_assert(res.schema->assignments[1].type == "number")
             qb_assert(res.schema->assignments[1].modifiers.size() == 0)
             delete res.schema;
         })
 
-        qb_test("syntax assignment with modifier", {
+        qb_test("regex assignment with modifier", {
             auto res = lss::build(LSS_STYLE);
-            qb_assert(res.schema->assignments[2].name() == "word")
+            qb_assert(res.schema->assignments[2].scope == lss::Assignment::Scope::REGEX)
+            qb_assert(res.schema->assignments[2].name() == "w[a-z]+")
+            qb_assert(res.schema->assignments[2].quoted)
             qb_assert(res.schema->assignments[2].type == "keyword")
             qb_assert(res.schema->assignments[2].modifiers.size() == 1)
             qb_assert(res.schema->assignments[2].modifiers.front() == "deprecated")
@@ -225,27 +232,28 @@ qb_suite(test_lss_parser, "lss > parser", {
             const auto str = res.schema->to_str();
             qb_assert(lss_contains(str, "#keyword color: #c678dd"))
             qb_assert(lss_contains(str, "@deprecated color: #e06c75 strikethrough: true"))
-            qb_assert(lss_contains(str, "syntax word: keyword [deprecated]"))
+            qb_assert(lss_contains(str, "regex w[a-z]+: keyword [deprecated]"))
             qb_assert(lss_contains(str, "semantics Flag:  [deprecated]"))
             delete res.schema;
         })
 
         qb_test("selector paths", {
-            auto res = lss::build("#property {\n  color: #8599c2\n}\n#keyword {\n  color: #c678dd\n}\nsyntax {\n  assign.key: property\n}\nsemantics {\n  Declaration.name: keyword\n}\n");
-            qb_assert(res.code == lss::res_t::Code::OK)
+            auto res = lss::build("#property {\n  color: #8599c2\n}\n#keyword {\n  color: #c678dd\n}\nsemantics {\n  Declaration.name: keyword\n  Entry: property\n}\n");
+            qb_assert(res.code == err::Code::OK)
             const auto& assignment = res.schema->assignments[0];
-            qb_assert(assignment.scope == lss::Assignment::Scope::SYNTAX)
+            qb_assert(assignment.scope == lss::Assignment::Scope::SEMANTICS)
             qb_assert(assignment.path.size() == 2)
-            qb_assert(assignment.path[0] == "assign")
-            qb_assert(assignment.path[1] == "key")
-            qb_assert(assignment.name() == "assign.key")
-            qb_assert(assignment.type == "property")
+            qb_assert(assignment.path[0] == "Declaration")
+            qb_assert(assignment.path[1] == "name")
+            qb_assert(assignment.name() == "Declaration.name")
+            qb_assert(assignment.type == "keyword")
+            qb_assert(res.schema->assignments[1].path.size() == 1)
             delete res.schema;
         })
 
         qb_test("regex assignments", {
             auto res = lss::build("#number {\n  color: #4296b5\n}\nregex {\n  \"[0-9]+\": number\n  number: number\n}\n");
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->assignments.size() == 2)
 
             const auto& pattern = res.schema->assignments[0];
@@ -264,66 +272,66 @@ qb_suite(test_lss_parser, "lss > parser", {
 
         qb_test("a dotted pattern stays a single key", {
             auto res = lss::build("#number {\n  color: #4296b5\n}\nregex {\n  \"[0-9]+\\.[0-9]+\": number\n}\n");
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->assignments[0].path.size() == 1)
             delete res.schema;
         })
 
         qb_test("a selector needs a term between its dots", {
-            auto res = lss::build("syntax {\n  assign..key: keyword\n}\n");
-            qb_assert(res.code == lss::res_t::Code::SYNTAX_ERROR)
+            auto res = lss::build("semantics {\n  Assign..key: keyword\n}\n");
+            qb_assert(res.code == err::Code::LSS_SYNTAX_ERROR)
             qb_assert(res.schema == nullptr)
         })
 
         qb_test("missing type, must fail", {
-            auto res = lss::build("syntax {\n  flag: missing\n}\n");
-            qb_assert(res.code == lss::res_t::Code::MISSING_TYPE)
+            auto res = lss::build("regex {\n  \"[a-z]+\": missing\n}\n");
+            qb_assert(res.code == err::Code::LSS_MISSING_TYPE)
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Missing LSS type '#missing' referenced by 'syntax flag: missing'")
+            qb_assert(res.errors[0].message() == "Missing LSS type '#missing' referenced by 'regex [a-z]+: missing'")
         })
 
         qb_test("missing modifier, must fail", {
             auto res = lss::build("#keyword {\n  color: #c678dd\n}\nsemantics {\n  Flag: keyword [missing]\n}\n");
-            qb_assert(res.code == lss::res_t::Code::MISSING_MODIFIER)
+            qb_assert(res.code == err::Code::LSS_MISSING_MODIFIER)
             qb_assert(res.schema == nullptr)
         })
 
         qb_test("duplicate type, must fail", {
             auto res = lss::build("#keyword {\n  color: #c678dd\n}\n#keyword {\n  color: #d19a66\n}\n");
-            qb_assert(res.code == lss::res_t::Code::DUPLICATE_TERM)
+            qb_assert(res.code == err::Code::LSS_DUPLICATE_TERM)
         })
 
         qb_test("duplicate modifier, must fail", {
             auto res = lss::build("@deprecated {\n  color: #c678dd\n}\n@deprecated {\n  color: #d19a66\n}\n");
-            qb_assert(res.code == lss::res_t::Code::DUPLICATE_TERM)
+            qb_assert(res.code == err::Code::LSS_DUPLICATE_TERM)
         })
 
         qb_test("duplicate assignment, must fail", {
             auto res = lss::build(
                 "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  flag: keyword\n}\n"
-                "syntax {\n  flag: keyword\n}\n"
+                "semantics {\n  Flag: keyword\n}\n"
+                "semantics {\n  Flag: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::DUPLICATE_ASSIGNMENT)
+            qb_assert(res.code == err::Code::LSS_DUPLICATE_ASSIGNMENT)
         })
 
         qb_test("empty assignment, must fail", {
-            auto res = lss::build("syntax {\n  flag:\n}\n");
-            qb_assert(res.code == lss::res_t::Code::EMPTY_ASSIGNMENT)
+            auto res = lss::build("semantics {\n  Flag:\n}\n");
+            qb_assert(res.code == err::Code::LSS_EMPTY_ASSIGNMENT)
         })
 
         qb_test("syntax error, must fail", {
             const std::string def = "#keyword {\n  color: #c678dd\n";
             auto res = lss::build(def);
-            qb_assert(res.code == lss::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.code == err::Code::LSS_SYNTAX_ERROR)
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() > 0)
             qb_assert(res.errors.front().kind == diag::Error::Kind::CST)
 
             const auto& last = res.errors.back();
-            qb_assert(last.message == "Parsing stopped here, the LSS is incomplete")
+            qb_assert(last.message() == "Parsing stopped here, the LSS is incomplete")
             qb_assert(diag::locate(def, last.pos).line == 3)
         })
     })
@@ -334,7 +342,7 @@ qb_suite(test_lss_parser, "lss > parser", {
             auto syntax = syntax::parse(LSS_SYNTAX);
             auto semantics = semantics::build(*syntax.schema, LSS_GSF);
             auto res = lss::build(*syntax.schema, *semantics.schema, LSS_STYLE);
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             delete res.schema;
             delete semantics.schema;
             delete syntax.schema;
@@ -345,25 +353,51 @@ qb_suite(test_lss_parser, "lss > parser", {
             auto semantics = semantics::build(*syntax.schema, LSS_GSF);
             auto res = lss::build(*syntax.schema, *semantics.schema,
                 "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  missing: keyword\n}\n"
+                "regex {\n  missing: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
+            qb_assert(res.code == err::Code::LSS_MISSING_SYNTAX_TERM)
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].message == "Missing syntax term 'missing' referenced by 'syntax missing: keyword'")
+            qb_assert(res.errors[0].message() == "Missing syntax term 'missing' referenced by 'regex missing: keyword'")
             delete semantics.schema;
             delete syntax.schema;
         })
 
-        qb_test("missing syntax term inside a selector, must fail", {
+        qb_test("a prop the gsf does not declare, must fail", {
             auto syntax = syntax::parse(LSS_SYNTAX);
             auto semantics = semantics::build(*syntax.schema, LSS_GSF);
             auto res = lss::build(*syntax.schema, *semantics.schema,
                 "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  entry.missing: keyword\n}\n"
+                "semantics {\n  Entry.missing: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
-            qb_assert(res.errors[0].message == "Missing syntax term 'missing' referenced by 'syntax entry.missing: keyword'")
+            qb_assert(res.code == err::Code::LSS_UNKNOWN_SEMANTICS_PROP)
+            qb_assert(res.errors[0].message() == "Prop 'missing' of 'Entry' is not declared in the GSF")
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("an ast selector styles a prop", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "semantics {\n  Entry.key: keyword\n  Choice: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::OK)
+            qb_assert(res.schema->assignments.size() == 2)
+            delete res.schema;
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a selector cannot walk past a text prop", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "semantics {\n  Entry.key.deeper: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::LSS_UNKNOWN_SEMANTICS_PROP)
             delete semantics.schema;
             delete syntax.schema;
         })
@@ -375,7 +409,7 @@ qb_suite(test_lss_parser, "lss > parser", {
                 "#keyword {\n  color: #c678dd\n}\n"
                 "regex {\n  \"[0-9]+\": keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             delete res.schema;
             delete semantics.schema;
             delete syntax.schema;
@@ -388,7 +422,7 @@ qb_suite(test_lss_parser, "lss > parser", {
                 "#keyword {\n  color: #c678dd\n}\n"
                 "regex {\n  missing: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
+            qb_assert(res.code == err::Code::LSS_MISSING_SYNTAX_TERM)
             delete semantics.schema;
             delete syntax.schema;
         })
@@ -400,10 +434,10 @@ qb_suite(test_lss_parser, "lss > parser", {
                 "#keyword {\n  color: #c678dd\n}\n"
                 "semantics {\n  Missing: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::MISSING_SEMANTICS_TERM)
+            qb_assert(res.code == err::Code::LSS_MISSING_SEMANTICS_TERM)
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].message == "Missing semantics term 'Missing' referenced by 'semantics Missing: keyword'")
+            qb_assert(res.errors[0].message() == "Missing semantics term 'Missing' referenced by 'semantics Missing: keyword'")
             delete semantics.schema;
             delete syntax.schema;
         })
@@ -415,7 +449,68 @@ qb_suite(test_lss_parser, "lss > parser", {
                 "#keyword {\n  color: #c678dd\n}\n"
                 "semantics {\n  Config: keyword\n  Choice: keyword\n  Flag: keyword\n}\n"
             );
-            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
+            delete res.schema;
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a selector of a single term styles the node itself", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "semantics {\n  Flag: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::OK)
+            qb_assert(res.schema->assignments.size() == 1)
+            qb_assert(res.schema->assignments[0].path.size() == 1)
+            qb_assert(res.schema->assignments[0].path[0] == "Flag")
+            qb_assert(!res.schema->assignments[0].reference)
+            delete res.schema;
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a selector can name the references that resolve to a rule", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "semantics {\n  ref<Flag>: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::OK)
+            qb_assert(res.schema->assignments[0].reference)
+            qb_assert(res.schema->assignments[0].path.size() == 1)
+            qb_assert(res.schema->assignments[0].path[0] == "Flag")
+            qb_assert(res.schema->assignments[0].name() == "ref<Flag>")
+            delete res.schema;
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a reference selector names a rule of the gsf", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "semantics {\n  ref<Missing>: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::LSS_MISSING_SEMANTICS_TERM)
+            qb_assert(res.errors[0].message() == "Missing semantics term 'Missing' referenced by 'semantics ref<Missing>: keyword'")
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a reference selector has no meaning on a regex", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "regex {\n  ref<Flag>: keyword\n}\n"
+            );
+            qb_assert(res.code == err::Code::LSS_REF_IN_REGEX)
+            qb_assert(res.errors[0].message() == "A 'ref' selector styles references, not text: 'ref<Flag>'")
             delete res.schema;
             delete semantics.schema;
             delete syntax.schema;

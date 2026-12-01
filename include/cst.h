@@ -1,9 +1,11 @@
-#pragma once
+#ifndef LANGMAKER_CST_H
+#define LANGMAKER_CST_H
 
 #include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
+#include "errors.h"
 
 #define COLOR_CYAN "\033[36m"
 #define COLOR_YELLOW "\033[33m"
@@ -35,21 +37,24 @@ inline const std::string json_escape(const std::string& input) {
 }
 
 struct CSTError {
-    enum Code {
-        REQUIRED_TERM = 0x00,
-        PARSING_FAILED
-    } code;
-    uint32_t pos;
-    uint16_t pi;
-    uint8_t ti;
-    std::string message;
+    err::Code code = err::Code::OK;
+    uint32_t pos = 0;
+    // The term the rule stopped at: its index in the rule, and in the rule of
+    // the last child that matched.
+    uint16_t pi = 0;
+    uint8_t ti = 0;
+    /**
+        The text the message of the code interpolates: a string literal, owned by
+        the generated parser that raised the error.
+    */
+    const char* ref = nullptr;
 
     const char* code_str() const {
-        switch (this->code) {
-            case Code::REQUIRED_TERM: return "REQUIRED_TERM";
-            case Code::PARSING_FAILED: return "PARSING_FAILED";
-        }
-        return "";
+        return err::name(this->code);
+    }
+
+    const std::string message() const {
+        return err::format(this->code, std::vector<std::string>{ this->ref == nullptr ? "" : this->ref });
     }
 
     const std::string to_json() const {
@@ -58,7 +63,7 @@ struct CSTError {
         ss << ",\"pos\":" << this->pos;
         ss << ",\"pi\":" << +this->pi;
         ss << ",\"ti\":" << +this->ti;
-        ss << ",\"message\":\"" << json_escape(this->message) << "\"}";
+        ss << ",\"message\":\"" << json_escape(this->message()) << "\"}";
         return ss.str();
     }
 };
@@ -141,7 +146,7 @@ struct CSTNode {
             for (uint16_t i = 0; i < depth+1; i++) {
                 ss << COLOR_RED << " ";
             }
-            ss << "[" << error.pi << "] t" << +error.ti << " : " << error.message << "\n" << COLOR_NC;
+            ss << "[" << error.pi << "] t" << +error.ti << " : " << error.message() << "\n" << COLOR_NC;
         }
 
         for (const auto& child : this->children) {
@@ -199,3 +204,5 @@ inline void cst_clamp(CSTNode& node, uint32_t size) {
     if (node.end > size) node.end = size;
     for (auto& it : node.children) cst_clamp(it, size);
 }
+
+#endif

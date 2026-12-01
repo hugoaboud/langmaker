@@ -80,6 +80,7 @@ static int compile(const std::string& langname, const syntax::writer::res_t& syn
     main_file << "int main(int argc, char* argv[]) {" << std::endl;
     main_file << "  auto ast = " << langname << "::build(argv[1]);" << std::endl;
     main_file << "  std::cout << ast.to_str() << std::endl;" << std::endl;
+    main_file << "  for (const auto& it : ast.all_errors()) std::cout << it.to_str() << std::endl;" << std::endl;
     main_file << "  return 0;" << std::endl;
     main_file << "}" << std::endl;
     main_file.close();
@@ -108,9 +109,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Root rule", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -126,9 +127,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Prop types", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -137,10 +138,10 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             qb_assert(contains(header, "std::vector<mylang::Entry*> entries = {};"))
             qb_assert(contains(header, "std::map<std::string, mylang::Entry*> bykey = {};"))
             qb_assert(contains(header, "bool debug = false;"))
-            qb_assert(contains(header, "std::string key = \"\";"))
+            qb_assert(contains(header, "Text key = {};"))
             qb_assert(contains(header, "int index = 0x0;"))
             qb_assert(contains(header, "mylang::Value* value = nullptr;"))
-            qb_assert(contains(header, "std::string raw = \"\";"))
+            qb_assert(contains(header, "Text raw = {};"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -148,9 +149,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Choice enum", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -164,7 +165,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Choice enums do not collide", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -178,7 +179,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "    off: 2\n"
                 "  })\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -198,9 +199,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Ruleset", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -218,7 +219,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
         // a selector picks the case, so alternatives may share their fields
         qb_test("Ruleset with selectors", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -234,7 +235,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "Flag:\n"
                 "  raw = text_of()\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -258,16 +259,191 @@ qb_suite(test_semantics_writer, "semantics > writer", {
         })
     })
 
+    qb_describe("References", {
+
+        const std::string REF_GSF =
+            "[Config]:\n"
+            "  entries[] = #Entry(entry)\n"
+            "Entry:\n"
+            "  key = text_of(key)\n"
+            "  point = ref<Entry.key>(value)\n";
+
+        qb_test("Field", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            // a reference is a node of its own, holding the ast selector it names
+            qb_assert(contains(semantics.header, "ASTRef* point = nullptr;"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_REF(Entry, point, _SMT_A2(\"Entry\", \"key\"), _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"value\", 0)))"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("Linked to the node it names", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            // `age : name` names the entry whose key is `name`
+            auto out = run("age : name\nname : age\n");
+            qb_assert(contains(out, "ref<Entry.key>('name') -> Entry"))
+            qb_assert(contains(out, "ref<Entry.key>('age') -> Entry"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("Linked across a forest", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            bundle_runtime("tmp/", "tmp/");
+            bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
+
+            // a tree of its own cannot resolve a name declared in another one
+            std::ofstream main_file("tmp/main.cpp");
+            main_file << "#include <iostream>" << std::endl;
+            main_file << "#include \"mylang.h\"" << std::endl;
+            main_file << "int main(int argc, char* argv[]) {" << std::endl;
+            main_file << "  auto one = mylang::build(argv[1]);" << std::endl;
+            main_file << "  auto two = mylang::build(argv[2]);" << std::endl;
+            main_file << "  std::cout << one.to_str() << std::endl;" << std::endl;
+            main_file << "  ast::link_refs(one, { &two });" << std::endl;
+            main_file << "  std::cout << one.to_str() << std::endl;" << std::endl;
+            main_file << "  return 0;" << std::endl;
+            main_file << "}" << std::endl;
+            main_file.close();
+
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp tmp/runtime.cpp -o tmp/lang");
+            qb_assert(compiled.exitstatus == 0)
+
+            auto out = raymii::Command::exec("tmp/lang 'age : name\n' 'name : age\n'").output;
+            // the first printing is the tree alone, the second its linking to the forest
+            const size_t first = out.find("ref<Entry.key>('name')");
+            const size_t linked = out.find("ref<Entry.key>('name') -> Entry");
+            qb_assert(first != std::string::npos)
+            qb_assert(linked != std::string::npos)
+            qb_assert(first < linked)
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("A name nothing declares is not linked", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto out = run("age : zzz\n");
+            qb_assert(contains(out, "ref<Entry.key>('zzz')"))
+            qb_assert(!contains(out, "-> Entry"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("A list of references", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  points[] = ref<Entry.key>(value)\n"
+            );
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            // every match is a reference of its own, in the order of the cst
+            qb_assert(contains(semantics.header, "std::vector<ASTRef*> points = {};"))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto out = run("age : name\nname : age\n");
+            qb_assert(contains(out, "points: [ref<Entry.key>('name') -> Entry,]"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("A reference needs a prop", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  point = ref<Entry>(value)\n"
+            );
+
+            qb_assert(semantics.code == err::Code::GSF_SEMANTICS_ERROR)
+            qb_assert(semantics.semantics_error_code == err::Code::GSF_REF_WITHOUT_PROP)
+            qb_assert(semantics.errors[0].message() == "The reference 'Entry' needs a prop, as in ref<Type.prop>")
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("A name nothing declares is an error of the tree", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            // linking the tree reports what it could not resolve
+            auto out = run("age : zzz\n");
+            qb_assert(contains(out, "Unresolved reference 'zzz', no Entry.key is named that"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+    })
+
     qb_describe("Constructor", {
 
         qb_test("Parent selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  raw = text_of()\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -286,12 +462,12 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "leaf ::= word\n"
                 "word ::= [a-z]+\n";
             auto syntax = write_syntax("mylang", syntax_def);
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  name = text_of(box.inner.leaf.word)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -310,9 +486,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("List selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -325,9 +501,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Map selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -340,9 +516,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Term index selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -355,9 +531,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Occurrence selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -370,9 +546,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Path selector", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, WRITER_GSF);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -385,9 +561,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Choice", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -401,14 +577,14 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Variant", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entry = #Entry(entry[1]) | #Entry(entry)\n"
                 "Entry:\n"
                 "  key = text_of(key)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -421,7 +597,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Shaper", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  summary = #Summary({\n"
@@ -434,7 +610,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  label = text_of(label)\n"
                 "  count = value_of(nested.count)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -452,14 +628,14 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Rule props are released", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_NODE(Config, _fields_Config)"))
+            qb_assert(contains(semantics.cpp, "_SMT_ROOT_NODE(Config, _fields_Config)"))
             qb_assert(contains(semantics.cpp, "_SMT_NODE(Entry, _fields_Entry)"))
             qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry,"))
             qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE_MAP(Config, bykey, Entry,"))
@@ -470,9 +646,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("Props are printed", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -490,9 +666,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("STOP", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, CHECK_GSF);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -508,15 +684,15 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("FAIL", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, CHECK_GSF, { .on_error = semantics::writer::Config::OnError::FAIL });
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
 
             qb_assert(contains(semantics.cpp, "_SMT_NODE_FAIL(Entry, _fields_Entry)"))
-            qb_assert(contains(semantics.cpp, "_SMT_NODE_FAIL(Config, _fields_Config)"))
+            qb_assert(contains(semantics.cpp, "_SMT_ROOT_NODE_FAIL(Config, _fields_Config)"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -524,9 +700,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("FAIL compiles", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, WRITER_GSF, { .on_error = semantics::writer::Config::OnError::FAIL });
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -544,9 +720,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("CONTINUE", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, CHECK_GSF, { .on_error = semantics::writer::Config::OnError::CONTINUE });
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -559,16 +735,16 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("CONTINUE tolerates GSF errors", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
 
             auto strict = write_semantics("mylang", *syntax.schema, WRITER_GSF + "??\n");
-            qb_assert_or(strict.code == semantics::writer::res_t::Code::SEMANTICS_ERROR, {
+            qb_assert_or(strict.code == err::Code::GSF_SEMANTICS_ERROR, {
                 delete syntax.schema;
                 delete strict.schema;
             })
 
             auto lenient = write_semantics("mylang", *syntax.schema, WRITER_GSF + "??\n", { .on_error = semantics::writer::Config::OnError::CONTINUE });
-            qb_assert_or(lenient.code == semantics::writer::res_t::Code::OK, {
+            qb_assert_or(lenient.code == err::Code::OK, {
                 delete syntax.schema;
                 delete strict.schema;
                 delete lenient.schema;
@@ -585,26 +761,26 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("GSF syntax error", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, "Config\n");
-            qb_assert_or(semantics.code == semantics::writer::res_t::Code::SEMANTICS_ERROR, {
+            qb_assert_or(semantics.code == err::Code::GSF_SEMANTICS_ERROR, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
-            qb_assert(semantics.semantics_error_code == semantics::res_t::Code::SYNTAX_ERROR)
+            qb_assert(semantics.semantics_error_code == err::Code::GSF_SYNTAX_ERROR)
             delete syntax.schema;
             delete semantics.schema;
         })
 
         qb_test("Missing root rule", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema, "Entry:\n  key = text_of()\n");
-            qb_assert_or(semantics.code == semantics::writer::res_t::Code::SEMANTICS_ERROR, {
+            qb_assert_or(semantics.code == err::Code::GSF_SEMANTICS_ERROR, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
-            qb_assert(semantics.semantics_error_code == semantics::res_t::Code::NO_ROOT_RULE)
+            qb_assert(semantics.semantics_error_code == err::Code::GSF_NO_ROOT_RULE)
 
             delete syntax.schema;
             delete semantics.schema;
@@ -615,7 +791,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("text_of and list", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -623,7 +799,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  key = text_of(key)\n"
                 "  raw = text_of()\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -640,9 +816,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             delete semantics.schema;
         })
 
-        qb_test("shaped nodes keep their cst", {
+        qb_test("shaped nodes keep their span", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -655,7 +831,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  name = text_of(name)\n"
                 "  value = text_of(value)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -669,7 +845,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             main_file << "int main(int argc, char* argv[]) {" << std::endl;
             main_file << "  auto ast = mylang::build(argv[1]);" << std::endl;
             main_file << "  for (const auto& it : ast.all_nodes()) {" << std::endl;
-            main_file << "    std::cout << it->rule() << ' ' << it->cst->start << ':' << it->cst->end << std::endl;" << std::endl;
+            main_file << "    std::cout << it->rule() << ' ' << it->span.start << ':' << it->span.end << std::endl;" << std::endl;
             main_file << "  }" << std::endl;
             main_file << "  return 0;" << std::endl;
             main_file << "}" << std::endl;
@@ -689,7 +865,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("JSON", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -698,7 +874,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  key = text_of(key)\n"
                 "  index = value_of(2)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -732,7 +908,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("value_of and exists", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -741,7 +917,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  key = text_of(key)\n"
                 "  index = value_of(2)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -762,7 +938,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("choice", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -772,7 +948,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "    flag: 4\n"
                 "  })\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -789,7 +965,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("choice enums do not collide", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -808,7 +984,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "    off: 6\n"
                 "  })\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -827,7 +1003,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("shaper", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  entries[] = #Entry(entry)\n"
@@ -840,7 +1016,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  name = text_of(name)\n"
                 "  raw = text_of(raw)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -858,9 +1034,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("ruleset", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -886,14 +1062,14 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("variant", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "[Config]:\n"
                 "  pick = #Entry(entry[1]) | #Entry(entry)\n"
                 "Entry:\n"
                 "  key = text_of(key)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -914,9 +1090,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("map", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema);
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })
@@ -934,7 +1110,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
         qb_test("comments", {
             auto syntax = write_syntax("mylang");
-            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
             auto semantics = write_semantics("mylang", *syntax.schema,
                 "// Sandbox.\n"
                 "\n"
@@ -945,7 +1121,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 "  // the key text\n"
                 "  key = text_of(key)\n"
             );
-            qb_assert_or(semantics.code == 0, {
+            qb_assert_or(semantics.code == err::Code::OK, {
                 delete syntax.schema;
                 delete semantics.schema;
             })

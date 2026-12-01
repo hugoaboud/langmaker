@@ -236,7 +236,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Parent term", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n kind = text_of(^.animal)\n");
-            qb_assert_or(res.code == semantics::res_t::Code::OK, { delete syntax; })
+            qb_assert_or(res.code == err::Code::OK, { delete syntax; })
             const auto& rule = *res.schema->root;
             const auto prop = rule.props.find("kind");
             qb_assert_or(prop != rule.props.end(), { delete res.schema; delete syntax; })
@@ -253,7 +253,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Invalid GSF, must fail", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "Box\n");
-            qb_assert_or(res.code == semantics::res_t::Code::SYNTAX_ERROR, {
+            qb_assert_or(res.code == err::Code::GSF_SYNTAX_ERROR, {
                 delete res.schema;
                 delete syntax;
             })
@@ -264,7 +264,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Missing root rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "Animal:\n type = text_of()\n");
-            qb_assert_or(res.code == semantics::res_t::Code::NO_ROOT_RULE, {
+            qb_assert_or(res.code == err::Code::GSF_NO_ROOT_RULE, {
                 delete res.schema;
                 delete syntax;
             })
@@ -275,7 +275,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Invalid CST rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(box)\n");
-            qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_RULE, {
+            qb_assert_or(res.code == err::Code::GSF_INVALID_CST_RULE, {
                 delete res.schema;
                 delete syntax;
             })
@@ -286,7 +286,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Invalid CST term", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(2)\n");
-            qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_TERM, {
+            qb_assert_or(res.code == err::Code::GSF_INVALID_CST_TERM, {
                 delete res.schema;
                 delete syntax;
             })
@@ -297,7 +297,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Missing AST rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\n");
-            qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
+            qb_assert_or(res.code == err::Code::GSF_MISSING_RULE, {
                 delete res.schema;
                 delete syntax;
             })
@@ -308,7 +308,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Missing ruleset rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n animals[] = #Animal(animal)\nAnimal<\n Cat: 0\n Dog: 1\n>\n");
-            qb_assert_or(res.code == semantics::res_t::Code::MISSING_RULE, {
+            qb_assert_or(res.code == err::Code::GSF_MISSING_RULE, {
                 delete res.schema;
                 delete syntax;
             })
@@ -324,7 +324,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Animal:\n"
                 " type = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -362,7 +362,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 " map{} = {0} text_of()\n"
                 " optmap{}? = {0} text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -402,7 +402,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Animal:\n"
                 " type = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -422,6 +422,34 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             delete syntax;
         })
 
+        qb_test("Reference transformer", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " first = ref<Animal.type>(1)\n"
+                "Animal:\n"
+                " type = text_of()\n"
+            );
+            qb_assert_or(res.code == err::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const auto& transform = res.schema->root->props.at("first").variant.transforms.front();
+            qb_assert(transform.index() == 5)
+
+            const auto& reference = std::get<semantics::RefTransform>(transform);
+            qb_assert(reference.path.size() == 2)
+            qb_assert(reference.path[0] == "Animal")
+            qb_assert(reference.path[1] == "type")
+            qb_assert(reference.selector.terms.size() == 1)
+            qb_assert(reference.selector.terms[0].index == 1)
+            qb_assert(reference.to_str() == "ref<Animal.type>(1)")
+
+            delete res.schema;
+            delete syntax;
+        })
+
         qb_test("Variants", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax,
@@ -430,7 +458,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Animal:\n"
                 " type = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -447,7 +475,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("Selector path", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Zoo]:\n size = text_of(animal[1].b.2.c[3])\n");
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -481,7 +509,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Animal:\n"
                 " type = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -519,7 +547,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Dog:\n"
                 " name = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -559,7 +587,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Bird:\n"
                 " name = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -598,7 +626,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Cat:\n"
                 " name = text_of()\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::INVALID_CST_RULE, {
+            qb_assert_or(res.code == err::Code::GSF_INVALID_CST_RULE, {
                 delete res.schema;
                 delete syntax;
             })
@@ -618,7 +646,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "Animal:\n"
                 " type = text_of() // the matched text\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -640,7 +668,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 " type = text_of()\n"
                 "??\n"
             );
-            qb_assert_or(res.code == semantics::res_t::Code::SYNTAX_ERROR, {
+            qb_assert_or(res.code == err::Code::GSF_SYNTAX_ERROR, {
                 delete res.schema;
                 delete syntax;
             })
@@ -658,7 +686,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
                 "??\n",
                 false
             );
-            qb_assert_or(res.code == semantics::res_t::Code::OK, {
+            qb_assert_or(res.code == err::Code::OK, {
                 delete res.schema;
                 delete syntax;
             })
@@ -676,7 +704,7 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             const std::string def = "[Root]:\n  raw = text_of()\n\nBroken line\n";
             auto res = semantics::build(*syntax, def);
-            qb_assert(res.code == semantics::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.code == err::Code::GSF_SYNTAX_ERROR)
             qb_assert(res.errors.size() > 0)
             qb_assert(res.errors.front().kind == diag::Error::Kind::CST)
 
@@ -693,10 +721,10 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("missing rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Root]:\n  raw = #Missing(animal)\n");
-            qb_assert(res.code == semantics::res_t::Code::MISSING_RULE)
+            qb_assert(res.code == err::Code::GSF_MISSING_RULE)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Missing AST rule 'Missing'")
+            qb_assert(res.errors[0].message() == "Missing AST rule 'Missing'")
             qb_assert(res.errors[0].pos == diag::NO_POSITION)
             delete syntax;
         })
@@ -704,20 +732,20 @@ qb_suite(test_semantics_parser, "semantics > parser", {
         qb_test("invalid cst rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "[Root]:\n  raw = text_of(missing)\n");
-            qb_assert(res.code == semantics::res_t::Code::INVALID_CST_RULE)
+            qb_assert(res.code == err::Code::GSF_INVALID_CST_RULE)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Invalid CST rule 'missing'")
+            qb_assert(res.errors[0].message() == "Invalid CST rule 'missing'")
             delete syntax;
         })
 
         qb_test("missing root rule", {
             auto syntax = build_syntax(PARSER_SYNTAX);
             auto res = semantics::build(*syntax, "Animal:\n type = text_of()\n");
-            qb_assert(res.code == semantics::res_t::Code::NO_ROOT_RULE)
+            qb_assert(res.code == err::Code::GSF_NO_ROOT_RULE)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Missing root rule, mark one with [brackets]")
+            qb_assert(res.errors[0].message() == "Missing root rule, mark one with [brackets]")
             delete syntax;
         })
     })

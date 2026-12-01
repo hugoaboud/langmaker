@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include "diag.h"
+#include "errors.h"
 
 namespace syntax {
 
@@ -55,15 +56,8 @@ namespace syntax {
     typedef std::unordered_map<std::string, Rule> Schema;
 
     struct res_t {
-        enum Code {
-            OK = 0x00,
-            UNEXPECTED_EOF,
-            UNEXPECTED_EOL,
-            EMPTY_RULE,
-            EMPTY_LITERAL,
-            EMPTY_CHARMAP,
-            NO_GRAMMAR_RULE
-        } code;
+        typedef err::Code Code;
+        const Code code;
         const syntax::Schema* schema = nullptr;
         const diag::Errors errors;
     };

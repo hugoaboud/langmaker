@@ -286,7 +286,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
         if (name == "grammar") {
             // a document nothing could be read from still has to say so
             ss << "if (children.size() == 0 && errors.size() == 0) {" << std::endl;
-            ss << "  errors.push_back({ .code = CSTError::Code::REQUIRED_TERM, .pos = start, .pi = 0, .ti = 0, .message = \"grammar is required\" });" << std::endl;
+            ss << "  errors.push_back({ .code = err::Code::CST_REQUIRED_TERM, .pos = start, .pi = 0, .ti = 0, .ref = \"grammar\" });" << std::endl;
             ss << "}" << std::endl;
         }
     }
@@ -350,7 +350,8 @@ static void check_terms(const syntax::Schema& schema, diag::Errors& errors, cons
 
         errors.push_back({
             .kind = diag::Error::Kind::AST,
-            .message = "Invalid CST rule '" + term.content + "' referenced by '" + rule + "'"
+            .code = err::Code::EBNF_INVALID_CST_RULE,
+            .refs = { term.content, rule }
         });
         return;
     }
@@ -358,10 +359,10 @@ static void check_terms(const syntax::Schema& schema, diag::Errors& errors, cons
 
 syntax::writer::res_t syntax::write_parser(std::string langname, std::string def, const syntax::writer::Config& config) {
     auto res = syntax::parse(def);
-    if (res.code != syntax::res_t::Code::OK) {
+    if (res.code != err::Code::OK) {
         delete res.schema;
         return {
-            .code = syntax::writer::res_t::Code::SYNTAX_ERROR,
+            .code = err::Code::EBNF_SYNTAX_ERROR,
             .syntax_error_code = res.code,
             .errors = res.errors
         };
@@ -370,9 +371,9 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     if (!res.schema->contains("grammar")) {
         delete res.schema;
         return {
-            .code = syntax::writer::res_t::Code::NO_GRAMMAR_RULE,
-            .syntax_error_code = 0,
-            .errors = {{ .kind = diag::Error::Kind::AST, .message = "Missing 'grammar' rule" }}
+            .code = err::Code::EBNF_NO_GRAMMAR_RULE,
+            .syntax_error_code = err::Code::OK,
+            .errors = { diag::ast_error(err::Code::EBNF_NO_GRAMMAR_RULE) }
         };
     }
 
@@ -385,8 +386,8 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     if (errors.size() > 0) {
         delete res.schema;
         return {
-            .code = syntax::writer::res_t::Code::INVALID_CST_RULE,
-            .syntax_error_code = 0,
+            .code = err::Code::EBNF_INVALID_CST_RULE,
+            .syntax_error_code = err::Code::OK,
             .errors = errors
         };
     }
@@ -449,9 +450,8 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
         cpp << "  if (node_ptr == nullptr) return {" << std::endl;
         cpp << "    .kind = CSTNode::Kind::GRAMMAR," << std::endl;
         cpp << "    .errors = {{" << std::endl;
-        cpp << "      .code = Error::PARSING_FAILED," << std::endl;
+        cpp << "      .code = err::Code::CST_PARSING_FAILED," << std::endl;
         cpp << "      .pos = 0," << std::endl;
-        cpp << "      .message = \"Parsing failed\"," << std::endl;
         cpp << "    }}" << std::endl;
         cpp << "  };" << std::endl;
     }
@@ -464,8 +464,8 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     cpp << "}" << std::endl;
 
     return {
-        .code = syntax::writer::res_t::Code::OK,
-        .syntax_error_code = 0,
+        .code = err::Code::OK,
+        .syntax_error_code = err::Code::OK,
         .schema = res.schema,
         .header = header.str(),
         .cpp = cpp.str()

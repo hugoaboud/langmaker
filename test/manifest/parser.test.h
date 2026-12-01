@@ -23,7 +23,7 @@ qb_suite(test_manifest_parser, "manifest > parser", {
 
         qb_test("name, version, author and languages", {
             auto res = manifest::build(MANIFEST_DEF);
-            qb_assert(res.code == manifest::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->name == "Langmaker")
             qb_assert(res.schema->version == "1.0.0")
             qb_assert(res.schema->author == "Hugo Aboud")
@@ -85,7 +85,7 @@ qb_suite(test_manifest_parser, "manifest > parser", {
                 "\n"
                 "    file_ext: tiny\n"
             );
-            qb_assert(res.code == manifest::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.schema->version == "2.0.0")
             qb_assert(res.schema->languages[0].file_ext == "tiny")
             delete res.schema;
@@ -102,46 +102,46 @@ qb_suite(test_manifest_parser, "manifest > parser", {
 
         qb_test("missing name, must fail", {
             auto res = manifest::build("version: 1.0.0\nauthor: A\nlanguages:\n  X:\n    file_ext: x\n");
-            qb_assert(res.code == manifest::res_t::Code::MISSING_NAME)
+            qb_assert(res.code == err::Code::LMNFT_MISSING_NAME)
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].message == "Missing 'name' in the manifest")
+            qb_assert(res.errors[0].message() == "Missing 'name' in the manifest")
         })
 
         qb_test("missing version, must fail", {
             auto res = manifest::build("name: X\nauthor: A\nlanguages:\n  X:\n    file_ext: x\n");
-            qb_assert(res.code == manifest::res_t::Code::MISSING_VERSION)
-            qb_assert(res.errors[0].message == "Missing 'version' in the manifest")
+            qb_assert(res.code == err::Code::LMNFT_MISSING_VERSION)
+            qb_assert(res.errors[0].message() == "Missing 'version' in the manifest")
         })
 
         qb_test("missing author, must fail", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nlanguages:\n  X:\n    file_ext: x\n");
-            qb_assert(res.code == manifest::res_t::Code::MISSING_AUTHOR)
-            qb_assert(res.errors[0].message == "Missing 'author' in the manifest")
+            qb_assert(res.code == err::Code::LMNFT_MISSING_AUTHOR)
+            qb_assert(res.errors[0].message() == "Missing 'author' in the manifest")
         })
 
         qb_test("unknown top level field, must fail", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nauthor: A\nlicense: MIT\nlanguages:\n  X:\n    file_ext: x\n");
-            qb_assert(res.code == manifest::res_t::Code::UNKNOWN_FIELD)
-            qb_assert(res.errors[0].message == "Unknown field 'license' in the manifest")
+            qb_assert(res.code == err::Code::LMNFT_UNKNOWN_FIELD)
+            qb_assert(res.errors[0].message() == "Unknown field 'license' in the manifest")
         })
 
         qb_test("unknown language field, must fail", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nauthor: A\nlanguages:\n  X:\n    file_ext: x\n    color: red\n");
-            qb_assert(res.code == manifest::res_t::Code::UNKNOWN_FIELD)
-            qb_assert(res.errors[0].message == "Unknown field 'color' of language 'X'")
+            qb_assert(res.code == err::Code::LMNFT_UNKNOWN_FIELD)
+            qb_assert(res.errors[0].message() == "Unknown field 'color' of language 'X'")
         })
 
         qb_test("no language, must fail", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nauthor: A\nlanguages:\n");
-            qb_assert(res.code != manifest::res_t::Code::OK)
+            qb_assert(res.code != err::Code::OK)
             qb_assert(res.schema == nullptr)
         })
 
         qb_test("a language needs a file extension", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nauthor: A\nlanguages:\n  X:\n    syntax: x.ebnf\n");
-            qb_assert(res.code == manifest::res_t::Code::MISSING_FILE_EXT)
-            qb_assert(res.errors[0].message == "Language 'X' has no 'file_ext'")
+            qb_assert(res.code == err::Code::LMNFT_MISSING_FILE_EXT)
+            qb_assert(res.errors[0].message() == "Language 'X' has no 'file_ext'")
         })
 
         qb_test("two languages cannot claim one extension", {
@@ -149,8 +149,8 @@ qb_suite(test_manifest_parser, "manifest > parser", {
                 "name: X\nversion: 1.0.0\nauthor: A\n"
                 "languages:\n  One:\n    file_ext: x\n  Two:\n    file_ext: x\n"
             );
-            qb_assert(res.code == manifest::res_t::Code::DUPLICATE_FILE_EXT)
-            qb_assert(res.errors[0].message == "Duplicate file extension 'x' of language 'Two'")
+            qb_assert(res.code == err::Code::LMNFT_DUPLICATE_FILE_EXT)
+            qb_assert(res.errors[0].message() == "Duplicate file extension 'x' of language 'Two'")
         })
 
         qb_test("two languages with one id, must fail", {
@@ -158,21 +158,21 @@ qb_suite(test_manifest_parser, "manifest > parser", {
                 "name: X\nversion: 1.0.0\nauthor: A\n"
                 "languages:\n  Two:\n    file_ext: a\n  two:\n    file_ext: b\n"
             );
-            qb_assert(res.code == manifest::res_t::Code::DUPLICATE_LANGUAGE)
+            qb_assert(res.code == err::Code::LMNFT_DUPLICATE_LANGUAGE)
         })
 
         qb_test("a semantics without a syntax, must fail", {
             auto res = manifest::build("name: X\nversion: 1.0.0\nauthor: A\nlanguages:\n  X:\n    file_ext: x\n    semantics: x.gsf\n");
-            qb_assert(res.code == manifest::res_t::Code::SEMANTICS_WITHOUT_SYNTAX)
-            qb_assert(res.errors[0].message == "Language 'X' has a semantics but no syntax")
+            qb_assert(res.code == err::Code::LMNFT_SEMANTICS_WITHOUT_SYNTAX)
+            qb_assert(res.errors[0].message() == "Language 'X' has a semantics but no syntax")
         })
 
         qb_test("a manifest without languages, must fail", {
             const std::string def = "name: X\nversion: 1.0.0\nauthor: A\n";
             auto res = manifest::build(def);
-            qb_assert(res.code == manifest::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.code == err::Code::LMNFT_SYNTAX_ERROR)
             qb_assert(res.errors.size() > 0)
-            qb_assert(res.errors.back().message == "Parsing stopped here, the manifest is incomplete")
+            qb_assert(res.errors.back().message() == "Parsing stopped here, the manifest is incomplete")
         })
     })
 })

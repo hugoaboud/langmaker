@@ -19,4 +19,4 @@ cd ../..
 # a project builds one CLI for every language it declares
 CLI=$(ls tmp/cfg/build/*-cli | head -1)
 
-valgrind -s --leak-check=full "./$CLI" cfg "$(cat examples/cfg/examples/example.cfg)"
+valgrind -s --leak-check=full "./$CLI" cfg "$(cat examples/cfg/examples/simple.cfg)"

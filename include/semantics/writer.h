@@ -1,5 +1,7 @@
 #pragma once
 
+#include "errors.h"
+
 #include "syntax/parser.h"
 #include "semantics/parser.h"
 
@@ -8,12 +10,9 @@ namespace semantics {
     namespace writer {
 
         struct res_t {
-            const enum Code {
-                OK = 0x00,
-                SEMANTICS_ERROR,
-                NO_GRAMMAR_RULE
-            } code;
-            const uint8_t semantics_error_code;
+            typedef err::Code Code;
+            const Code code;
+            const err::Code semantics_error_code = err::Code::OK;
             
             const semantics::Schema* schema;
             const std::string header;

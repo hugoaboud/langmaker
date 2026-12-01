@@ -34,7 +34,7 @@ static std::string run_parser(const std::string& langname, const std::string& eb
         .on_error = syntax::writer::Config::OnError::CONTINUE,
         .header_path = langname + ".h"
     });
-    if (parser.code != syntax::writer::res_t::Code::OK) {
+    if (parser.code != err::Code::OK) {
         delete parser.schema;
         return "GRAMMAR ERROR";
     }
@@ -67,7 +67,7 @@ static std::string run_parser(const std::string& langname, const std::string& eb
     main_file << "  std::vector<CSTError> errors;\n";
     main_file << "  cst.collect_errors(errors);\n";
     main_file << "  std::cout << \"end \" << cst.end << \"/\" << def.size() << std::endl;\n";
-    main_file << "  for (const auto& it : errors) std::cout << it.pos << \": \" << it.message << std::endl;\n";
+    main_file << "  for (const auto& it : errors) std::cout << it.pos << \": \" << it.message() << std::endl;\n";
     main_file << "  return 0;\n";
     main_file << "}\n";
     main_file.close();
@@ -91,7 +91,7 @@ qb_suite(test_syntax_writer, "syntax > writer", {
                 "mylang",
                 "grammar ::= 'hello'"
             );
-            qb_assert_or(syntax.code == 0, {
+            qb_assert_or(syntax.code == err::Code::OK, {
                 delete syntax.schema;
             })
             delete syntax.schema;
@@ -104,7 +104,7 @@ qb_suite(test_syntax_writer, "syntax > writer", {
                 "mylang",
                 "grammar ::= [abc]"
             );
-            qb_assert_or(syntax.code == 0, {
+            qb_assert_or(syntax.code == err::Code::OK, {
                 delete syntax.schema;
             })
             delete syntax.schema;
@@ -117,7 +117,7 @@ qb_suite(test_syntax_writer, "syntax > writer", {
                 "mylang",
                 "grammar ::= ('a' 'b')"
             );
-            qb_assert_or(syntax.code == 0, {
+            qb_assert_or(syntax.code == err::Code::OK, {
                 delete syntax.schema;
             })
             delete syntax.schema;
@@ -130,7 +130,7 @@ qb_suite(test_syntax_writer, "syntax > writer", {
                 "mylang",
                 "grammar ::= 'a' | 'b'"
             );
-            qb_assert_or(syntax.code == 0, {
+            qb_assert_or(syntax.code == err::Code::OK, {
                 delete syntax.schema;
             })
             delete syntax.schema;
@@ -143,7 +143,7 @@ qb_suite(test_syntax_writer, "syntax > writer", {
                 "mylang",
                 "greet ::= 'hello'\ngrammar ::= greet"
             );
-            qb_assert_or(syntax.code == 0, {
+            qb_assert_or(syntax.code == err::Code::OK, {
                 delete syntax.schema;
             })
             delete syntax.schema;
@@ -155,34 +155,34 @@ qb_suite(test_syntax_writer, "syntax > writer", {
 
         qb_test("missing grammar rule", {
             auto res = syntax::write_parser("mylang", "rule ::= 'a'\n");
-            qb_assert(res.code == syntax::writer::res_t::Code::NO_GRAMMAR_RULE)
+            qb_assert(res.code == err::Code::EBNF_NO_GRAMMAR_RULE)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Missing 'grammar' rule")
+            qb_assert(res.errors[0].message() == "Missing 'grammar' rule")
             delete res.schema;
         })
 
         qb_test("invalid rule reference", {
             auto res = syntax::write_parser("mylang", "grammar ::= a+\na ::= missing\n");
-            qb_assert(res.code == syntax::writer::res_t::Code::INVALID_CST_RULE)
+            qb_assert(res.code == err::Code::EBNF_INVALID_CST_RULE)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
-            qb_assert(res.errors[0].message == "Invalid CST rule 'missing' referenced by 'a'")
+            qb_assert(res.errors[0].message() == "Invalid CST rule 'missing' referenced by 'a'")
             delete res.schema;
         })
 
         qb_test("invalid rule reference inside a group", {
             auto res = syntax::write_parser("mylang", "grammar ::= a+\na ::= 'x' (missing | 'y')\n");
-            qb_assert(res.code == syntax::writer::res_t::Code::INVALID_CST_RULE)
-            qb_assert(res.errors[0].message == "Invalid CST rule 'missing' referenced by 'a'")
+            qb_assert(res.code == err::Code::EBNF_INVALID_CST_RULE)
+            qb_assert(res.errors[0].message() == "Invalid CST rule 'missing' referenced by 'a'")
             delete res.schema;
         })
 
         qb_test("syntax errors are reported", {
             auto res = syntax::write_parser("mylang", "grammar ::= 'x");
-            qb_assert(res.code == syntax::writer::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.code == err::Code::EBNF_SYNTAX_ERROR)
             qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].message == "Unexpected end of file, the last rule is incomplete")
+            qb_assert(res.errors[0].message() == "Unexpected end of file, the last rule is incomplete")
             delete res.schema;
         })
     })

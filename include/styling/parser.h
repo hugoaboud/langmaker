@@ -6,6 +6,7 @@
 #include <vector>
 #include "cst.h"
 #include "diag.h"
+#include "errors.h"
 #include "semantics/parser.h"
 #include "syntax/parser.h"
 
@@ -59,26 +60,30 @@ namespace lss {
 
     struct Assignment {
         const enum Scope {
-            SYNTAX = 0x00,
-            SEMANTICS,
+            /** The selector is an ast selector: a rule, then the props it holds. */
+            SEMANTICS = 0x00,
             /** TextMate patterns: the selector is a regular expression. */
             REGEX
         } scope;
         /**
-            The selector, from the outermost parent to the styled node:
-            `assign.key` is the `key` node inside an `assign` node, and a single
-            element is a node of any parent. A `regex` assignment holds one
-            element, the pattern.
+            The selector: the ast rule it starts at, then the props that lead to
+            the styled node, e.g. `Type.name`. A single element styles the whole
+            node. A `regex` assignment holds one element, the pattern.
         */
         const std::vector<std::string> path;
         /** A `regex` key that was written between quotes: a pattern, as written. */
         const bool quoted = false;
+        /**
+            The selector was written `ref<Type>`: it styles the references that
+            resolved to a `Type`, not the nodes of the tree. The `path` holds the
+            type it names, and nothing else.
+        */
+        const bool reference = false;
         const std::string type;
         const std::vector<std::string> modifiers;
 
         const char* scope_str() const {
             switch (this->scope) {
-                case Scope::SYNTAX: return "syntax";
                 case Scope::SEMANTICS: return "semantics";
                 case Scope::REGEX: return "regex";
             }
@@ -92,6 +97,7 @@ namespace lss {
                 if (out.size() > 0) out += '.';
                 out += it;
             }
+            if (this->reference) out = "ref<" + out + '>';
             return out;
         }
 
@@ -135,17 +141,8 @@ namespace lss {
     };
 
     struct res_t {
-        const enum Code {
-            OK = 0x00,
-            SYNTAX_ERROR,
-            DUPLICATE_TERM,
-            DUPLICATE_ASSIGNMENT,
-            EMPTY_ASSIGNMENT,
-            MISSING_TYPE,
-            MISSING_MODIFIER,
-            MISSING_SYNTAX_TERM,
-            MISSING_SEMANTICS_TERM
-        } code;
+        typedef err::Code Code;
+        const Code code;
         const Schema* schema = nullptr;
         const diag::Errors errors;
     };

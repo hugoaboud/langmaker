@@ -63,11 +63,13 @@ static const std::string write_package(const vscode::Extension& extension) {
     const std::string id = vscode::extension_id(extension.name);
     const std::string display = extension.display.size() > 0 ? extension.display : capitalize(extension.name);
     const std::string version = extension.version.size() > 0 ? extension.version : DEFAULT_VERSION;
-    const std::string publisher = extension.publisher.size() > 0 ? vscode::extension_id(extension.publisher) : id;
+    // the author is written as the manifest has it, not as an id
+    const std::string publisher = extension.publisher.size() > 0 ? extension.publisher : id;
 
     std::ostringstream ss;
     ss << "{" << std::endl;
     ss << "  \"name\": \"" << id << "\"," << std::endl;
+    ss << "  \"icon\": \"docs/logo.png\"," << std::endl;
     ss << "  \"displayName\": \"" << json_escape(display) << "\"," << std::endl;
     ss << "  \"description\": \"" << json_escape(display) << " language support\"," << std::endl;
     ss << "  \"version\": \"" << version << "\"," << std::endl;
@@ -138,12 +140,35 @@ static const std::string write_package(const vscode::Extension& extension) {
         if (!language.parser || language.style.types.size() == 0) continue;
         ss << "      \"[" << json_escape(language.name) << "]\": { \"editor.semanticHighlighting.enabled\": true }," << std::endl;
     }
+    // The types of the `regex` assignments are colored by the TextMate grammar,
+    // so their colors are TextMate rules; the types and modifiers of the
+    // `semantics` assignments are colored by the parser, so theirs are rules of
+    // the semantic tokens
+    ss << "      \"editor.tokenColorCustomizations\": {" << std::endl;
+    ss << "        \"textMateRules\": [";
+    std::vector<std::string> scopes;
+    bool first_scope = true;
+    for (const auto& language : extension.languages) {
+        for (const auto& rule : lss::semantic_colors(language.style, lss::Assignment::Scope::REGEX)) {
+            if (!push_unique(scopes, rule.selector)) continue;
+            ss << (first_scope ? "" : ",") << std::endl;
+            first_scope = false;
+            ss << "          {" << std::endl;
+            ss << "            \"scope\": \"" << json_escape(rule.selector) << "\"," << std::endl;
+            ss << "            \"settings\": " << rule.value << std::endl;
+            ss << "          }";
+        }
+    }
+    if (!first_scope) ss << std::endl << "        ";
+    ss << "]" << std::endl;
+    ss << "      }," << std::endl;
+
     ss << "      \"editor.semanticTokenColorCustomizations\": {" << std::endl;
     ss << "        \"rules\": {";
     std::vector<std::string> selectors;
     bool first = true;
     for (const auto& language : extension.languages) {
-        for (const auto& rule : lss::semantic_colors(language.style)) {
+        for (const auto& rule : lss::semantic_colors(language.style, lss::Assignment::Scope::SEMANTICS)) {
             if (!push_unique(selectors, rule.selector)) continue;
             ss << (first ? "" : ",") << std::endl;
             first = false;
@@ -163,7 +188,8 @@ static const std::string write_manifest(const vscode::Extension& extension) {
     const std::string id = vscode::extension_id(extension.name);
     const std::string display = extension.display.size() > 0 ? extension.display : capitalize(extension.name);
     const std::string version = extension.version.size() > 0 ? extension.version : DEFAULT_VERSION;
-    const std::string publisher = extension.publisher.size() > 0 ? vscode::extension_id(extension.publisher) : id;
+    // the author is written as the manifest has it, not as an id
+    const std::string publisher = extension.publisher.size() > 0 ? extension.publisher : id;
 
     std::ostringstream ss;
     ss << "<?xml version=\"1.0\" encoding=\"utf-8\"?>" << std::endl;
@@ -239,7 +265,7 @@ const EXTENSION = __EXTENSION__;
 const DEBOUNCE_MS = 250;
 
 const CST_KINDS = ["GRAMMAR", "LITERAL", "GROUP", "RULE"];
-const AST_ERROR_KINDS = ["syntax", "semantics"];
+
 
 let channel = null;
 const languages = [];
@@ -343,6 +369,13 @@ class Offsets {
     byteOf(position) {
         return this.toByte(this.charOf(position));
     }
+
+    // an error of a tree knows the line and the column it happened at
+    byteAt(line, column) {
+        if (line <= 0) return 0;
+        if (line > this.charLines.length) return this.bytes;
+        return this.toByte(Math.min(this.charLines[line - 1] + column - 1, this.chars));
+    }
 }
 
 class State {
@@ -438,8 +471,8 @@ class Language {
         }
 
         const state = new State(version, text, offsets, kind, root, nodes, errors);
+        // the ast keeps no cst: a language is colored by its ast and its patterns
         if (kind === "cst") state.cstNodes = nodes;
-        else if (root !== null && root.cst() !== null) this.collectCstNodes(root.cst(), 0, [], state.cstNodes, []);
         return state;
     }
 
@@ -449,16 +482,15 @@ class Language {
     collectAstNodes(root, path, nodes, errors) {
         const rule = root.rule();
         const chain = path.concat(rule);
-        const cst = root.cst();
 
         nodes.push({
             rule: rule,
             kind: "AST",
-            start: cst === null ? -1 : cst.start,
-            end: cst === null ? -1 : cst.end,
+            start: root.start(),
+            end: root.end(),
             path: chain,
             ast: root,
-            cst: cst
+            ref: root.isRef() ? root.refTarget() : null
         });
 
         const children = root.children();
@@ -473,7 +505,7 @@ class Language {
         try {
             for (let i = 0; i < list.size(); i++) {
                 const error = list.get(i);
-                errors.push({ kind: name_of(error.kind, AST_ERROR_KINDS) || "syntax", pos: error.pos, message: error.message });
+                errors.push({ kind: "ast", pos: -1, line: error.line, column: error.column, code: error.code, message: error.message });
             }
         }
         finally {
@@ -487,7 +519,7 @@ class Language {
         try {
             for (let i = 0; i < list.size(); i++) {
                 const error = list.get(i);
-                errors.push({ kind: "cst", pos: error.pos, message: error.message });
+                errors.push({ kind: "cst", pos: error.pos, line: 0, column: 0, code: error.code, message: error.message });
             }
         }
         finally {
@@ -640,11 +672,12 @@ class Language {
         const list = [];
         const seen = new Set();
         for (const error of state.errors) {
-            const key = error.pos + ":" + error.message;
+            const key = error.code + ":" + error.line + ":" + error.column + ":" + error.pos + ":" + error.message;
             if (seen.has(key)) continue;
             seen.add(key);
 
-            const start = Math.max(0, Math.min(error.pos, state.offsets.bytes));
+            const pos = error.pos >= 0 ? error.pos : state.offsets.byteAt(error.line, error.column);
+            const start = Math.max(0, Math.min(pos, state.offsets.bytes));
             const end = Math.min(Math.max(state.offsets.lineEnd(start) + 1, start + 1), state.offsets.bytes);
             const severity = error.kind === "semantics" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
             const item = new vscode.Diagnostic(state.offsets.range(start, end), error.message, severity);
@@ -657,23 +690,13 @@ class Language {
 
     // > semantic tokens
 
-    // The longest selector a node matches wins, so `assign` styles every `assign`
-    // node, `block.assign` only the ones inside a `block`.
-    assignment_of(assignments, path) {
-        for (let i = 0; i < path.length; i++) {
-            const found = assignments[path.slice(i).join(".")];
-            if (found !== undefined) return found;
-        }
-        return undefined;
-    }
-
     /*
         A node often starts with the whitespace that precedes it, and can span
         several lines: the token covers one line, from the first character the
         node really holds. That is what an editor can show for a semantic token.
     */
     token_of(state, node, assignment) {
-        if (node.start < 0 || node.end <= node.start) return null;
+        if (node.start === undefined || node.end === undefined || node.end <= node.start) return null;
         const type = this.legend.types.indexOf(assignment.type);
         // a modifier-only assignment has no token type to attach to
         if (type < 0) return null;
@@ -698,40 +721,29 @@ class Language {
     }
 
     /*
-        Semantics first: an ast node styled by a `semantics` assignment keeps its
-        cst, so `syntax` does not style that cst node again. Every other cst node
-        is styled by `syntax`, which is what gives a language without semantics
-        its colors, and what styles the parts of a document the ast does not name.
+        A `semantics` selector starts at a rule and walks the props below it:
+        `Type.name` styles the `name` prop of every `Type`, a single term styles
+        the whole node, and `ref<Type>` the references that resolved to a `Type`.
+        Nothing else is styled by the ast — the parts of a document the ast does
+        not name are colored by the textmate patterns of the `regex` assignments.
     */
     tokens(document) {
         const state = this.stateFor(document);
-        if (state === null) return [];
+        if (state === null || state.kind !== "ast") return [];
 
         const all = this.style !== null && this.style.assignments !== undefined ? this.style.assignments : {};
-        const semantics = state.kind === "ast" ? (all.semantics || {}) : {};
-        const syntax = all.syntax || {};
+        const semantics = all.semantics || {};
 
         const items = [];
-        const styled = new Set();
-
-        for (const node of state.nodes) {
-            const assignment = this.assignment_of(semantics, node.path || [node.rule]);
-            if (assignment === undefined) continue;
-            const item = this.token_of(state, node, assignment);
-            if (item === null) continue;
-            item.order = items.length;
-            items.push(item);
-            if (node.cst !== null && node.cst !== undefined) styled.add(this.key_of(node.cst));
-        }
-
-        for (const node of state.cstNodes) {
-            if (styled.has(this.key_of(node.cst))) continue;
-            const assignment = this.assignment_of(syntax, node.path || []);
-            if (assignment === undefined) continue;
-            const item = this.token_of(state, node, assignment);
-            if (item === null) continue;
-            item.order = items.length;
-            items.push(item);
+        for (const selector of Object.keys(semantics)) {
+            const assignment = semantics[selector];
+            const styled = this.styled_nodes(state, selector);
+            for (const node of styled) {
+                const item = this.token_of(state, node, assignment);
+                if (item === null) continue;
+                item.order = items.length;
+                items.push(item);
+            }
         }
 
         const resolved = this.resolve_overlaps(items);
@@ -750,8 +762,59 @@ class Language {
         return data;
     }
 
-    key_of(cst) {
-        return cst.start + ":" + cst.end + ":" + cst.rule;
+    // The spans a selector styles: the nodes it names itself, the props it walks
+    // to, or the references that resolved to the node it names.
+    styled_nodes(state, selector) {
+        // `ref<Type>` styles the references that resolved to a `Type`
+        if (selector.length > 5 && selector.startsWith("ref<") && selector.endsWith(">")) {
+            const rule = selector.substring(4, selector.length - 1).trim();
+            const refs = [];
+            for (const node of state.nodes) {
+                if (node.ref === null || node.ref === undefined) continue;
+                if (node.ref.rule() !== rule) continue;
+                refs.push(node);
+            }
+            return refs;
+        }
+
+        const path = selector.split(".");
+        const out = [];
+        if (path.length === 1) {
+            // a single term names the node itself
+            for (const node of state.nodes) {
+                if (node.rule !== path[0]) continue;
+                out.push(node);
+            }
+            return out;
+        }
+
+        const props = [];
+        for (const node of state.nodes) {
+            if (node.rule !== path[0]) continue;
+            this.collectProps(node.ast, path, 1, props);
+        }
+        return props;
+    }
+
+    // The props a selector walks, from the node it starts at to the styled one.
+    collectProps(node, path, index, out) {
+        if (node === null || node === undefined) return;
+        const props = node.props();
+        try {
+            for (let i = 0; i < props.size(); i++) {
+                const prop = props.get(i);
+                if (prop.key !== path[index]) continue;
+                if (index + 1 === path.length) {
+                    out.push(prop);
+                    continue;
+                }
+                if (!prop.node) continue;
+                this.collectProps(this.module.propNode(node, i), path, index + 1, out);
+            }
+        }
+        finally {
+            props.delete();
+        }
     }
 
     /*
@@ -815,27 +878,55 @@ class Language {
 
     // > hover
 
+    // The node the document was parsed into, and where the cursor is in it.
+    state_at(document, position) {
+        const uri = document.uri.toString();
+        let state = this.states.get(uri);
+        if (state === undefined) {
+            // the document was not parsed yet: parse it once, then answer
+            // every request from the tree kept in memory
+            this.open(document);
+            state = this.states.get(uri);
+            if (state === undefined || state.root === null) return null;
+        }
+
+        const byte = state.offsets.byteOf(position);
+        let best = null;
+        for (const node of state.nodes) {
+            if (node.start < 0 || byte < node.start || byte >= node.end) continue;
+            if (best === null || (node.end - node.start) <= (best.end - best.start)) best = node;
+        }
+        if (best === null || best.start >= best.end) return null;
+        return { state: state, node: best };
+    }
+
+    /*
+        A reference points at the node it resolved to, so following it is a
+        matter of asking the tree: the declaration is where that node starts.
+    */
+    provideDefinition(document, position) {
+        if (!this.config.ast) return undefined;
+        try {
+            const at = this.state_at(document, position);
+            if (at === null || at.node.ref === null || at.node.ref === undefined) return undefined;
+            const start = at.node.ref.start();
+            const end = at.node.ref.end();
+            return new vscode.Location(document.uri, at.state.offsets.range(start, end));
+        }
+        catch (error) {
+            log("ERROR while resolving the definition of '" + document.uri.toString() + "': " + error);
+            return undefined;
+        }
+    }
+
     provideHover(document, position) {
         if (!this.config.parser) return undefined;
         try {
-            const uri = document.uri.toString();
-            let state = this.states.get(uri);
-            if (state === undefined) {
-                // the document was not parsed yet: parse it once, then answer
-                // every hover from the tree kept in memory
-                this.open(document);
-                state = this.states.get(uri);
-                if (state === undefined || state.root === null) return undefined;
-            }
+            const at = this.state_at(document, position);
+            if (at === null) return undefined;
 
-            const byte = state.offsets.byteOf(position);
-            let best = null;
-            for (const node of state.nodes) {
-                if (node.start < 0 || byte < node.start || byte >= node.end) continue;
-                if (best === null || (node.end - node.start) <= (best.end - best.start)) best = node;
-            }
-            if (best === null || best.start >= best.end) return undefined;
-
+            const state = at.state;
+            const best = at.node;
             if (best.tooltip === undefined) best.tooltip = tooltip(state, best);
             return new vscode.Hover(new vscode.MarkdownString(best.tooltip), state.offsets.range(best.start, best.end));
         }
@@ -868,8 +959,8 @@ function tooltip(state, node) {
         lines.push(title);
     }
 
-    if (node.cst !== undefined && node.cst !== null) {
-        lines.push("CST of `" + escape(name) + "`:\n```\n" + trim(node.cst.toStr(state.text)) + "\n```");
+    if (node.ref !== undefined && node.ref !== null) {
+        lines.push("Refers to `" + escape(node.ref.rule()) + "`");
     }
     if (node.ast !== undefined && node.ast !== null) {
         lines.push("AST of `" + escape(name) + "`:\n```\n" + trim(node.ast.toStr()) + "\n```");
@@ -915,8 +1006,19 @@ async function activate(context) {
             )
         );
 
-        // both trees are styled: the ast nodes by `semantics`, the cst nodes by
-        // `syntax`, so a language without semantics still gets its colors
+        // a reference points at the node it resolved to, so the editor can jump
+        // from it to the declaration it names
+        if (config.ast) {
+            context.subscriptions.push(
+                vscode.languages.registerDefinitionProvider(
+                    { language: config.id },
+                    { provideDefinition: (document, position) => language.provideDefinition(document, position) }
+                )
+            );
+        }
+
+        // the ast nodes are styled by the `semantics` assignments, and a language
+        // without an ast is colored by the textmate patterns of `regex` only
         if (language.legend.types.length > 0) {
             context.subscriptions.push(
                 vscode.languages.registerDocumentSemanticTokensProvider(
@@ -975,13 +1077,13 @@ module.exports = { activate, deactivate };
 vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     if (vscode::extension_id(extension.name).size() == 0) {
         return {
-            .code = vscode::res_t::Code::INVALID_LANGNAME,
+            .code = err::Code::VSCODE_INVALID_LANGNAME,
             .files = {}
         };
     }
     if (extension.languages.size() == 0) {
         return {
-            .code = vscode::res_t::Code::NO_LANGUAGES,
+            .code = err::Code::VSCODE_NO_LANGUAGES,
             .files = {}
         };
     }
@@ -1013,7 +1115,7 @@ vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     files.push_back({ .path = "[Content_Types].xml", .content = write_content_types() });
 
     return {
-        .code = vscode::res_t::Code::OK,
+        .code = err::Code::OK,
         .files = files
     };
 }

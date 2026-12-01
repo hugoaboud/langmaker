@@ -49,7 +49,7 @@ void print_errors(const std::string& path, const std::string& input, const diag:
         return a.pos < b.pos;
     });
     sorted.erase(std::unique(sorted.begin(), sorted.end(), [](const diag::Error& a, const diag::Error& b) {
-        return a.pos == b.pos && a.message == b.message;
+        return a.pos == b.pos && a.message() == b.message();
     }), sorted.end());
 
     std::cout << " - Errors:" << std::endl;
@@ -61,15 +61,18 @@ void print_errors(const std::string& path, const std::string& input, const diag:
             break;
         }
 
-        if (it.pos == diag::NO_POSITION) {
-            std::cout << "     " << path << " (" << it.kind_str() << ") " << it.message << std::endl;
+        if (!it.located()) {
+            std::cout << "     " << path << " (" << it.kind_str() << ") " << it.message() << std::endl;
             continue;
         }
 
-        const auto location = diag::locate(input, it.pos);
+        // an error of a tree knows its line and column, one of the text is a position
+        const auto location = it.pos == diag::NO_POSITION
+            ? diag::Location{ .line = it.line, .column = it.column }
+            : diag::locate(input, it.pos);
         const auto line = diag::line_text(input, location.line);
 
-        std::cout << "     " << path << ':' << location.line << ':' << location.column << " (" << it.kind_str() << ") " << it.message << std::endl;
+        std::cout << "     " << path << ':' << location.line << ':' << location.column << " (" << it.kind_str() << ") " << it.message() << std::endl;
         std::cout << "       " << line << std::endl;
         std::cout << "       " << std::string(location.column > 0 ? location.column - 1 : 0, ' ') << '^' << std::endl;
     }
@@ -138,20 +141,20 @@ static bool build_style(const std::string& dir, const manifest::Language& info, 
     }
 
     auto style = lss::build(lss_def);
-    if (style.code != lss::res_t::Code::OK) {
+    if (style.code != err::Code::OK) {
         std::cout << "ERROR: Failed parsing LSS." << std::endl;
-        std::cout << " - LSS error code:" << +style.code << std::endl;
+        std::cout << " - LSS error code:" << err::name(style.code) << std::endl;
         print_errors(lss_path, lss_def, style.errors);
         delete style.schema;
         return false;
     }
 
     auto written = lss::write_regex_style(id, *style.schema);
-    for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message << std::endl;
+    for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message() << std::endl;
 
-    if (written.code != lss::writer::res_t::Code::OK) {
+    if (written.code != err::Code::OK) {
         std::cout << "ERROR: Failed generating the style files." << std::endl;
-        std::cout << " - Style error code:" << +written.code << std::endl;
+        std::cout << " - Style error code:" << err::name(written.code) << std::endl;
         print_errors(lss_path, lss_def, written.errors);
         delete style.schema;
         return false;
@@ -191,10 +194,10 @@ static bool build_language(const std::string& dir, const manifest::Language& inf
     std::cout << " - Generating syntax parser from EBNF" << std::endl;
     auto syntax = syntax::write_parser(ns, ebnf, { .header_path = id + ".h" });
 
-    if (syntax.code != syntax::writer::res_t::Code::OK) {
+    if (syntax.code != err::Code::OK) {
         std::cout << "ERROR: Failed parsing EBNF." << std::endl;
-        std::cout << " - Parser error code:" << +syntax.code << std::endl;
-        std::cout << " - EBNF error code:" << +syntax.syntax_error_code << std::endl;
+        std::cout << " - Parser error code:" << err::name(syntax.code) << std::endl;
+        std::cout << " - EBNF error code:" << err::name(syntax.syntax_error_code) << std::endl;
         print_errors(syntax_path, ebnf, syntax.errors);
         delete syntax.schema;
         return false;
@@ -221,10 +224,10 @@ static bool build_language(const std::string& dir, const manifest::Language& inf
             .header_path = id + ".h"
         }));
 
-        if (semantics->code != semantics::writer::res_t::Code::OK) {
+        if (semantics->code != err::Code::OK) {
             std::cout << "ERROR: Failed parsing GSF." << std::endl;
-            std::cout << " - Parser error code:" << +semantics->code << std::endl;
-            std::cout << " - GSF error code:" << +semantics->semantics_error_code << std::endl;
+            std::cout << " - Parser error code:" << err::name(semantics->code) << std::endl;
+            std::cout << " - GSF error code:" << err::name(semantics->semantics_error_code) << std::endl;
             print_errors(gsf_path, gsf, semantics->errors);
             delete semantics->schema;
             delete syntax.schema;
@@ -255,9 +258,9 @@ static bool build_language(const std::string& dir, const manifest::Language& inf
             ? lss::build(*syntax.schema, *semantics->schema, lss_def)
             : lss::build(lss_def));
 
-        if (style->code != lss::res_t::Code::OK) {
+        if (style->code != err::Code::OK) {
             std::cout << "ERROR: Failed parsing LSS." << std::endl;
-            std::cout << " - LSS error code:" << +style->code << std::endl;
+            std::cout << " - LSS error code:" << err::name(style->code) << std::endl;
             print_errors(lss_path, lss_def, style->errors);
             delete style->schema;
             if (semantics.has_value()) delete semantics->schema;
@@ -268,11 +271,11 @@ static bool build_language(const std::string& dir, const manifest::Language& inf
         // a parsed language derives its patterns from the EBNF
         auto written = lss::write_style(id, *style->schema, *syntax.schema);
 
-        for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message << std::endl;
+        for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message() << std::endl;
 
-        if (written.code != lss::writer::res_t::Code::OK) {
+        if (written.code != err::Code::OK) {
             std::cout << "ERROR: Failed generating the style files." << std::endl;
-            std::cout << " - Style error code:" << +written.code << std::endl;
+            std::cout << " - Style error code:" << err::name(written.code) << std::endl;
             print_errors(lss_path, lss_def, written.errors);
             delete style->schema;
             if (semantics.has_value()) delete semantics->schema;
@@ -322,7 +325,7 @@ static void write_language_files(const std::string& dir, const BuiltLanguage& la
 
     auto module = wasm::write_module(language.ns, *language.semantics->schema, { .header_path = language.id + ".h" });
 
-    if (module.code != wasm::res_t::Code::OK) {
+    if (module.code != err::Code::OK) {
         std::cout << "WARNING: Failed generating the wasm module of '" << language.id << "'" << std::endl;
         return;
     }
@@ -361,22 +364,19 @@ static void write_cli_body(std::ostream& file, const BuiltLanguage& language) {
 
     if (language.has_semantics()) {
         file << "  const auto ast = " << language.ns << "::build(input);" << std::endl;
+        // the errors of the text are handed to the nodes they belong to, so the
+        // tree holds every error of the document
         file << "  const auto errors = ast.all_errors();" << std::endl;
         file << "  for (const auto& it : errors) std::cerr << it.to_str() << std::endl;" << std::endl;
         file << std::endl;
-        file << "  // errors are never copied up the ast, so the cst errors are read where they are" << std::endl;
-        file << "  std::vector<CSTError> cst_errors;" << std::endl;
-        file << "  if (ast.cst != nullptr) ast.cst->collect_errors(cst_errors);" << std::endl;
-        file << "  for (const auto& it : cst_errors) std::cerr << \"error at \" << it.pos << \" (SYNTAX): \" << it.message << std::endl;" << std::endl;
-        file << std::endl;
         file << "  std::cout << (json ? ast.to_json() : ast.to_str()) << std::endl;" << std::endl;
-        file << "  return (errors.size() + cst_errors.size()) > 0 ? 1 : 0;" << std::endl;
+        file << "  return errors.size() > 0 ? 1 : 0;" << std::endl;
     }
     else {
         file << "  const CSTNode cst = " << language.ns << "::parse(input);" << std::endl;
         file << "  std::vector<CSTError> errors;" << std::endl;
         file << "  cst.collect_errors(errors);" << std::endl;
-        file << "  for (const auto& it : errors) std::cerr << \"error at \" << it.pos << " << "\" (SYNTAX): \" << it.message << std::endl;" << std::endl;
+        file << "  for (const auto& it : errors) std::cerr << \"error at \" << it.pos << " << "\" (SYNTAX): \" << it.message() << std::endl;" << std::endl;
         file << std::endl;
         file << "  std::cout << (json ? cst.to_json(input) : cst.to_str(input)) << std::endl;" << std::endl;
         file << "  return errors.size() > 0 ? 1 : 0;" << std::endl;
@@ -754,9 +754,9 @@ static void write_extension(const std::string& dir, const manifest::Schema& sche
         .languages = entries
     });
 
-    if (extension.code != vscode::res_t::Code::OK) {
+    if (extension.code != err::Code::OK) {
         std::cout << "ERROR: Failed generating the VSCode extension." << std::endl;
-        std::cout << " - Extension error code:" << +extension.code << std::endl;
+        std::cout << " - Extension error code:" << err::name(extension.code) << std::endl;
         return;
     }
 
@@ -806,9 +806,9 @@ int main(int argc, char* argv[]) {
 
     auto manifest = manifest::build(manifest_def);
 
-    if (manifest.code != manifest::res_t::Code::OK) {
+    if (manifest.code != err::Code::OK) {
         std::cout << "ERROR: Failed parsing the manifest." << std::endl;
-        std::cout << " - Manifest error code:" << +manifest.code << std::endl;
+        std::cout << " - Manifest error code:" << err::name(manifest.code) << std::endl;
         print_errors(manifest_path, manifest_def, manifest.errors);
         delete manifest.schema;
         return -1;

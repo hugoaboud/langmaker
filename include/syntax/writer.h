@@ -1,5 +1,7 @@
 #pragma once
 
+#include "errors.h"
+
 #include "syntax/parser.h"
 
 namespace syntax {
@@ -7,13 +9,9 @@ namespace syntax {
     namespace writer {
 
         struct res_t {
-            const enum Code {
-                OK = 0x00,
-                SYNTAX_ERROR,
-                NO_GRAMMAR_RULE,
-                INVALID_CST_RULE
-            } code;
-            const uint8_t syntax_error_code = 0;
+            typedef err::Code Code;
+            const Code code;
+            const err::Code syntax_error_code = err::Code::OK;
             
             const syntax::Schema* schema = nullptr;
             const std::string header = {};

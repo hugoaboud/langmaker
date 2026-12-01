@@ -6,6 +6,7 @@
 #include <vector>
 #include "cst.h"
 #include "diag.h"
+#include "errors.h"
 
 namespace manifest {
 
@@ -64,19 +65,8 @@ namespace manifest {
     };
 
     struct res_t {
-        const enum Code {
-            OK = 0x00,
-            SYNTAX_ERROR,
-            MISSING_NAME,
-            MISSING_VERSION,
-            MISSING_AUTHOR,
-            NO_LANGUAGE,
-            DUPLICATE_LANGUAGE,
-            DUPLICATE_FILE_EXT,
-            MISSING_FILE_EXT,
-            SEMANTICS_WITHOUT_SYNTAX,
-            UNKNOWN_FIELD
-        } code;
+        typedef err::Code Code;
+        const Code code;
         const Schema* schema = nullptr;
         const diag::Errors errors;
     };

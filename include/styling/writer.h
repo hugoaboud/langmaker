@@ -1,5 +1,7 @@
 #pragma once
 
+#include "errors.h"
+
 #include <string>
 #include <vector>
 #include "syntax/parser.h"
@@ -10,11 +12,8 @@ namespace lss {
     namespace writer {
 
         struct res_t {
-            const enum Code {
-                OK = 0x00,
-                UNSUPPORTED_SYNTAX_TERM,
-                NO_REGEX_PATTERN
-            } code;
+            typedef err::Code Code;
+            const Code code;
             const std::string grammar;
             const std::string json;
             const diag::Errors errors;
@@ -29,8 +28,16 @@ namespace lss {
         const std::string value;
     };
 
-    /** Colors of the types and modifiers, as semantic token selectors. */
-    const std::vector<ColorRule> semantic_colors(const Schema& style);
+    /**
+        Colors of the types and modifiers that the assignments of a scope use: a
+        type no assignment of that scope names is not colored, so a type of a
+        `regex` assignment and a type of a `semantics` assignment are colored in
+        the place where they are used.
+
+        A `semantics` selector is a semantic token selector (`Type`, `*.modifier`),
+        a `regex` one is the TextMate scope of the type or of the modifier.
+    */
+    const std::vector<ColorRule> semantic_colors(const Schema& style, const Assignment::Scope scope);
 
     /**
         Style files of a language with a syntax: a `regex` assignment holding a

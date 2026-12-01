@@ -75,6 +75,7 @@ static const std::string EMSCRIPTEN_BIND_STUB =
     "struct value_object {\n"
     "  value_object(const char*) {}\n"
     "  template <typename M> value_object& field(const char*, M T::*) { return *this; }\n"
+    "  template <typename M> value_object& field(const char*, M T::*, policy) { return *this; }\n"
     "};\n"
     "\n"
     "template <typename T, typename B = void>\n"
@@ -100,11 +101,11 @@ static const bool wasm_contains(const std::string& haystack, const std::string& 
 
 // Placeholders used when a fixture fails, so the suite can keep running
 static const semantics::writer::res_t wasm_no_semantics() {
-    return semantics::writer::res_t{ .code = semantics::writer::res_t::Code::SEMANTICS_ERROR, .semantics_error_code = 0, .schema = nullptr, .header = "", .cpp = "" };
+    return semantics::writer::res_t{ .code = err::Code::GSF_SEMANTICS_ERROR, .semantics_error_code = err::Code::OK, .schema = nullptr, .header = "", .cpp = "" };
 }
 
 static const wasm::res_t wasm_no_module() {
-    return wasm::res_t{ .code = wasm::res_t::Code::NO_ROOT_RULE, .cpp = "", .ts = "" };
+    return wasm::res_t{ .code = err::Code::WASM_NO_ROOT_RULE, .cpp = "", .ts = "" };
 }
 
 /*
@@ -125,19 +126,19 @@ qb_suite(test_wasm_writer, "wasm > writer", {
     qb_describe("Fixtures", {
 
         qb_test("EBNF", {
-            qb_assert(syntax.code == syntax::writer::res_t::Code::OK)
+            qb_assert(syntax.code == err::Code::OK)
         })
 
         qb_test("GSF", {
-            qb_assert(semantics.code == semantics::writer::res_t::Code::OK)
+            qb_assert(semantics.code == err::Code::OK)
         })
 
         qb_test("Module", {
-            qb_assert(module.code == wasm::res_t::Code::OK)
+            qb_assert(module.code == err::Code::OK)
         })
     })
 
-    if (module.code != wasm::res_t::Code::OK) {
+    if (module.code != err::Code::OK) {
         delete syntax.schema;
         delete semantics.schema;
         return;
@@ -148,7 +149,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         qb_test("CST", {
             qb_assert(wasm_contains(module.cpp, "class_<CSTNode>(\"CSTNode\")"))
             qb_assert(wasm_contains(module.cpp, "enum_<CSTNode::Kind>(\"CSTKind\")"))
-            qb_assert(wasm_contains(module.cpp, "value_object<CSTError>(\"CSTError\")"))
+            qb_assert(wasm_contains(module.cpp, "value_object<FlatError>(\"FlatError\")"))
             qb_assert(wasm_contains(module.cpp, "register_vector<CSTNode*>(\"CSTNodeVector\")"))
             qb_assert(wasm_contains(module.cpp, ".function(\"children\", &cst_children)"))
             qb_assert(wasm_contains(module.cpp, ".function(\"toJson\", &cst_to_json)"))
@@ -160,7 +161,10 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.cpp, ".function(\"toJson\", +[](const ASTNode& node) -> std::string { return node.to_json(); })"))
             qb_assert(wasm_contains(module.cpp, ".function(\"hasErrors\", +[](const ASTNode& node) -> bool { return node.has_errors(); })"))
             qb_assert(wasm_contains(module.cpp, ".function(\"allErrors\", &ast_all_errors)"))
-            qb_assert(wasm_contains(module.cpp, "value_object<ASTError>(\"ASTError\")"))
+            qb_assert(wasm_contains(module.cpp, "std::vector<FlatError> ast_all_errors(const ASTNode& node)"))
+            qb_assert(wasm_contains(module.cpp, ".function(\"refTarget\", +[](const ASTNode& node) -> ASTNode*"))
+            qb_assert(wasm_contains(module.cpp, "std::vector<WasmProp> props_of(const ASTNode& node)"))
+            qb_assert(wasm_contains(module.cpp, "function(\"propNode\", &prop_node_at, allow_raw_pointers())"))
         })
 
         qb_test("Rules", {
@@ -219,7 +223,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
 
         qb_test("bindings", {
             auto cst = wasm::write_cst_module("wlang");
-            qb_assert(cst.code == wasm::res_t::Code::OK)
+            qb_assert(cst.code == err::Code::OK)
             qb_assert(wasm_contains(cst.cpp, "auto* cst = new CSTNode(wlang::parse(input));"))
             qb_assert(wasm_contains(cst.cpp, "cst_set_parents(*cst);"))
             qb_assert(wasm_contains(cst.cpp, "class_<CSTNode>(\"CSTNode\")"))
@@ -241,10 +245,10 @@ qb_suite(test_wasm_writer, "wasm > writer", {
                 .ast_ns = "wlang_ast",
                 .ast_from_cst = true
             });
-            qb_assert(ast.code == wasm::res_t::Code::OK)
-            qb_assert(wasm_contains(ast.cpp, "auto cst = std::make_shared<CSTNode>(wlang::parse(input));"))
-            qb_assert(wasm_contains(ast.cpp, "auto* ast = new wlang_ast::Config(*cst, input);"))
-            qb_assert(wasm_contains(ast.cpp, "ast->cst_owner = cst;"))
+            qb_assert(ast.code == err::Code::OK)
+            qb_assert(wasm_contains(ast.cpp, "CSTNode cst = wlang::parse(input);"))
+            qb_assert(wasm_contains(ast.cpp, "auto* ast = new wlang_ast::Config(cst, input);"))
+            qb_assert(wasm_contains(ast.cpp, "ast::link_refs(*ast);"))
             qb_assert(wasm_contains(ast.cpp, "class_<wlang_ast::Config, base<ASTNode>>(\"Config\")"))
         })
     })
@@ -262,8 +266,11 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         qb_test("AST", {
             qb_assert(wasm_contains(module.ts, "export interface ASTNode {"))
             qb_assert(wasm_contains(module.ts, "hasErrors(): boolean;"))
-            qb_assert(wasm_contains(module.ts, "errors(): Vector<ASTError>;"))
-            qb_assert(wasm_contains(module.ts, "allErrors(): Vector<ASTError>;"))
+            qb_assert(wasm_contains(module.ts, "errors(): Vector<FlatError>;"))
+            qb_assert(wasm_contains(module.ts, "props(): Vector<FlatProp>;"))
+            qb_assert(wasm_contains(module.ts, "export interface FlatProp {"))
+            qb_assert(wasm_contains(module.ts, "refTarget(): ASTNode | null;"))
+            qb_assert(wasm_contains(module.ts, "allErrors(): Vector<FlatError>;"))
         })
 
         qb_test("Rules", {
@@ -295,6 +302,44 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.ts, "parse(input: string): Config;"))
             qb_assert(wasm_contains(module.ts, "parseCst(input: string): CSTNode;"))
             qb_assert(wasm_contains(module.ts, "export default async function load(module: string = \"./wlang.mjs\"): Promise<Wlang> {"))
+        })
+    })
+
+    qb_describe("References", {
+
+        // a language with a reference prop and a list of references: both hold
+        // ast nodes, and the module registers their vector once
+        qb_test("A single and a list of references", {
+            auto ref_syntax = syntax::write_parser("rlang", WASM_SYNTAX);
+            qb_assert_or(ref_syntax.code == err::Code::OK, { delete ref_syntax.schema; })
+            auto ref_semantics = semantics::write_parser("rlang", *ref_syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  point = ref<Entry.key>(value)\n"
+                "  points[] = ref<Entry.key>(value)\n"
+            );
+            qb_assert_or(ref_semantics.code == err::Code::OK, {
+                delete ref_syntax.schema;
+                delete ref_semantics.schema;
+            })
+
+            auto ref_module = wasm::write_module("rlang", *ref_semantics.schema);
+            qb_assert(ref_module.code == err::Code::OK)
+
+            const std::string& cpp = ref_module.cpp;
+            // one registration, however many ref props the language has
+            const size_t first = cpp.find("register_vector<ASTNode*>(\"ASTNodeVector\")");
+            qb_assert(first != std::string::npos)
+            qb_assert(cpp.find("register_vector<ASTNode*>(\"ASTNodeVector\")", first + 1) == std::string::npos)
+
+            qb_assert(wasm_contains(cpp, ".function(\"point\", &rlang_entry_point, allow_raw_pointers())"))
+            qb_assert(wasm_contains(cpp, "std::vector<ASTNode*> rlang_entry_points(const rlang::Entry& node)"))
+            qb_assert(wasm_contains(ref_module.ts, "points(): Vector<ASTNode>;"))
+
+            delete ref_syntax.schema;
+            delete ref_semantics.schema;
         })
     })
 

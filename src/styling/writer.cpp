@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -220,8 +221,8 @@ const std::string write_json(const lss::Schema& style) {
     ss << "  }," << std::endl;
 
     ss << "  \"assignments\": {" << std::endl;
-    for (size_t scope = 0; scope < 3; scope++) {
-        ss << "    \"" << (scope == 0 ? "syntax" : scope == 1 ? "semantics" : "regex") << "\": {";
+    for (size_t scope = 0; scope < 2; scope++) {
+        ss << "    \"" << (scope == 0 ? "semantics" : "regex") << "\": {";
         bool first = true;
         for (const auto& it : style.assignments) {
             if ((size_t) it.scope != scope) continue;
@@ -235,7 +236,7 @@ const std::string write_json(const lss::Schema& style) {
             ss << "]}";
         }
         if (!first) ss << std::endl << "    ";
-        ss << (scope == 2 ? "}" : "},") << std::endl;
+        ss << (scope == 1 ? "}" : "},") << std::endl;
     }
     ss << "  }" << std::endl;
 
@@ -268,20 +269,50 @@ const std::string write_semantic_settings(const lss::Params& params) {
     return ss.str();
 }
 
-const std::vector<lss::ColorRule> lss::semantic_colors(const lss::Schema& style) {
+// A TextMate rule takes its settings as an object, where a semantic token rule
+// also takes a bare color
+const std::string write_textmate_settings(const lss::Params& params) {
+    const std::string value = write_semantic_settings(params);
+    if (value.size() == 0 || value.front() == '{') return value;
+    return "{ \"foreground\": " + value + " }";
+}
+
+const std::vector<lss::ColorRule> lss::semantic_colors(const lss::Schema& style, const lss::Assignment::Scope scope) {
     std::vector<lss::ColorRule> rules;
 
+    std::vector<std::string> type_names;
+    std::vector<std::string> modifier_names;
+    for (const auto& assignment : style.assignments) {
+        if (assignment.scope != scope) continue;
+        if (assignment.type.size() > 0 && std::find(type_names.begin(), type_names.end(), assignment.type) == type_names.end()) {
+            type_names.push_back(assignment.type);
+        }
+        for (const auto& modifier : assignment.modifiers) {
+            if (std::find(modifier_names.begin(), modifier_names.end(), modifier) == modifier_names.end()) {
+                modifier_names.push_back(modifier);
+            }
+        }
+    }
+
+    const auto write_settings = [scope](const lss::Params& params) {
+        return scope == Assignment::SEMANTICS ? write_semantic_settings(params) : write_textmate_settings(params);
+    };
+
     for (const auto& type : style.types) {
+        if (std::find(type_names.begin(), type_names.end(), type.name) == type_names.end()) continue;
         if (color_of(type.params) == nullptr && style_of(type.params).size() == 0) continue;
-        rules.push_back({ .selector = type.name, .value = write_semantic_settings(type.params) });
+        rules.push_back({ .selector = type.name, .value = write_settings(type.params) });
     }
 
     for (const auto& modifier : style.modifiers) {
+        if (std::find(modifier_names.begin(), modifier_names.end(), modifier.name) == modifier_names.end()) continue;
         auto params = modifier.params;
         if (color_of(params) == nullptr && style_of(params).size() == 0) {
             params.push_back({ .key = "italic", .value = "true" });
         }
-        rules.push_back({ .selector = "*." + modifier.name, .value = write_semantic_settings(params) });
+        // a TextMate scope has no modifiers: the modifier is a scope of its own
+        const std::string selector = scope == Assignment::SEMANTICS ? "*." + modifier.name : modifier.name;
+        rules.push_back({ .selector = selector, .value = write_settings(params) });
     }
 
     return rules;
@@ -300,20 +331,20 @@ static std::string pattern_of(const lss::Assignment& assignment, const syntax::S
     if (assignment.quoted) return assignment.name();
 
     if (syntax == nullptr) {
-        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Cannot derive a regex for '" + assignment.name() + "' of '" + assignment.to_str() + "', the language has no syntax" });
+        warnings.push_back(diag::ast_error(err::Code::LSS_NO_SYNTAX, { assignment.name(), assignment.to_str() }));
         return "";
     }
 
     auto rule = syntax->find(assignment.name());
     if (rule == syntax->end()) {
-        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Missing syntax term '" + assignment.name() + "' referenced by '" + assignment.to_str() + "'" });
+        warnings.push_back(diag::ast_error(err::Code::LSS_MISSING_SYNTAX_TERM, { assignment.name(), assignment.to_str() }));
         return "";
     }
 
     std::vector<std::string> stack = {assignment.name()};
     auto regex = regex_of_terms(rule->second.terms, *syntax, stack);
     if (!regex.ok || regex.text.size() == 0) {
-        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Cannot build a regex for syntax term '" + assignment.name() + "', it is recursive" });
+        warnings.push_back(diag::ast_error(err::Code::LSS_RECURSIVE_TERM, { assignment.name() }));
         return "";
     }
     return regex.text;
@@ -326,7 +357,7 @@ static lss::writer::res_t write_patterns(const std::string& langname, const lss:
     for (const auto& it : style.assignments) {
         if (it.scope != lss::Assignment::Scope::REGEX) continue;
         if (it.type.size() == 0) {
-            warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "A 'regex' assignment needs a type: '" + it.to_str() + "'" });
+            warnings.push_back(diag::ast_error(err::Code::LSS_REGEX_WITHOUT_TYPE, { it.to_str() }));
             continue;
         }
 
@@ -338,16 +369,16 @@ static lss::writer::res_t write_patterns(const std::string& langname, const lss:
     // a language without a parser is styled by its patterns only
     if (patterns.size() == 0 && syntax == nullptr) {
         return {
-            .code = lss::writer::res_t::Code::NO_REGEX_PATTERN,
+            .code = err::Code::LSS_NO_REGEX_PATTERN,
             .grammar = "",
             .json = "",
-            .errors = {{ .kind = diag::Error::Kind::AST, .message = "No LSS 'regex' assignment declares a pattern" }},
+            .errors = { diag::ast_error(err::Code::LSS_NO_REGEX_PATTERN) },
             .warnings = warnings
         };
     }
 
     return {
-        .code = lss::writer::res_t::Code::OK,
+        .code = err::Code::OK,
         .grammar = write_grammar(langname, patterns),
         .json = write_json(style),
         .warnings = warnings

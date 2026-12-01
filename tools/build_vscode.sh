@@ -9,6 +9,9 @@ rm -rf tools/langmaker.vsix
 cd tools/vscode
 sh build.sh
 
+mkdir docs
+cp ../../docs/*.png docs
+
 cd ..
 
 # codium --extensionDevelopmentPath=/home/aboud/git/langmaker/tools/vscode/ ~/git/langmaker/schema
@@ -16,4 +19,4 @@ cd ..
 mv vscode extension
 zip -r langmaker.vsix extension
 rm -rf extension
-codium --install langmaker.vsix
+codium --install-extension langmaker.vsix

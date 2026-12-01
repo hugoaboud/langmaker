@@ -25,7 +25,7 @@
   color: #d19a66
 }
 
-#operator {
+#keyword {
   color: #c678dd
 }
 
@@ -35,5 +35,5 @@ regex {
   "\[[^\]\n]*\]": regexp
   "#x[0-9A-Fa-f]+": enum
   "[0-9]+": number
-  "::=|[|?*+]": operator
+  "::=|[|?*+]": keyword
 }

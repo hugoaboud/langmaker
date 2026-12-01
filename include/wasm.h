@@ -1,15 +1,15 @@
 #pragma once
 
+#include "errors.h"
+
 #include <string>
 #include "semantics/parser.h"
 
 namespace wasm {
 
     struct res_t {
-        const enum Code {
-            OK = 0x00,
-            NO_ROOT_RULE
-        } code;
+        typedef err::Code Code;
+        const Code code;
 
         const std::string cpp;
         const std::string ts;

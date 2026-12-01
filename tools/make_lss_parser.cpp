@@ -30,8 +30,8 @@ int main() {
 
     if (parser.code != syntax::writer::res_t::Code::OK) {
         std::cout << "ERROR: Failed parsing EBNF." << std::endl;
-        std::cout << " - Parser error code:" << +parser.code << std::endl;
-        std::cout << " - Syntax error code:" << +parser.syntax_error_code << std::endl;
+        std::cout << " - Parser error code:" << err::name(parser.code) << std::endl;
+        std::cout << " - Syntax error code:" << err::name(parser.syntax_error_code) << std::endl;
         return -1;
     }
 

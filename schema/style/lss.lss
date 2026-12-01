@@ -1,16 +1,16 @@
 // Style sheet for the LSS notation, the styling of a langmaker language.
 //
-// LSS is the only meta grammar with an AST, so it is styled both from its
-// syntax (rules of `schema/lss.ebnf`) and from its semantics (the nodes built
-// by `schema/lss.gsf`).
+// LSS has an AST, so it is styled from its semantics (the nodes built by
+// `schema/lss.gsf`) and, for what the AST does not name, from the TextMate
+// patterns of its `regex` block.
 
 #comment {
   color: #7f848e
   italic: true
 }
 
-#hexcode {
-  color: #79c3a3
+#regex {
+  color: #9873d0
 }
 
 #number {
@@ -33,19 +33,13 @@
   color: #8599c2
 }
 
-syntax {
-  number: number
-}
-
-regex {
-  "#[0-9A-Fa-f]+": hexcode
-}
-
 semantics {
   TypeDecl: identifier
   ModifierDecl: identifier [modifier]
-  AssignDecl: operator
-  Param: property
-  AssignParam: property
-  ModifierRef: identifier
+  AssignDecl.scope: operator
+  TypeParam.key: property
+  ModifierParam.key: property
+  AssignParam.key: regex
+  ref<TypeDecl>: identifier
+  ref<ModifierDecl>: identifier
 }

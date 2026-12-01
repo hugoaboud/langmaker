@@ -1,7 +1,6 @@
 // Style sheet for the manifest notation, `.langmaker`.
 //
-// The manifest is parsed, so it is styled from its syntax (the rules of
-// `schema/lmnft.ebnf`) and from its semantics (the nodes built by
+// The manifest is parsed, so it is styled from its semantics (the nodes built by
 // `schema/lmnft.gsf`). Numbers are not a rule of the grammar, they are found by
 // a pattern.
 
@@ -25,14 +24,10 @@
   bold: true
 }
 
-syntax {
-  key: property
-  value: string
-  lname: declaration
-}
-
 semantics {
-  Language: declaration [section]
+  Field.key: property
+  Field.value: string
+  Language.name: declaration [section]
 }
 
 regex {

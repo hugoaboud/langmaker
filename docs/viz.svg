@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="210mm"
+   height="297mm"
+   viewBox="0 0 210 297"
+   version="1.1"
+   id="svg5"
+   sodipodi:docname="viz.svg"
+   inkscape:version="1.2.2 (b0a8486541, 2022-12-01)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview7"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     showgrid="false"
+     inkscape:zoom="0.9532634"
+     inkscape:cx="407.02286"
+     inkscape:cy="301.59555"
+     inkscape:window-width="1920"
+     inkscape:window-height="1011"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1" />
+  <defs
+     id="defs2">
+    <linearGradient
+       inkscape:collect="always"
+       id="linearGradient985">
+      <stop
+         style="stop-color:#10161e;stop-opacity:1;"
+         offset="0"
+         id="stop981" />
+      <stop
+         style="stop-color:#12343e;stop-opacity:1;"
+         offset="1"
+         id="stop983" />
+    </linearGradient>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient985"
+       id="linearGradient987"
+       x1="118.99612"
+       y1="114.75917"
+       x2="118.99612"
+       y2="64.759171"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="translate(-13.99612,-31.767241)" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient985"
+       id="linearGradient2306"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(0.26666668,0,0,0.80000003,71.772531,51.219093)"
+       x1="118.99612"
+       y1="114.75917"
+       x2="118.99612"
+       y2="64.759171" />
+  </defs>
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <rect
+       style="fill:url(#linearGradient987);fill-opacity:1;stroke-width:0.0924361"
+       id="rect294"
+       width="150"
+       height="50"
+       x="30"
+       y="32.991928"
+       rx="6.4108777"
+       ry="6.4108777" />
+    <g
+       id="g2125"
+       transform="translate(-12.985701,-32.996535)">
+      <text
+         xml:space="preserve"
+         style="font-weight:bold;font-size:6.47713px;font-family:'AR PL UKai CN';-inkscape-font-specification:'AR PL UKai CN Bold';fill:#ffcc67;fill-opacity:1;stroke-width:0.204003"
+         x="102.25598"
+         y="98.033081"
+         id="text1816"><tspan
+           sodipodi:role="line"
+           id="tspan1814"
+           style="font-style:italic;font-variant:normal;font-weight:normal;font-stretch:normal;font-family:System-ui;-inkscape-font-specification:'System-ui Italic';fill:#ffcc67;fill-opacity:1;stroke-width:0.204003"
+           x="102.25598"
+           y="98.033081">langmaker</tspan></text>
+      <g
+         id="g2114"
+         style="fill:#6cc193;fill-opacity:1"
+         transform="matrix(0.77033424,0,0,0.77033424,25.215507,19.72133)">
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+           id="rect2078"
+           width="3.0420446"
+           height="3.0420446"
+           x="109.86999"
+           y="81.351707" />
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+           id="rect2082"
+           width="3.0420446"
+           height="3.0420446"
+           x="109.86999"
+           y="87.435799" />
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+           id="rect2090"
+           width="3.0420446"
+           height="3.0420446"
+           x="115.95408"
+           y="81.351707" />
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+           id="rect2094"
+           width="3.0420446"
+           height="3.0420446"
+           x="115.95408"
+           y="87.435799" />
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.11234"
+           id="rect2100"
+           width="8.9488344"
+           height="3.0420446"
+           x="122.03817"
+           y="81.351707" />
+        <rect
+           style="fill:#6cc193;fill-opacity:1;stroke-width:0.11234"
+           id="rect2102"
+           width="8.9488344"
+           height="3.0420446"
+           x="122.03817"
+           y="87.435799" />
+      </g>
+    </g>
+    <rect
+       style="fill:url(#linearGradient2306);fill-opacity:1;stroke-width:0.0426944"
+       id="rect2284"
+       width="40"
+       height="40"
+       x="83.504829"
+       y="103.02643"
+       ry="6.4224353" />
+    <g
+       id="g2302"
+       style="fill:#6cc193;fill-opacity:1"
+       transform="matrix(1.1830266,0,0,1.1830266,-38.965287,21.386962)">
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+         id="rect2290"
+         width="3.0420446"
+         height="3.0420446"
+         x="109.86999"
+         y="81.351707" />
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+         id="rect2292"
+         width="3.0420446"
+         height="3.0420446"
+         x="109.86999"
+         y="87.435799" />
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+         id="rect2294"
+         width="3.0420446"
+         height="3.0420446"
+         x="115.95408"
+         y="81.351707" />
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.0654992"
+         id="rect2296"
+         width="3.0420446"
+         height="3.0420446"
+         x="115.95408"
+         y="87.435799" />
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.11234"
+         id="rect2298"
+         width="8.9488344"
+         height="3.0420446"
+         x="122.03817"
+         y="81.351707" />
+      <rect
+         style="fill:#6cc193;fill-opacity:1;stroke-width:0.11234"
+         id="rect2300"
+         width="8.9488344"
+         height="3.0420446"
+         x="122.03817"
+         y="87.435799" />
+    </g>
+  </g>
+</svg>

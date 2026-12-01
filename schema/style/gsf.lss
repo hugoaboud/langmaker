@@ -1,9 +1,7 @@
 // Style sheet for the GSF notation, the semantics of a langmaker language.
 //
-// GSF is highlighted from its CST: assignments below name the rules of
-// `schema/gsf.ebnf`. Rules that span multiple lines (rules, properties and
-// transformations) cannot be expressed as a single TextMate pattern, so their
-// parts are styled instead.
+// GSF has no AST, so it is styled by the TextMate patterns below: each one is
+// matched where it appears, in the order it is declared.
 
 #comment {
   color: #7f848e
@@ -22,10 +20,10 @@
   color: #4296b5
 }
 
-syntax {
-  comment: comment
-  ast: identifier
-  op_transformer: operator
-  rule_transformer: identifier
-  number: number
+regex {
+  "//.*": comment
+  "[^:]+:": identifier
+  "#[a-zA-Z_][a-zA-Z0-9_]*": identifier
+  "text_of|value_of|exists|choice": operator
+  "[0-9]+": number
 }

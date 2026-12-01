@@ -10,13 +10,13 @@
     color: #89dd70
 }
 
-syntax {
+regex {
     type_kw: keyword
     namespace_kw: keyword
 }
 
 semantics {
     Literal: string
-    Namespace.Identifier: identifier
-    Type.Identifier: identifier
+    Namespace.name: identifier
+    Type.name: identifier
 }

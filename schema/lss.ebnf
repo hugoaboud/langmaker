@@ -9,10 +9,14 @@ param ::= ws* term ws* ':' ws* pvalue eol
 
 // the key of an assignment is a selector, or a regex between quotes
 assign_param ::= ws* assign_key ws* ':' ws* term? modifier* eol
-assign_key ::= selector | quoted
+// the ref form comes first: `ref<Type>` starts as a plain selector term
+assign_key ::= ref_selector | selector | quoted
+// `Type.name` styles a prop, `Type` the node itself, and `ref<Type>` the
+// references that resolve to a `Type`
 selector ::= term ('.' term)*
+ref_selector ::= 'ref' ws* '<' ws* term ws* '>'
 
-scope ::= 'syntax' | 'semantics' | 'regex'
+scope ::= 'semantics' | 'regex'
 modifier ::= ws* '[' ws* term ws* ']'
 term ::= (letter | number | spchar)+
 letter ::= [a-zA-Z]

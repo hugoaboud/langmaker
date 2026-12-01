@@ -10,6 +10,7 @@
 #include <vector>
 #include "ast.h"
 #include "diag.h"
+#include "errors.h"
 #include "syntax/parser.h"
 
 namespace semantics {
@@ -109,6 +110,23 @@ namespace semantics {
     }
   };
 
+  struct RefTransform {
+    /** The ast selector: the rule, then the props that lead to the text it names. */
+    const std::vector<std::string> path;
+    /** The cst selector of the text the reference is written with. */
+    const Selector selector;
+    const std::string to_str() const {
+      std::ostringstream ss;
+      ss << "ref<";
+      for (const auto& it : this->path) {
+        if (&it != &this->path.front()) ss << '.';
+        ss << it;
+      }
+      ss << ">(" << selector.to_str() << ')';
+      return ss.str();
+    }
+  };
+
   struct RuleTransform {
     const std::string rule;
     const CSTRef cst_ref;
@@ -119,7 +137,7 @@ namespace semantics {
     }
   };
   
-  struct Transform : std::variant<TextOfTransform, ValueOfTransform, ExistsTransform, ChoiceTransform, RuleTransform> {
+  struct Transform : std::variant<TextOfTransform, ValueOfTransform, ExistsTransform, ChoiceTransform, RuleTransform, RefTransform> {
     const std::string to_str() const {
       switch (index()) {
         case 0: return std::get<TextOfTransform>(*this).to_str();
@@ -127,6 +145,7 @@ namespace semantics {
         case 2: return std::get<ExistsTransform>(*this).to_str();
         case 3: return std::get<ChoiceTransform>(*this).to_str();
         case 4: return std::get<RuleTransform>(*this).to_str();
+        case 5: return std::get<RefTransform>(*this).to_str();
       };
       return "?";
     }
@@ -227,14 +246,8 @@ namespace semantics {
   };
   
   struct res_t {
-      const enum Code {
-          OK = 0x00,
-          SYNTAX_ERROR,
-          INVALID_CST_RULE,
-          INVALID_CST_TERM,
-          MISSING_RULE,
-          NO_ROOT_RULE
-      } code;
+      typedef err::Code Code;
+      const Code code;
       const Schema* schema = nullptr;
       const diag::Errors errors;
   };

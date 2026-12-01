@@ -46,14 +46,11 @@ static const std::string STYLE_LSS =
     "  color: #e06c75\n"
     "  strikethrough: true\n"
     "}\n"
-    "syntax {\n"
-    "  flag: keyword\n"
-    "  entry.key: number\n"
-    "  words: number\n"
-    "}\n"
     "regex {\n"
     "  \"::=\": keyword\n"
+    "  flag: keyword\n"
     "  number: number\n"
+    "  words: number\n"
     "}\n"
     "semantics {\n"
     "  Entry: number\n"
@@ -68,8 +65,8 @@ static const lss::writer::res_t write_style(const std::string& def = STYLE_LSS) 
     static syntax::res_t syntax = syntax::parse(STYLE_SYNTAX);
     static semantics::res_t semantics = semantics::build(*syntax.schema, STYLE_GSF);
     auto style = lss::build(*syntax.schema, *semantics.schema, def);
-    if (style.code != lss::res_t::Code::OK) {
-        return { .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM, .grammar = "", .json = "" };
+    if (style.code != err::Code::OK) {
+        return { .code = err::Code::LSS_UNSUPPORTED_SYNTAX_TERM, .grammar = "", .json = "" };
     }
     auto res = lss::write_style("mylang", *style.schema, *syntax.schema);
     delete style.schema;
@@ -82,10 +79,10 @@ qb_suite(test_lss_writer, "lss > writer", {
 
         qb_test("a quoted key is a pattern", {
             auto style = lss::build("#comment {\n  color: #7f848e\n}\nregex {\n  \"/\\*.*?\\*/\": comment\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = lss::write_regex_style("mylang", *style.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(style_contains(res.grammar, "\"name\": \"comment\""))
             qb_assert(style_contains(res.grammar, "\"match\": \"/\\\\*.*?\\\\*/\""))
             qb_assert(res.warnings.size() == 0)
@@ -95,7 +92,7 @@ qb_suite(test_lss_writer, "lss > writer", {
 
         qb_test("a syntax node becomes a pattern", {
             auto res = write_style();
-            qb_assert(res.code == lss::writer::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.warnings.size() == 0)
             qb_assert(style_contains(res.grammar, "\"name\": \"number\""))
             qb_assert(style_contains(res.grammar, "\"match\": \"[0-9]+\""))
@@ -107,12 +104,12 @@ qb_suite(test_lss_writer, "lss > writer", {
             auto syntax = syntax::parse("grammar ::= node+\nnode ::= 'x' wrap\nwrap ::= node\n");
             auto semantics = semantics::build(*syntax.schema, "[Root]:\n  raw = text_of()\n");
             auto style = lss::build("#keyword {\n  color: #c678dd\n}\nregex {\n  node: keyword\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = lss::write_style("mylang", *style.schema, *syntax.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::OK)
+            qb_assert(res.code == err::Code::OK)
             qb_assert(res.warnings.size() == 1)
-            qb_assert(res.warnings[0].message == "Cannot build a regex for syntax term 'node', it is recursive")
+            qb_assert(res.warnings[0].message() == "Cannot build a regex for syntax term 'node', it is recursive")
             qb_assert(!style_contains(res.grammar, "\"name\": \"keyword\""))
 
             delete style.schema;
@@ -122,33 +119,33 @@ qb_suite(test_lss_writer, "lss > writer", {
 
         qb_test("a syntax node without a syntax is skipped with a warning", {
             auto style = lss::build("#keyword {\n  color: #c678dd\n}\nregex {\n  number: keyword\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = lss::write_regex_style("mylang", *style.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.code == err::Code::LSS_NO_REGEX_PATTERN)
             qb_assert(res.warnings.size() == 1)
-            qb_assert(res.warnings[0].message == "Cannot derive a regex for 'number' of 'regex number: keyword', the language has no syntax")
+            qb_assert(res.warnings[0].message() == "Cannot derive a regex for 'number' of 'regex number: keyword', the language has no syntax")
 
             delete style.schema;
         })
 
         qb_test("a regex assignment needs a type", {
             auto style = lss::build("#keyword {\n  color: #c678dd\n}\n@deprecated {\n  italic: true\n}\nregex {\n  \"[0-9]+\": [deprecated]\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
             auto res = lss::write_regex_style("mylang", *style.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.code == err::Code::LSS_NO_REGEX_PATTERN)
             qb_assert(res.warnings.size() == 1)
-            qb_assert(res.warnings[0].message == "A 'regex' assignment needs a type: 'regex [0-9]+:  [deprecated]'")
+            qb_assert(res.warnings[0].message() == "A 'regex' assignment needs a type: 'regex [0-9]+:  [deprecated]'")
 
             delete style.schema;
         })
 
         qb_test("no regex assignment, must fail", {
             auto style = lss::build("#keyword {\n  color: #c678dd\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
             auto res = lss::write_regex_style("mylang", *style.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.code == err::Code::LSS_NO_REGEX_PATTERN)
             qb_assert(res.grammar == "")
             qb_assert(res.errors.size() == 1)
             delete style.schema;
@@ -190,45 +187,66 @@ qb_suite(test_lss_writer, "lss > writer", {
             qb_assert(style_contains(res.json, "\"deprecated\": {\"color\": \"#e06c75\", \"strikethrough\": \"true\"}"))
         })
 
-        qb_test("syntax assignments", {
+        qb_test("there is no syntax scope", {
             auto res = write_style();
-            qb_assert(style_contains(res.json, "\"syntax\": {"))
-            qb_assert(style_contains(res.json, "\"flag\": {\"type\": \"keyword\", \"modifiers\": []}"))
-            qb_assert(style_contains(res.json, "\"words\": {\"type\": \"number\", \"modifiers\": []}"))
-        })
-
-        qb_test("selectors are written as they are written", {
-            auto res = write_style();
-            qb_assert(style_contains(res.json, "\"entry.key\": {\"type\": \"number\", \"modifiers\": []}"))
+            qb_assert(!style_contains(res.json, "\"syntax\": {"))
+            qb_assert(style_contains(res.json, "\"semantics\": {"))
+            qb_assert(style_contains(res.json, "\"regex\": {"))
         })
 
         qb_test("semantics assignments", {
             auto res = write_style();
-            qb_assert(style_contains(res.json, "\"semantics\": {"))
             qb_assert(style_contains(res.json, "\"Entry\": {\"type\": \"number\", \"modifiers\": []}"))
             qb_assert(style_contains(res.json, "\"Flag\": {\"type\": \"\", \"modifiers\": [\"deprecated\"]}"))
         })
 
         qb_test("regex assignments", {
             auto res = write_style();
-            qb_assert(style_contains(res.json, "\"regex\": {"))
             qb_assert(style_contains(res.json, "\"::=\": {\"type\": \"keyword\", \"modifiers\": []}"))
-            qb_assert(style_contains(res.json, "\"number\": {\"type\": \"number\", \"modifiers\": []}"))
+            qb_assert(style_contains(res.json, "\"flag\": {\"type\": \"keyword\", \"modifiers\": []}"))
+            qb_assert(style_contains(res.json, "\"words\": {\"type\": \"number\", \"modifiers\": []}"))
         })
     })
 
     qb_describe("Semantic colors", {
 
-        qb_test("types and modifiers become token selectors", {
+        qb_test("the types a semantics assignment uses become token selectors", {
             auto style = lss::build(STYLE_LSS);
-            qb_assert(style.code == lss::res_t::Code::OK)
+            qb_assert(style.code == err::Code::OK)
 
-            auto colors = lss::semantic_colors(*style.schema);
-            qb_assert(colors.size() == 3)
+            auto colors = lss::semantic_colors(*style.schema, lss::Assignment::Scope::SEMANTICS);
+            qb_assert(colors.size() == 2)
+            qb_assert(colors[0].selector == "number")
+            qb_assert(colors[0].value == "\"#d19a66\"")
+            qb_assert(colors[1].selector == "*.deprecated")
+            qb_assert(colors[1].value == "{\"foreground\": \"#e06c75\", \"strikethrough\": true}")
+
+            delete style.schema;
+        })
+
+        qb_test("the types a regex assignment uses become textmate scopes", {
+            auto style = lss::build(STYLE_LSS);
+            qb_assert(style.code == err::Code::OK)
+
+            auto colors = lss::semantic_colors(*style.schema, lss::Assignment::Scope::REGEX);
+            qb_assert(colors.size() == 2)
             qb_assert(colors[0].selector == "keyword")
-            qb_assert(colors[0].value == "\"#c678dd\"")
-            qb_assert(colors[2].selector == "*.deprecated")
-            qb_assert(colors[2].value == "{\"foreground\": \"#e06c75\", \"strikethrough\": true}")
+            qb_assert(colors[0].value == "{ \"foreground\": \"#c678dd\" }")
+            qb_assert(colors[1].selector == "number")
+            qb_assert(colors[1].value == "{ \"foreground\": \"#d19a66\" }")
+
+            delete style.schema;
+        })
+
+        qb_test("a type no assignment of the scope uses is not colored", {
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\nregex {\n  \"::=\": keyword\n}\n");
+            qb_assert(style.code == err::Code::OK)
+
+            auto semantics = lss::semantic_colors(*style.schema, lss::Assignment::Scope::SEMANTICS);
+            qb_assert(semantics.size() == 0)
+            auto regex = lss::semantic_colors(*style.schema, lss::Assignment::Scope::REGEX);
+            qb_assert(regex.size() == 1)
+            qb_assert(regex[0].selector == "keyword")
 
             delete style.schema;
         })

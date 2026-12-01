@@ -1,7 +1,7 @@
 // Style sheet for the sandbox language.
 //
-// Types (#) describe how a token looks, modifiers (@) add characteristics,
-// and the syntax/semantics blocks assign them to terms of the language.
+// Types (#) describe how a token looks, modifiers (@) add characteristics, and
+// the semantics and regex blocks assign them to what the language is made of.
 
 #keyword {
   color: #c678dd
@@ -24,13 +24,7 @@
   strikethrough: true
 }
 
-syntax {
-  flag: keyword
-  number: number
-  words: string
-  word: property
-}
-
+// A semantics selector starts at a rule of the GSF and walks its props
 semantics {
   Section: property
   Entry: property
@@ -38,4 +32,9 @@ semantics {
   Number: number
   Words: string
   Pair: [deprecated]
+}
+
+// What the ast does not name is found by pattern, in declaration order
+regex {
+  "[a-zA-Z]+": property
 }

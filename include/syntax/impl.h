@@ -1,5 +1,7 @@
 #pragma once
 
+#include "errors.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -306,11 +308,11 @@
 
 #define _STX__ERROR_REQUIRED(TERM) \
     errors.push_back({ \
-        .code = CSTError::Code::REQUIRED_TERM, \
+        .code = err::Code::CST_REQUIRED_TERM, \
         .pos = i, \
         .pi = (uint16_t) (children.empty() ? 0 : children.size()-1), \
         .ti = (uint8_t) ti, \
-        .message = TERM " is required" \
+        .ref = TERM \
     });
 
 namespace syntax {

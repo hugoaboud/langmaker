@@ -55,11 +55,11 @@ static bool write_file(const std::string& path, const std::string& content) {
 }
 
 static void print_errors(const diag::Errors& errors) {
-    for (const auto& it : errors) std::cout << " - " << it.message << std::endl;
+    for (const auto& it : errors) std::cout << " - " << it.message() << std::endl;
 }
 
 static void print_warnings(const diag::Errors& warnings) {
-    for (const auto& it : warnings) std::cout << " - WARNING: " << it.message << std::endl;
+    for (const auto& it : warnings) std::cout << " - WARNING: " << it.message() << std::endl;
 }
 
 /*
@@ -121,7 +121,7 @@ int main() {
     auto manifest = manifest::build(manifest_def);
     if (manifest.code != manifest::res_t::Code::OK) {
         std::cout << "ERROR: Failed parsing '" << manifest_path << "'." << std::endl;
-        std::cout << " - Manifest error code: " << +manifest.code << std::endl;
+        std::cout << " - Manifest error code: " << err::name(manifest.code) << std::endl;
         print_errors(manifest.errors);
         delete manifest.schema;
         return 1;
@@ -155,7 +155,7 @@ int main() {
             auto built = lss::build(style_def);
             if (built.code != lss::res_t::Code::OK) {
                 std::cout << "ERROR: Failed parsing '" << it.style << "'." << std::endl;
-                std::cout << " - LSS error code: " << +built.code << std::endl;
+                std::cout << " - LSS error code: " << err::name(built.code) << std::endl;
                 print_errors(built.errors);
                 delete built.schema;
                 delete manifest.schema;
@@ -177,7 +177,7 @@ int main() {
             });
             if (syntax.code != syntax::writer::res_t::Code::OK) {
                 std::cout << "ERROR: Failed parsing '" << it.syntax << "'." << std::endl;
-                std::cout << " - Parser error code: " << +syntax.code << std::endl;
+                std::cout << " - Parser error code: " << err::name(syntax.code) << std::endl;
                 print_errors(syntax.errors);
                 delete syntax.schema;
                 delete manifest.schema;
@@ -197,7 +197,7 @@ int main() {
                 }));
                 if (semantics->code != semantics::writer::res_t::Code::OK) {
                     std::cout << "ERROR: Failed parsing '" << it.semantics << "'." << std::endl;
-                    std::cout << " - Parser error code: " << +semantics->code << std::endl;
+                    std::cout << " - Parser error code: " << err::name(semantics->code) << std::endl;
                     print_errors(semantics->errors);
                     delete semantics->schema;
                     delete syntax.schema;
@@ -308,7 +308,7 @@ int main() {
 
     if (extension.code != vscode::res_t::Code::OK) {
         std::cout << "ERROR: Failed generating the extension." << std::endl;
-        std::cout << " - Extension error code: " << +extension.code << std::endl;
+        std::cout << " - Extension error code: " << err::name(extension.code) << std::endl;
         delete manifest.schema;
         return 1;
     }

@@ -1,5 +1,6 @@
 #include <iostream>
 #include "test.h"
+#include "errors.test.h"
 #include "../syntax/parser.test.h"
 #include "../syntax/impl.test.h"
 #include "../syntax/writer.test.h"
@@ -19,6 +20,7 @@
 
 int main(int argc, char* argv[]) {
     
+    test_errors();
     test_syntax_parser();
     // test_syntax_impl();
     test_syntax_writer();

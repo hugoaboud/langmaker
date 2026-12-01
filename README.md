@@ -1,46 +1,49 @@
-# Langmaker
+![banner](docs/banner.png)
 
-A C++ tool for building language parsers from metasyntax notations.
-
-> This tool allows you to easily generate C++ code that parses formal languages into Abstract Syntax Trees.
+A C++ tool for building language toolkits.
 
 <!-- TOC -->
 
-- [Langmaker](#langmaker)
-  - [How to Use](#how-to-use)
-    - [What does it build?](#what-does-it-build)
-    - [Setup](#setup)
-    - [Usage](#usage)
-    - [CLI](#cli)
-    - [AST Errors](#ast-errors)
-    - [WASM and TypeScript](#wasm-and-typescript)
-  - [Notations](#notations)
-    - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
-      - [Example](#example)
-    - [Semantics: General Semantics Form (GSF)](#semantics-general-semantics-form-gsf)
-      - [Rules](#rules)
-      - [Properties](#properties)
-      - [Selectors](#selectors)
-        - [Rule Name](#rule-name)
-        - [Term Index](#term-index)
-        - [N-th Occurrence](#n-th-occurrence)
-        - [Nested Terms](#nested-terms)
-        - [Parent](#parent)
-      - [Comments](#comments)
-      - [Transformers](#transformers)
-        - [Text Of](#text-of)
-        - [Value Of](#value-of)
-        - [Exists](#exists)
-        - [Choice](#choice)
-        - [Rule](#rule)
-      - [Variants](#variants)
-      - [Shapers](#shapers)
-      - [Rulesets](#rulesets)
-      - [Example](#example)
-    - [Styling: Langmaker Styling Sheet (LSS)](#styling-langmaker-styling-sheet-lss)
-      - [Declarations](#declarations)
-      - [Output](#output)
-  - [Examples](#examples)
+- [How to Use](#how-to-use)
+  - [What does it build?](#what-does-it-build)
+  - [Setup](#setup)
+  - [Usage](#usage)
+  - [Manifest](#manifest)
+  - [CLI](#cli)
+  - [AST Errors](#ast-errors)
+  - [WASM and TypeScript](#wasm-and-typescript)
+  - [VSCode Extension](#vscode-extension)
+    - [Errors](#errors)
+    - [Diagnosing highlighting](#diagnosing-highlighting)
+- [Notations](#notations)
+  - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
+    - [Example](#example)
+  - [Semantics: General Semantics Form (GSF)](#semantics-general-semantics-form-gsf)
+    - [Rules](#rules)
+    - [Properties](#properties)
+    - [Selectors](#selectors)
+      - [Rule Name](#rule-name)
+      - [Term Index](#term-index)
+      - [N-th Occurrence](#n-th-occurrence)
+      - [Nested Terms](#nested-terms)
+      - [Parent](#parent)
+    - [Comments](#comments)
+    - [Transformers](#transformers)
+      - [Text Of](#text-of)
+      - [Value Of](#value-of)
+      - [Exists](#exists)
+      - [Choice](#choice)
+      - [Ref](#ref)
+      - [Rule](#rule)
+    - [Variants](#variants)
+    - [Shapers](#shapers)
+    - [Rulesets](#rulesets)
+    - [Example](#example)
+  - [Styling: Langmaker Styling Sheet (LSS)](#styling-langmaker-styling-sheet-lss)
+    - [Declarations](#declarations)
+    - [Output](#output)
+    - [Meta grammar extension](#meta-grammar-extension)
+- [Examples](#examples)
 
 <!-- /TOC -->
 
@@ -48,16 +51,19 @@ A C++ tool for building language parsers from metasyntax notations.
 
 ### What does it build?
 
-Generated code is self-contained: the headers it needs (`cst.h`, `ast.h`, `util/string.h`, `syntax/impl.h`, `semantics/impl.h`) are inlined into `inline.h`, which CMake generates into `build/include/` from the very headers langmaker is built with (see `INLINE_ASSETS` in `CMakeLists.txt`), so it cannot drift from them.
+This tool generates language parsers, checkers, and toolkits (such as TextMate grammars and LSPs) from a set of meta-grammars.
 
-The generated CST and AST parsers are both macro driven: `_STX_*` macros describe how text becomes a CST, `_SMT_*` macros describe how a CST becomes an AST, and the implementation of every macro lives in the two `impl.h` headers.
+The output of the tool is a self-contained, zero-dependency C++ with CMake project.
+The tool inlines it's thin parser implementation into an efficient parsing algorithm generated from the meta-grammars.
 
-Parsers can be built as:
+> The generated CST and AST parsers are both macro driven: `_STX_*` macros describe how text becomes a CST, `_SMT_*` macros describe how a CST becomes an AST, and the implementation of every macro lives in the `impl.h` headers, which are inlined.
+
+The resulting CMake project can be built into 5 different artifacts:
 - Static C++ libraries: `lang.h` + `llang.a`
 - Dynamic C++ libraries: `lang.h` + `llang.so`
 - Binaries: `lang-cli`
 - WASM Binaries + TypeScript wrapper: `lang.wasm` + `lang.ts`
-- VSCode extension: `lang` highlighting and semantic highlighting (`vscode/`)
+- VSCode extension: LSP (semantic highlighting, references, tooltips): `vscode/`
 
 ### Setup
 
@@ -76,7 +82,7 @@ sh tools/test.sh
 
 After building the project, the `langmaker` binary is available on the `build` folder. You can move it around if needed.
 
-A language project is described by a `.langmaker` file, and `langmaker` is run on the directory that holds it:
+A language project must contain a `.langmaker` file, and `langmaker` is run on the directory that holds it:
 ```
 langmaker [PROJECT_DIR] [--on-error=fail|stop|continue]
 ```
@@ -85,38 +91,46 @@ langmaker [PROJECT_DIR] [--on-error=fail|stop|continue]
 langmaker examples/cfg
 ```
 
-The optional `--on-error` flag sets how the generated parsers react to a property that does not resolve: `fail` builds nothing, `stop` stops the node at the failing property, and `continue` (the default) keeps every property that resolves. It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
+The optional `--on-error` flag sets how the generated parsers react to a property that does not resolve: 
+- `fail` builds nothing
+- `stop` stops the node at the failing property
+- `continue` (the default) keeps every property that resolves.
 
-The project is generated in place, next to the files the manifest names:
+It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
+
+The project is generated in a folder with the name declared on manifest, next to the manifest:
 ```
 mylang/
     .langmaker
     mylang.ebnf
     mylang.gsf
     mylang.lss
-    include/
-        cst.h ast.h util/ syntax/ semantics/
-        mylang.h
-    src/
-        runtime.cpp
-        mylang.cpp
-        wasm_mylang.cpp
-        cli.cpp
-    mylang.ts
-    style/
-        mylang.tmLanguage.json
-        mylang.lss.json
-    vscode/
-        package.json
-        extension.js
-        syntaxes/ style/ wasm/ README.md
-    CMakeLists.txt
-    build.sh
+    MyLang/
+      include/
+          mylang.h
+          errors.h diag.h cst.h ast.h util/ syntax/ semantics/
+      src/
+          mylang.cpp
+          wasm.cpp
+          cli.cpp
+      mylang.ts
+      style/
+          mylang.tmLanguage.json
+          mylang.lss.json
+      vscode/
+          package.json
+          extension.js
+          syntaxes/
+          style/
+          wasm/
+          README.md
+      CMakeLists.txt
+      build.sh
 ```
 
 Every language of the manifest gets its parsers, so one project can hold several languages and one extension can support all of them. `style` and `vscode` are only generated when a language of the manifest has a styling sheet (see [Styling](#styling-langmaker-styling-sheet-lss)), and `vscode` only when the project can produce an extension.
 
-This directory contains a full C++ project, pre-configured with CMake for building the various formats described above.
+The generated directory contains a full C++ project, pre-configured with CMake for building the various formats described above.
 
 For building your language project, enter the project folder and run:
 
@@ -176,19 +190,11 @@ languages:
     style: style/ebnf.lss
 ```
 
-`name`, `version` and `author` are required, and are what the generated extension is published as. Every language needs a `file_ext`, and what it declares decides what is generated for it:
-
-| Field | Generated |
-| --- | --- |
-| `syntax` | a syntax parser, from the EBNF |
-| `semantics` | a semantics parser, from the GSF (and a WASM module); it needs a `syntax` |
-| `style` | a TextMate grammar, a style JSON and the extension providers, from the LSS |
-
 A language with `style` but no `syntax` is highlighted by the patterns of its sheet only, which is how the [EBNF](#notations) meta grammar is styled. The language `id` is its name lowercased and dashed (`Langmaker Manifest` → `langmaker-manifest`), and `file_ext` is what activates it in the editor.
 
 Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
 
-The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
+> The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
 
 ### CLI
 
@@ -219,7 +225,24 @@ for (const auto& it : ast.all_errors()) {
 }
 ```
 
-An `ASTError` has a `kind` (`SYNTAX` or `SEMANTICS`), the position in the input, and a message.
+An `ASTError` holds a code of [`include/errors.h`](include/errors.h) and where it happened (a line and a column). The text of the message is written from the template the code declares when the error is reported, so a tree never stores an error string, and no parser builds error text of its own:
+
+```cpp
+const auto errors = ast.all_errors();
+
+for (const auto& it : errors) {
+    std::cerr << it.line << ':' << it.column << ' ' << it.code_str() << ' ' << it.message() << std::endl;
+}
+```
+
+The same header declares the codes of every notation — the ones a generated parser reports (`CST_*` and `AST_*`), and the ones `langmaker` reports while it reads an EBNF, a GSF, an LSS or a manifest (`EBNF_*`, `GSF_*`, `LSS_*`, `LMNFT_*`) — with the refs each message interpolates:
+
+```cpp
+errors.push_back(diag::ast_error(err::Code::LSS_MISSING_TYPE, { "cat", "semantics cat: bad" }));
+std::cout << errors.back().message() << std::endl; // Missing LSS type '#cat' referenced by 'semantics cat: bad'
+```
+
+The tree keeps its errors in one list, and a node holds the range it owns, so a node without errors pays 8 bytes for it instead of a vector.
 
 ### WASM and TypeScript
 
@@ -240,7 +263,7 @@ ast.delete(); // objects returned by the module own C++ memory
 cst.delete();
 ```
 
-AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()`, `allErrors()`, `rule()`, `cst()` (the CST range the node was built from) and `nodes()` (the node and all of its children). CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
+AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()`, `allErrors()`, `rule()`, `start()`/`end()`/`text()` (where the node is, read from the text of the tree), `props()` (its props, with the names the GSF gives them), `nodes()` (the node and all of its children) and — for a `ref` prop — `isRef()`, `refValue()`, `refPath()` and `refTarget()` (the node it resolved to). The tree keeps no CST: it holds the text it was parsed from, and a node knows its range in it. CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
 
 Properties are exposed as properties when they hold a single value, and as accessors when they hold a node or a collection: `pick()`, `entries()`, `bykeyKeys()` and `bykeyAt(key)`. Rulesets expose `kind()` plus one `as<Rule>()` per alternative.
 
@@ -254,12 +277,24 @@ vscode/
     extension.js
 ```
 
-The extension is named after the project, published as its manifest says (`version` and `author`), includes the `README.md` of the project when there is one, and covers every language of the manifest: each one claims its `file_ext`, and offers:
+The extension is named after the project, published as its manifest says (`version`, and `author` as it is, not as an id), includes the `README.md` of the project when there is one, and covers every language of the manifest: each one claims its `file_ext`, and offers:
 
-- semantic highlighting for everything the language can name. `semantics` assignments style AST nodes, `syntax` assignments style CST nodes, and both accept a selector with parents;
+- semantic highlighting for everything the language can name, from the `semantics` assignments of its style sheet: a selector starts at a rule and walks the props below it, so `Type.name` colors the `name` of every `Type`, and `ref<Type>` the references that resolved to one;
+- **go to definition**: a reference points at the node it resolved to, so `Ctrl`-clicking (or `F12`) on it jumps to the declaration it names;
 - syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
 - the types and modifiers of the LSS declared as semantic token types (`semanticTokenTypes` and `semanticTokenModifiers`), so a theme can color them, and `editor.semanticHighlighting.enabled` for each parsed language;
-- the colors of the types and modifiers as defaults of `editor.semanticTokenColorCustomizations`. No theme is exported: a color of the LSS is used only where the theme of the user does not define that type or modifier.
+- the colors of the types and modifiers as defaults, each in the place where the LSS uses it: a type or a modifier that a `regex` assignment names becomes a rule of `editor.tokenColorCustomizations.textMateRules`, scoped by its name, and a type or a modifier that a `semantics` assignment names becomes a rule of `editor.semanticTokenColorCustomizations.rules`. A type that no assignment uses is declared but not colored. No theme is exported: a color of the LSS is used only where the theme of the user does not define that scope, type or modifier.
+
+```json
+"editor.tokenColorCustomizations": {
+  "textMateRules": [
+    { "scope": "operator", "settings": { "foreground": "#c678dd" } }
+  ]
+},
+"editor.semanticTokenColorCustomizations": {
+  "rules": { "property": "#d19a66", "*.deprecated": { "strikethrough": true } }
+}
+```
 
 ```sh
 sh build.sh 5
@@ -284,8 +319,8 @@ The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_T
 
 `extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Both trees are kept in memory and both are styled:
 
-- an AST node styled by a `semantics` assignment takes its type and modifiers there, and its CST node is not styled again by `syntax`;
-- every other CST node is styled by `syntax`, which is what colors the parts of a document the AST does not name, and what colors a language that has no semantics at all;
+- an AST node, or one of its props, styled by a `semantics` assignment takes its type and modifiers there;
+- the parts of a document the AST does not name are colored by the TextMate patterns of the `regex` assignments, which is also what colors a language that has no AST at all;
 - the longest selector wins, so `key: property` styles every `key` node and `entry.key: property` only the ones inside an `entry`;
 - tokens of the same range are merged (the first type wins, modifiers are combined) and a token nested in another one wins over it, so a `name` inside a `Type` keeps its own color.
 
@@ -295,8 +330,8 @@ When `langmaker` cannot read one of its inputs it prints every error it found, w
 
 ```
 ERROR: Failed parsing GSF.
- - Parser error code:1
- - GSF error code:1
+ - Parser error code:GSF_SEMANTICS_ERROR
+ - GSF error code:GSF_SYNTAX_ERROR
  - Errors:
      mylang.gsf:4:1 (CST) eol contains errors
        Broken line
@@ -308,17 +343,17 @@ ERROR: Failed parsing GSF.
 
 ```
 ERROR: Failed parsing LSS.
- - LSS error code:5
+ - LSS error code:LSS_MISSING_TYPE
  - Errors:
-     mylang.lss (AST) Missing LSS type '#missing' referenced by 'syntax flag: missing'
+     mylang.lss (AST) Missing LSS type '#missing' referenced by 'regex flag: missing'
 ```
 
 Errors that only make sense for the whole file, like a rule that references a rule that does not exist or a missing root rule, are printed without a position:
 
 ```
 ERROR: Failed parsing EBNF.
- - Parser error code:3
- - EBNF error code:0
+ - Parser error code:EBNF_INVALID_CST_RULE
+ - EBNF error code:OK
  - Errors:
      mylang.ebnf (AST) Invalid CST rule 'letter' referenced by 'a'
 ```
@@ -330,7 +365,7 @@ Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a d
 To see what is going on, open the **Output** panel and pick the channel named after the language (`mylang`). The extension logs, for each activation:
 
 - the paths it loaded, and whether they were found;
-- the semantic tokens legend, the number of syntax/semantics assignments, and the types that have no color;
+- the semantic tokens legend, the number of semantics and regex assignments, and the types that have no color;
 - `editor.semanticHighlighting.enabled`, and the effective `editor.semanticTokenColorCustomizations` (the contributed defaults and your own values) — if the defaults are missing, the extension was not installed correctly;
 
 and, for each parsed document: its size, node count, AST errors, number of tokens emitted and the time it took. Failures and exceptions are reported there instead of silently leaving the file unhighlighted.
@@ -338,7 +373,7 @@ and, for each parsed document: its size, node count, AST errors, number of token
 
 ## Notations
 
-In order to create a parser, you must specify both the syntax and the semantics of the language you're parsing. This is done through two different notations, described below.
+Langmaker offers support for 3 types of meta-grammar, one for each aspect of the language;
 
 ### Syntax: Extended Backus-Naur Form (EBNF)
 
@@ -559,8 +594,66 @@ The name of a rule can be used as a transformer, to instantiate a ast node from 
 
 ```
 #Animal(animal)
-#Animal()`
+#Animal()
 ```
+
+##### Ref
+
+A `ref` transformer puts a reference in the tree instead of a copy: the prop holds
+the text it was written with, and the ast selector of the node it names.
+
+```
+ref<Type.prop>(selector)
+ref<Type.prop>(0)
+```
+
+The ast selector starts at a rule and walks the props that lead to the text it
+compares with — it has to end on a `text_of` prop, whatever its depth. Once the
+cst has become an ast, every reference is resolved to the node its selector names
+with that text, so following it is a pointer:
+
+```gsf
+[Config]:
+  entries[] = #Entry(entry)
+
+Entry:
+  key = text_of(key)
+  type = ref<Entry.key>(value)
+```
+
+`Entry.type` is a reference to the entry whose `key` is the text written in
+`value`. A prop that holds a list holds as many references, in the order of the
+cst:
+
+```gsf
+Group:
+  name = text_of(word)
+
+Member:
+  modifiers[] = ref<Group.name>(word[1])
+  modifier? = ref<Group.name>(word[1])
+```
+
+The selector of a reference names a rule and, below it, a `text_of` prop
+(`ref<Entry>` alone is an error): a reference is matched by a text, and a rule
+without a text prop has none to match.
+
+A reference that names nothing stays unresolved, and the linking reports it as an
+error of the tree (`Unresolved reference 'zzz', no Entry.key is named that`), so
+a document whose names do not resolve is not silently wrong:
+
+```cpp
+auto ast = mylang::build(input);
+
+for (const auto& it : ast.all_errors()) {
+    std::cerr << it.to_str() << std::endl;
+}
+```
+
+A tree can also be linked against others (`ast::link_refs(root, { &other })`),
+which is how a file refers to a name declared elsewhere. Each selector is
+resolved once per linking, so a document with many references walks its nodes
+once per reference transformer.
 
 #### Variants
 
@@ -673,9 +766,11 @@ Which can be output as a JSON:
 
 ### Styling: Langmaker Styling Sheet (LSS)
 
-LSS allows declaring how a given language is styled. Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/styling/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
+LSS allows declaring how a given language is styled.
 
-LSS references syntax and semantic terms, and controls their color. There are three scopes: `syntax` styles CST nodes, `semantics` styles AST nodes, and `regex` produces TextMate patterns for what no parser names.
+> Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/styling/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
+
+LSS controls the color of what a language is made of. There are two scopes: `semantics` styles the nodes of the AST, and `regex` produces TextMate patterns for what no parser names.
 
 ```lss
 #comment {
@@ -690,14 +785,10 @@ LSS references syntax and semantic terms, and controls their color. There are th
   color: #ff7700
 }
 
-syntax {
-  single_line_comment: comment
-  multi_line_comment: comment
-}
-
 semantics {
   Recipe: [deprecated]
   Procedure: declaration
+  Procedure.name: declaration
 }
 
 regex {
@@ -709,7 +800,7 @@ There are 3 types of terms:
 
 - `types (#)`: What type of token the term is.
 - `modifiers (@)`: Additional characteristics of a token.
-- `assignments`: Assignment of token types and modifiers to syntax, semantic or regex terms
+- `assignments`: Assignment of token types and modifiers to ast or regex selectors
 
 Lines that start with `//` are comments.
 
@@ -728,26 +819,35 @@ A type or a modifier declares how a token looks. Both take a list of parameters,
 }
 ```
 
-An `syntax` assignment links a term of the EBNF (`flag`, `number`, `word`, ...) to a type and, optionally, to modifiers. A `semantics` assignment does the same for the rules and rulesets of the GSF (`Config`, `Entry`, `Value`, ...). Either the type or the modifiers (or both) can be given:
+A `semantics` assignment links a node of the GSF to a type and, optionally, to modifiers. Either the type or the modifiers (or both) can be given:
 
 ```lss
-syntax {
-  flag: keyword
-  word: keyword [deprecated]
-}
-```
-
-Both scopes accept a selector, a run of terms from the outermost parent to the styled node. `assign.key` styles the `key` nodes that are inside an `assign`, `Declaration.name` the `name` nodes inside a `Declaration`:
-
-```lss
-syntax {
-  assign.key: property
-}
-
 semantics {
-  Declaration.name: property
+  Flag: keyword
+  Pair: [deprecated]
 }
 ```
+
+Its selector starts at a rule (or a ruleset) and walks the props that lead to the styled part: `Type` styles the node itself, `Type.name` its `name` prop, and `Type.value.name` the `name` of the node its `value` holds.
+
+```lss
+semantics {
+  TypeDecl: declaration
+  TypeDecl.name: property
+  Pair: [deprecated]
+}
+```
+
+A selector written `ref<Type>` styles the references that resolved to a `Type`, whatever prop holds them, so what a name points at is colored like the name itself:
+
+```lss
+semantics {
+  TypeDecl.name: declaration
+  ref<TypeDecl>: property
+}
+```
+
+A selector the GSF cannot resolve — an unknown rule, a prop the rule does not declare, or a prop taken past a text — fails the build with the reason. A `ref` selector of a `regex` block is an error too: only an ast holds references.
 
 `regex` assignments are patterns of the TextMate grammar, tried in declaration order. A key between quotes is a regular expression, a key that names a syntax term is turned into one from the EBNF, so `number: number` and `"[0-9]+": number` say the same thing when `number` is `[0-9]+`:
 
@@ -758,7 +858,7 @@ regex {
 }
 ```
 
-Every syntax and semantics term referenced by an assignment must exist in the EBNF and GSF of the language, and every type and modifier must be declared, otherwise `langmaker` fails with the reason. A `regex` key that cannot become a pattern, because the term is recursive or the language has no syntax at all, is skipped with a warning.
+Every term of a `semantics` selector must exist in the GSF, every `regex` key must be a pattern or a syntax term of the EBNF, and every type and modifier must be declared, otherwise `langmaker` fails with the reason. A `regex` key that cannot become a pattern, because the term is recursive or the language has no syntax at all, is skipped with a warning.
 
 #### Output
 
@@ -771,7 +871,7 @@ style/
 ```
 
 - `mylang.tmLanguage.json` is a [TextMate grammar](https://macromates.com/manual/en/language_grammars). Each `regex` assignment becomes a `pattern`, whose `match` is the pattern as written or the one derived from the EBNF rule, and whose `name` is the LSS type. Patterns are tried in declaration order, so a comment comes before the operator inside it.
-- `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `syntax`, `semantics` and `regex` `assignments`, keyed by selector.
+- `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `semantics` and `regex` `assignments`, keyed by selector.
 
 ```json
 {
@@ -782,9 +882,7 @@ style/
     "deprecated": {"color": "#e06c75", "strikethrough": "true"}
   },
   "assignments": {
-    "syntax": {
-      "entry.key": {"type": "property", "modifiers": []}
-    },
+
     "semantics": {
       "Pair": {"type": "", "modifiers": ["deprecated"]}
     },
@@ -806,8 +904,8 @@ sh tools/vscode/build.sh
 
 It reads the same manifest as any project, then writes a single extension with one language per meta grammar:
 
-- `lss` is parsed (CST and AST), so it is styled by its `semantics` and `syntax` assignments, gets diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor.
-- `gsf` is parsed into a CST only, so it is styled by its `syntax` assignments, gets diagnostics from its CST errors, and a tooltip with its CST kind.
+- `lss` is parsed (CST and AST), so it is styled by its `semantics` assignments, gets diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor, and what it refers to when it is a reference.
+- `gsf` is parsed into a CST only, so it is styled by the `regex` patterns of its sheet, gets diagnostics from its CST errors, and a tooltip with its CST kind.
 - `ebnf` has no parser: it is highlighted by the `regex` patterns of [`schema/style/ebnf.lss`](schema/style/ebnf.lss).
 - `langmaker-manifest` is parsed too, so the `.langmaker` file of a project is highlighted like the notations it names.
 
@@ -815,10 +913,10 @@ For every language it keeps the tree of an open document in memory, applies the 
 
 ## Examples
 
-The [`examples/sandbox`](examples/sandbox) folder contains a small configuration language used as the reference example. It exercises every GSF feature described above, and is documented step by step:
+The [`examples/cfg`](examples/cfg) folder contains a small configuration language used as the reference example. It exercises every GSF feature described above, and is documented step by step:
 
 ```sh
-./build/langmaker sandbox examples/sandbox/syntax.ebnf examples/sandbox/semantics.gsf
-sh sandbox/build.sh
-./sandbox/build/sandbox-cli "$(cat examples/sandbox/example.sandbox)"
+./build/langmaker cfg examples/cfg/syntax.ebnf examples/cfg/semantics.gsf
+sh cfg/build.sh
+./cfg/build/cfg-cli "$(cat examples/cfg/examples/simple.cfg)"
 ```

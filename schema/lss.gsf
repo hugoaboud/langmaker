@@ -22,11 +22,11 @@ Declaration<
 
 TypeDecl:
   name = text_of(declaration.type_decl.1)
-  params[] = #Param(declaration.type_decl.6)
+  params[] = #TypeParam(declaration.type_decl.6)
 
 ModifierDecl:
   name = text_of(declaration.modifier_decl.1)
-  params[] = #Param(declaration.modifier_decl.6)
+  params[] = #ModifierParam(declaration.modifier_decl.6)
 
 AssignDecl:
   scope = text_of(declaration.assign_decl.scope)
@@ -34,7 +34,10 @@ AssignDecl:
 
 
 // `key: value` inside a type or modifier block
-Param:
+TypeParam:
+  key = text_of(1)
+  value = text_of(5)
+ModifierParam:
   key = text_of(1)
   value = text_of(5)
 
@@ -42,8 +45,5 @@ Param:
 // `name: type [modifier] [modifier]` inside a syntax or semantics block
 AssignParam:
   key = text_of(1)
-  type? = text_of(5)
-  modifiers[] = #ModifierRef(modifier)
-
-ModifierRef:
-  name = text_of(3)
+  type? = ref<TypeDecl.name>(5)
+  modifiers[] = ref<ModifierDecl.name>(modifier.3)

@@ -41,8 +41,8 @@ int main() {
 
     if (syntax.code != syntax::writer::res_t::Code::OK) {
         std::cout << "ERROR: Failed parsing EBNF." << std::endl;
-        std::cout << " - Parser error code:" << +syntax.code << std::endl;
-        std::cout << " - Syntax error code:" << +syntax.syntax_error_code << std::endl;
+        std::cout << " - Parser error code:" << err::name(syntax.code) << std::endl;
+        std::cout << " - Syntax error code:" << err::name(syntax.syntax_error_code) << std::endl;
         delete syntax.schema;
         return -1;
     }
@@ -56,8 +56,8 @@ int main() {
 
     if (parser.code != semantics::writer::res_t::Code::OK) {
         std::cout << "ERROR: Failed parsing GSF." << std::endl;
-        std::cout << " - Parser error code:" << +parser.code << std::endl;
-        std::cout << " - Semantics error code:" << +parser.semantics_error_code << std::endl;
+        std::cout << " - Parser error code:" << err::name(parser.code) << std::endl;
+        std::cout << " - Semantics error code:" << err::name(parser.semantics_error_code) << std::endl;
         delete parser.schema;
         return -1;
     }

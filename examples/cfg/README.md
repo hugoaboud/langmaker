@@ -9,7 +9,7 @@ It is intentionally tiny, but it is written to exercise every feature of [GSF](.
 | [`syntax.ebnf`](syntax.ebnf) | The text format, as an EBNF grammar. |
 | [`semantics.gsf`](semantics.gsf) | The AST built from that grammar's CST, as a GSF definition. |
 | [`style.lss`](style.lss) | How the language is styled, as an [LSS](../../README.md#styling-langmaker-styling-sheet-lss) sheet. |
-| [`example.cfg`](example.cfg) | A sample input file. |
+| [`simple.cfg`](simple.cfg) | A sample input file. |
 
 ## Usage
 
@@ -18,7 +18,7 @@ From the repository root, after building the project (see [Setup](../../README.m
 ```sh
 ./build/langmaker cfg examples/cfg
 sh cfg/build.sh 3
-./cfg/build/cfg-cli "$(cat examples/cfg/example.cfg)"
+./cfg/build/cfg-cli "$(cat examples/cfg/simple.cfg)"
 ```
 
 The first command generates a `cfg/` project (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
@@ -36,14 +36,14 @@ The first command generates a `cfg/` project (parser library, CLI, CMake and bui
 The CLI prints the AST as a string, or as JSON with `--json`:
 
 ```sh
-./cfg/build/cfg-cli --json "$(cat examples/cfg/example.cfg)"
+./cfg/build/cfg-cli --json "$(cat examples/cfg/simple.cfg)"
 ```
 
 It exits with a non-zero code when the input has errors, which are printed to `stderr`. Under `OnError::STOP` (the default) the partially built AST is still printed; under `OnError::FAIL` nothing is printed.
 
 ## Style
 
-`style.lss` assigns a type to a few terms: `flag` becomes `keyword`, `number` becomes `number`, `words` becomes `string` and any other word becomes `property`, while `semantics` maps the AST rules the same way and marks `Pair` as `deprecated`.
+`style.lss` assigns a type to the AST nodes of the language — `Flag` becomes `keyword`, `Number` becomes `number`, `Words` becomes `string` — and marks `Pair` as `deprecated`; what the AST does not name, like the plain words of a list, is found by a `regex` pattern.
 
 Generating with `--lss` adds three things to the project:
 
@@ -161,7 +161,7 @@ The `//` comments in the file are line comments; they are dropped from the AST.
 
 ## The AST
 
-Parsing `example.cfg` prints (trimmed for brevity; `--json` prints the same tree as JSON):
+Parsing `simple.cfg` prints (trimmed for brevity; `--json` prints the same tree as JSON):
 
 ```
 Config{

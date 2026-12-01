@@ -113,7 +113,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             )
             qb_assert(children.size() == 0)
             qb_assert(errors.size() == 1)
-            qb_assert(errors[0].code == CSTError::Code::REQUIRED_TERM)
+            qb_assert(errors[0].code == err::Code::CST_REQUIRED_TERM)
             qb_assert(errors[0].pos == 0)
         })
     })
@@ -133,7 +133,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             )
             qb_assert(children.size() == 0)
             qb_assert(errors.size() == 1)
-            qb_assert(errors[0].code == CSTError::Code::REQUIRED_TERM)
+            qb_assert(errors[0].code == err::Code::CST_REQUIRED_TERM)
             qb_assert(errors[0].pos == 0)
         })
 
@@ -230,7 +230,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             )
             qb_assert(children.size() == 0)
             qb_assert(errors.size() == 1)
-            qb_assert(errors[0].code == CSTError::Code::REQUIRED_TERM)
+            qb_assert(errors[0].code == err::Code::CST_REQUIRED_TERM)
             qb_assert(errors[0].pos == 0)
         })
 
@@ -374,7 +374,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             )
             qb_assert(children.size() == 0)
             qb_assert(errors.size() == 1)
-            qb_assert(errors[0].code == CSTError::Code::REQUIRED_TERM)
+            qb_assert(errors[0].code == err::Code::CST_REQUIRED_TERM)
             qb_assert(errors[0].pos == 0)
         })
 
@@ -531,7 +531,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             )
             qb_assert(children.size() == 0)
             qb_assert(errors.size() == 1)
-            qb_assert(errors[0].code == CSTError::Code::REQUIRED_TERM)
+            qb_assert(errors[0].code == err::Code::CST_REQUIRED_TERM)
             qb_assert(errors[0].pos == 0)
         })
     

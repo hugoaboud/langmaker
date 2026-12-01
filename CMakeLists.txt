@@ -46,6 +46,8 @@ set(MAIN_SOURCES
 # can never drift from the headers langmaker is built with.
 
 set(INLINE_ASSETS
+    "include/errors.h=__INLINE_ERRORS"
+    "include/diag.h=__INLINE_DIAG"
     "include/cst.h=__INLINE_CST"
     "include/ast.h=__INLINE_AST"
     "include/util/string.h=__INLINE_UTIL_STRING"
