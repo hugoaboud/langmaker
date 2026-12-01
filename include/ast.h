@@ -121,6 +121,8 @@ struct ASTSource {
     std::vector<ASTError> link_errors;
     /** The texts the link errors interpolate, kept as long as the tree lives. */
     std::deque<std::string> texts;
+    /** The cst errors a node already reported, so that none is reported twice. */
+    std::vector<std::pair<err::Code, uint32_t>> claimed;
 
     ASTSource(std::string text): text(std::move(text)) {}
 
@@ -131,6 +133,15 @@ struct ASTSource {
 
     const diag::Location locate(const uint32_t pos) const {
         return diag::locate(this->text, pos);
+    }
+
+    /** Whether this error of the cst is new: one is only reported once. */
+    bool claim(const err::Code code, const uint32_t pos) {
+        for (const auto& it : this->claimed) {
+            if (it.first == code && it.second == pos) return false;
+        }
+        this->claimed.push_back({ code, pos });
+        return true;
     }
 
     /**
@@ -217,10 +228,22 @@ struct ASTNode {
         });
     }
 
-    /** The errors the parser found in the text this node holds. */
+    /**
+        The errors the parser found in the cst this node was built from, including
+        the ones a cst node below it holds: a failed node of the cst has no node of
+        the ast to speak for it, and its text is inside this node. An error is
+        claimed once, by the innermost node of the ast that covers it, since nodes
+        are built from the leaves up.
+    */
     void push_cst_errors(const CSTNode& cst) {
-        for (const auto& it : cst.errors) {
-            this->push_error(it.code, it.pos, it.ref);
+        std::vector<const CSTNode*> queue = { &cst };
+        for (size_t i = 0; i < queue.size(); i++) {
+            const CSTNode* node = queue[i];
+            for (const auto& it : node->errors) {
+                if (this->ctx == nullptr || !this->ctx->claim(it.code, it.pos)) continue;
+                this->push_error(it.code, it.pos, it.ref);
+            }
+            for (const auto& it : node->children) queue.push_back(&it);
         }
     }
 
@@ -332,14 +355,31 @@ struct ASTRef : public ASTNode {
         return "Ref";
     }
 
-    const std::string to_str() const {
+    const std::string to_str() const override {
         std::ostringstream ss;
         ss << "ref<" << this->path.to_str() << ">('" << this->value.str() << "')";
-        if (this->target != nullptr) ss << " -> " << this->target->rule();
+        if (this->target != nullptr) ss << " -> " << this->target_str();
         return ss.str();
     }
 
-    const std::string to_json() const {
+    /**
+        The node this reference resolved to, as a selector reads it: the rule of the
+        node, the prop below it, and the text both were matched by, so a reference
+        reads `TypeDecl{name:'keyword'}`.
+    */
+    const std::string target_str() const {
+        if (this->target == nullptr) return "";
+        std::string out = this->target->rule();
+        std::string prop;
+        for (uint8_t i = 1; i < this->path.size; i++) {
+            if (prop.size() > 0) prop += '.';
+            prop += this->path.terms[i] == nullptr ? "" : this->path.terms[i];
+        }
+        if (prop.size() == 0) return out;
+        return out + "{" + prop + ":'" + this->value.str() + "'}";
+    }
+
+    const std::string to_json() const override {
         std::ostringstream ss;
         ss << "{\"$\":\"Ref\"";
         ss << ",\"path\":\"" << json_escape(this->path.to_str()) << '"';

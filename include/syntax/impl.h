@@ -34,6 +34,10 @@
         [[maybe_unused]] uint64_t seen = 0; \
         [[maybe_unused]] std::vector<CSTError> alternative_errors; \
         [[maybe_unused]] uint32_t alternative_end = 0; \
+        /* the root: what the items it could not read found, waiting to be skipped */ \
+        [[maybe_unused]] std::vector<CSTError> skipped_errors; \
+        /* the root: whether it is skipping a run of text nothing could read */ \
+        [[maybe_unused]] bool skipping = false; \
         while (!failed && i < n) { \
             FN \
         } \
@@ -138,18 +142,18 @@
 // `_STX__ELSE_*_CONTINUE` either stops the rule or recovers and goes on.
 #define _STX__ON_ERROR_RAISE \
     if (node->failed) { \
-        for (const auto& it : node->errors) errors.push_back(it); \
+        syntax::collect_errors(*node, errors); \
         errors_below = true; \
         if (node->end > fail_end) fail_end = node->end; \
     }
 
-// Continue mode: the root never gives up. A failed item is dropped, keeping its
-// errors, and the loop goes on with what follows it.
+// Continue mode: the root never gives up. An item it cannot read explains itself
+// only if nothing else can read the text it covers, so its errors wait until the
+// root has to skip that text.
 #define _STX__ON_ERROR_GRAMMAR \
     if (node->failed) { \
-        for (const auto& it : node->errors) errors.push_back(it); \
-        errors_below = true; \
-        if (node->end > i) i = node->end; \
+        syntax::collect_errors(*node, skipped_errors); \
+        delete node; \
         ti++; \
         continue; \
     }
@@ -174,12 +178,20 @@
         continue; \
     }
 
+// Continue mode: an item of a repetition is not a failure of the rule. An item
+// that did not match is the end of the list, so it is dropped, and with it
+// whatever it found: the rule only reports what it needed when the list itself
+// could not start.
+#define _STX__ON_ERROR_LIST \
+    (void) node;
+
 // Continue mode: an alternative is a guess. Its errors are only worth reporting
 // when no other alternative matches, so they wait here until the rule is sure.
 #define _STX__ON_ERROR_OR_CONTINUE \
     if (node->failed) { \
-        if (node->errors.size() > 0 && node->end >= alternative_end) { \
-            alternative_errors = node->errors; \
+        if (node->end >= alternative_end) { \
+            alternative_errors.clear(); \
+            syntax::collect_errors(*node, alternative_errors); \
             alternative_end = node->end; \
         } \
         delete node; \
@@ -235,6 +247,7 @@
     continue;
 
 #define _STX__AFTER_OR \
+    matched = true; \
     fail_end = i; \
     ti++; \
     continue;
@@ -251,7 +264,8 @@
 
 // Continue mode: the rule cannot go on without this term, so it fails. It says
 // why only when it was already committed to this shape and nothing deeper gave a
-// reason, so a rule that was only a guess stays quiet and its parent reports.
+// reason: an error a descendant reported is the innermost one, and it is never
+// repeated here, on the parent of the node that failed.
 #define _STX__FAIL(TERM) \
     if (matched && errors.size() == 0) { \
         _STX__ERROR_REQUIRED(TERM) \
@@ -263,26 +277,20 @@
 #define _STX__ELSE_REQUIRED_CONTINUE(TERM) \
     _STX__FAIL(TERM)
 
-// Continue mode, repeated term: one more item did not match, so the repetition is
-// over and the rule goes on with the terms that follow it.
-#define _STX__ELSE_OPTIONAL_CONTINUE(SYNC) \
-    if (fail_end > i) { \
-        i = fail_end; \
-        syntax::resync(i, n, input, SYNC); \
-    } \
+// Continue mode, optional or repeated term: one more item did not match, so the
+// rule goes on with the terms that follow it. Nothing is skipped: what could not
+// be read here is read by the rule that comes next, or by the root, which is the
+// only one allowed to drop text.
+#define _STX__ELSE_OPTIONAL_CONTINUE() \
     ti++; \
     continue;
 
 // Continue mode, one-or-more: the same, but the rule needed at least one item.
-#define _STX__ELSE_MANY_CONTINUE(T, TERM, SYNC) \
+#define _STX__ELSE_MANY_CONTINUE(T, TERM) \
     if ((seen & ((uint64_t) 1 << T)) == 0) { \
         _STX__FAIL(TERM) \
     } \
     else { \
-        if (fail_end > i) { \
-            i = fail_end; \
-            syntax::resync(i, n, input, SYNC); \
-        } \
         ti++; \
         continue; \
     }
@@ -318,15 +326,11 @@
 namespace syntax {
     bool check_literal(std::string input, uint32_t n, uint32_t i, std::string literal);
 
-    /**
-        Error recovery: moves `i` forward to the next position the rule can go on
-        from, that is where `sync` returns true. `sync` is built by the writer from
-        the literals the rule expects after the failing term, so recovery follows
-        the grammar instead of guessing where a mistake ends.
-    */
-    template <typename F>
-    inline void resync(uint32_t& i, const uint32_t n, [[maybe_unused]] const std::string& input, F sync) {
-        while (i < n && !sync(i)) i++;
+    /** Every error a cst node holds, and the ones its children hold. */
+    template <typename N, typename E>
+    inline void collect_errors(const N& node, std::vector<E>& out) {
+        for (const auto& it : node.errors) out.push_back(it);
+        for (const auto& it : node.children) collect_errors(it, out);
     }
 
     inline bool in_charmap(const uint8_t ch, std::initializer_list<std::pair<uint8_t, uint8_t>> charmap) {

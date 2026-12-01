@@ -6,8 +6,8 @@
 #include "semantics/writer.h"
 
 /*
-    Generates the LSS AST parser (CST to AST) from `schema/lss.ebnf` and
-    `schema/lss.gsf`, the same way generated languages are built.
+    Generates the manifest AST parser (CST to AST) from `schema/lmnft.ebnf` and
+    `schema/lmnft.gsf`, the same way generated languages are built.
 */
 
 static const std::string read(const std::string& path) {
@@ -20,36 +20,36 @@ static const std::string read(const std::string& path) {
 
 int main() {
 
-    const std::string ebnf = read("schema/lss.ebnf");
+    const std::string ebnf = read("schema/lmnft.ebnf");
     if (ebnf.size() == 0) {
         std::cout << "ERROR: Empty or Not Found EBNF file." << std::endl;
         return 1;
     }
 
-    const std::string gsf = read("schema/lss.gsf");
+    const std::string gsf = read("schema/lmnft.gsf");
     if (gsf.size() == 0) {
         std::cout << "ERROR: Empty or Not Found GSF file." << std::endl;
         return 1;
     }
 
-    std::cout << " - Generating LSS semantics parser from GSF" << std::endl;
+    std::cout << " - Generating manifest semantics parser from GSF" << std::endl;
 
-    auto syntax = syntax::write_parser("lss", ebnf, {
-        .on_error = syntax::writer::Config::OnError::STOP,
-        .header_path = "styling/parser.h"
+    auto syntax = syntax::write_parser("manifest", ebnf, {
+        .on_error = syntax::writer::Config::OnError::CONTINUE,
+        .header_path = "manifest/parser.h"
     });
 
     if (syntax.code != syntax::writer::res_t::Code::OK) {
-        delete syntax.schema;
         std::cout << "ERROR: Failed parsing EBNF." << std::endl;
         std::cout << " - Parser error code:" << err::name(syntax.code) << std::endl;
         std::cout << " - Syntax error code:" << err::name(syntax.syntax_error_code) << std::endl;
+        delete syntax.schema;
         return -1;
     }
 
-    auto parser = semantics::write_parser("lss_ast", *syntax.schema, gsf, {
-        .on_error = semantics::writer::Config::OnError::STOP,
-        .header_path = "styling/nodes.h",
+    auto parser = semantics::write_parser("manifest_ast", *syntax.schema, gsf, {
+        .on_error = semantics::writer::Config::OnError::CONTINUE,
+        .header_path = "manifest/nodes.h",
         .build_function = false
     });
     delete syntax.schema;
@@ -61,20 +61,19 @@ int main() {
         delete parser.schema;
         return -1;
     }
+    delete parser.schema;
 
-    std::cout << " - Writing LSS AST header at '" << "include/styling/nodes.h" << "'" << std::endl;
-    std::ofstream header_file("include/styling/nodes.h");
+    std::cout << " - Writing manifest AST header at '" << "include/manifest/nodes.h" << "'" << std::endl;
+    std::ofstream header_file("include/manifest/nodes.h");
     header_file << "#pragma once" << std::endl;
     header_file << std::endl;
     header_file << parser.header;
     header_file.close();
 
-    std::cout << " - Writing LSS AST parser at '" << "src/styling/ast.cpp" << "'" << std::endl;
-    std::ofstream cpp_file("src/styling/ast.cpp");
+    std::cout << " - Writing manifest AST parser at '" << "src/manifest/ast.cpp" << "'" << std::endl;
+    std::ofstream cpp_file("src/manifest/ast.cpp");
     cpp_file << parser.cpp;
     cpp_file.close();
-
-    delete parser.schema;
 
     return 0;
 }

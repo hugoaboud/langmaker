@@ -131,22 +131,22 @@ qb_suite(test_lss_parser, "lss > parser", {
             delete res.schema;
         })
 
+        // the error says what the block was still waiting for, once
         qb_test("missing closing brace, must fail", {
             auto root = lss::parse("#keyword {\n  color: #c678dd\n");
             qb_assert(root.has_errors())
-            qb_assert(root.errors.size() == 0)
             std::vector<CSTError> errors;
             root.collect_errors(errors);
-            qb_assert(errors.size() > 0)
+            qb_assert(errors.size() == 1)
+            qb_assert(errors[0].ref != nullptr && std::string(errors[0].ref) == "'}'")
         })
 
         qb_test("parameter without value, must fail", {
             auto root = lss::parse("#keyword {\n  color:\n}\n");
             qb_assert(root.has_errors())
-            qb_assert(root.errors.size() == 0)
             std::vector<CSTError> errors;
             root.collect_errors(errors);
-            qb_assert(errors.size() > 0)
+            qb_assert(errors.size() == 1)
         })
     })
 
@@ -330,8 +330,10 @@ qb_suite(test_lss_parser, "lss > parser", {
             qb_assert(res.errors.size() > 0)
             qb_assert(res.errors.front().kind == diag::Error::Kind::CST)
 
+            // a parser that continues reads to the end: it reports what the block
+            // was still waiting for, where it was waiting for it
             const auto& last = res.errors.back();
-            qb_assert(last.message() == "Parsing stopped here, the LSS is incomplete")
+            qb_assert(last.message() == "'}' is required")
             qb_assert(diag::locate(def, last.pos).line == 3)
         })
     })

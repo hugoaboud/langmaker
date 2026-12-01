@@ -230,5 +230,26 @@ qb_suite(test_syntax_writer, "syntax > writer", {
             qb_assert(out.find("7: quote is required") != std::string::npos)
             qb_assert(out.find(" is required", out.find(" is required") + 1) == std::string::npos)
         })
+
+        // the innermost term that could not be read is what a node reports: the
+        // rules that needed a whole line of it say nothing of their own
+        qb_test("a literal left open at the end of the file", {
+            auto out = run_parser("cont_open_literal", grammar, "k a: 'x");
+            qb_assert(out.find("quote is required") != std::string::npos)
+            qb_assert(out.find(" is required", out.find(" is required") + 1) == std::string::npos)
+        })
+
+        qb_test("a block left open at the end of the file", {
+            auto out = run_parser("cont_open_block", grammar, "k b: {\n");
+            qb_assert(out.find("end 7/7") != std::string::npos)
+            qb_assert(out.find("'}' is required") != std::string::npos)
+            qb_assert(out.find(" is required", out.find(" is required") + 1) == std::string::npos)
+        })
+
+        qb_test("text no rule reads is reported once, where it starts", {
+            auto out = run_parser("cont_unreadable", grammar, "k a: 'x'\n#\n");
+            qb_assert(out.find("Unexpected text") != std::string::npos)
+            qb_assert(out.find("Unexpected text", out.find("Unexpected text") + 1) == std::string::npos)
+        })
     })
 })

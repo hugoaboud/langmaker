@@ -98,14 +98,14 @@ The optional `--on-error` flag sets how the generated parsers react to a propert
 
 It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
 
-The project is generated in a folder with the name declared on manifest, next to the manifest:
+The generated project is a `lang` folder next to the manifest, so a project keeps its manifest, its notations and its examples in one place, and everything the generator writes in another:
 ```
 mylang/
     .langmaker
     mylang.ebnf
     mylang.gsf
     mylang.lss
-    MyLang/
+    lang/
       include/
           mylang.h
           errors.h diag.h cst.h ast.h util/ syntax/ semantics/
@@ -132,7 +132,7 @@ Every language of the manifest gets its parsers, so one project can hold several
 
 The generated directory contains a full C++ project, pre-configured with CMake for building the various formats described above.
 
-For building your language project, enter the project folder and run:
+For building your language project, enter the `lang` folder and run:
 
 ```
 sh build.sh
@@ -281,6 +281,7 @@ The extension is named after the project, published as its manifest says (`versi
 
 - semantic highlighting for everything the language can name, from the `semantics` assignments of its style sheet: a selector starts at a rule and walks the props below it, so `Type.name` colors the `name` of every `Type`, and `ref<Type>` the references that resolved to one;
 - **go to definition**: a reference points at the node it resolved to, so `Ctrl`-clicking (or `F12`) on it jumps to the declaration it names;
+- a tooltip with the node under the cursor: its kind, the node it refers to (`TypeDecl{name:'keyword'}`) when it is a reference, and the tree below it — the AST when the language has one, the CST when it does not;
 - syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
 - the types and modifiers of the LSS declared as semantic token types (`semanticTokenTypes` and `semanticTokenModifiers`), so a theme can color them, and `editor.semanticHighlighting.enabled` for each parsed language;
 - the colors of the types and modifiers as defaults, each in the place where the LSS uses it: a type or a modifier that a `regex` assignment names becomes a rule of `editor.tokenColorCustomizations.textMateRules`, scoped by its name, and a type or a modifier that a `semantics` assignment names becomes a rule of `editor.semanticTokenColorCustomizations.rules`. A type that no assignment uses is declared but not colored. No theme is exported: a color of the LSS is used only where the theme of the user does not define that scope, type or modifier.
@@ -329,17 +330,16 @@ The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_T
 When `langmaker` cannot read one of its inputs it prints every error it found, with the position in the file, the offending line and a caret. Errors are tagged `CST` when they come from the parser and `AST` when they come from validating what was parsed:
 
 ```
-ERROR: Failed parsing GSF.
- - Parser error code:GSF_SEMANTICS_ERROR
- - GSF error code:GSF_SYNTAX_ERROR
+ERROR: Failed parsing EBNF.
+ - Parser error code:EBNF_SYNTAX_ERROR
+ - EBNF error code:EBNF_UNEXPECTED_EOL
  - Errors:
-     mylang.gsf:4:1 (CST) eol contains errors
-       Broken line
-       ^
-     mylang.gsf:4:1 (CST) Parsing stopped here, the GSF is incomplete
-       Broken line
-       ^
+     mylang.ebnf:2:14 (CST) Unexpected end of line, expected a rule
+       word ::= 'abc
+                    ^
 ```
+
+An error belongs to the node where the innermost term could not be read, and a node never repeats what one of its children already said: the rule that needed a whole line stays quiet when the literal inside it is what failed. A parser in `continue` mode reads the whole input anyway, so a mistake only costs the text it covers — what no rule can read is reported as `Unexpected text`, once, where the unreadable run starts.
 
 ```
 ERROR: Failed parsing LSS.
@@ -351,11 +351,11 @@ ERROR: Failed parsing LSS.
 Errors that only make sense for the whole file, like a rule that references a rule that does not exist or a missing root rule, are printed without a position:
 
 ```
-ERROR: Failed parsing EBNF.
- - Parser error code:EBNF_INVALID_CST_RULE
- - EBNF error code:OK
+ERROR: Failed parsing GSF.
+ - Parser error code:GSF_SEMANTICS_ERROR
+ - GSF error code:GSF_MISSING_RULE
  - Errors:
-     mylang.ebnf (AST) Invalid CST rule 'letter' referenced by 'a'
+     mylang.gsf (AST) Missing AST rule 'Missing'
 ```
 
 #### Diagnosing highlighting
@@ -916,7 +916,8 @@ For every language it keeps the tree of an open document in memory, applies the 
 The [`examples/cfg`](examples/cfg) folder contains a small configuration language used as the reference example. It exercises every GSF feature described above, and is documented step by step:
 
 ```sh
-./build/langmaker cfg examples/cfg/syntax.ebnf examples/cfg/semantics.gsf
-sh cfg/build.sh
-./cfg/build/cfg-cli "$(cat examples/cfg/examples/simple.cfg)"
+./build/langmaker examples/cfg
+cd examples/cfg/lang
+sh build.sh 3
+./build/nesoi-cli cfg ../examples/simple.cfg
 ```

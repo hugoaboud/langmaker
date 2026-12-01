@@ -12,11 +12,11 @@ cp -r examples/cfg tmp/cfg
 
 valgrind -s --leak-check=full ./build/langmaker tmp/cfg
 
-cd tmp/cfg
+cd tmp/cfg/lang
 sh build.sh 3
-cd ../..
+cd ../../..
 
 # a project builds one CLI for every language it declares
-CLI=$(ls tmp/cfg/build/*-cli | head -1)
+CLI=$(ls tmp/cfg/lang/build/*-cli | head -1)
 
 valgrind -s --leak-check=full "./$CLI" cfg "$(cat examples/cfg/examples/simple.cfg)"

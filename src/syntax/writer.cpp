@@ -15,36 +15,6 @@ std::string write_term_name(const syntax::Term& term, const std::string& rule) {
     return rule;
 }
 
-// Continue mode recovery lands on the next literal of the rule: the writer turns
-// the literals and charmaps that follow a failing term into a predicate, and the
-// parser skips input until one of them matches.
-std::string write_sync(const std::vector<syntax::Term>& terms, const size_t from) {
-    std::ostringstream tests;
-    size_t count = 0;
-
-    for (size_t t = from + 1; t < terms.size(); t++) {
-        const auto& term = terms[t];
-        if (term.type == syntax::Term::Type::OR) continue;
-        if (term.type == syntax::Term::Type::LITERAL && term.content.size() == 1) {
-            if (count++ > 0) tests << " || ";
-            tests << "input[at] == '" << term.content << "'";
-        }
-        else if (term.type == syntax::Term::Type::CHARMAP) {
-            if (count++ > 0) tests << " || ";
-            tests << "syntax::in_charmap(input[at], { ";
-            for (size_t i = 0; i < term.charmap.size(); i++) {
-                if (i > 0) tests << ", ";
-                tests << "{" << +term.charmap[i].first << ", " << +term.charmap[i].second << "}";
-            }
-            tests << " })";
-        }
-    }
-
-    // nothing to sync on: the rule simply goes on with its next term
-    if (count == 0) return "[&](uint32_t) { return true; }";
-    return "[&](uint32_t at) { return " + tests.str() + "; }";
-}
-
 std::string write_on_error(const syntax::writer::Config& config, const std::vector<syntax::Term>& terms, const std::string& kind, const std::string& rule, uint8_t t) {
     const syntax::Term& term = terms[t];
     std::ostringstream ss;
@@ -54,6 +24,9 @@ std::string write_on_error(const syntax::writer::Config& config, const std::vect
             // the root reads documents that are still being written, so it keeps
             // going whatever it finds; any other rule fails and its parent decides
             if (rule == "grammar") ss << "    _STX__ON_ERROR_GRAMMAR," << std::endl;
+            else if (term.modifier == syntax::Term::Modifier::ZERO_OR_N || term.modifier == syntax::Term::Modifier::ONE_OR_N) {
+                ss << "    _STX__ON_ERROR_LIST," << std::endl;
+            }
             else ss << "    _STX__ON_ERROR_RAISE," << std::endl;
             break;
         }
@@ -105,11 +78,11 @@ std::string write_else(const syntax::writer::Config& config, const std::vector<s
     switch (term.modifier) {
         case syntax::Term::Modifier::OPTIONAL:
         case syntax::Term::Modifier::ZERO_OR_N:
-            if (continues) ss << "    _STX__ELSE_OPTIONAL_CONTINUE(" << write_sync(terms, t) << ")" << std::endl;
+            if (continues) ss << "    _STX__ELSE_OPTIONAL_CONTINUE()" << std::endl;
             else ss << "    _STX__ELSE_OPTIONAL()" << std::endl;
             break;
         case syntax::Term::Modifier::ONE_OR_N:
-            if (continues) ss << "    _STX__ELSE_MANY_CONTINUE(" << +t << ", \"" << write_term_name(term, rule) << "\", " << write_sync(terms, t) << ")" << std::endl;
+            if (continues) ss << "    _STX__ELSE_MANY_CONTINUE(" << +t << ", \"" << write_term_name(term, rule) << "\")" << std::endl;
             else ss << "    _STX__ELSE_MANY(" << +t << ")" << std::endl;
             break;
         case syntax::Term::Modifier::NONE: break;
@@ -138,6 +111,15 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
     bool double_loop = name == "grammar"
         && config.on_error == syntax::writer::Config::OnError::CONTINUE;
 
+    // a rule written as alternatives only fails when none of them matched
+    bool has_or_term = false;
+    for (uint8_t t = 0; t < terms.size(); t++) {
+        if (terms[t].type == syntax::Term::Type::OR) {
+            has_or_term = true;
+            break;
+        }
+    }
+
     // a rule that can fail hands its failure to the parent, which is the rule that
     // knows whether it can go on without it
     const char* rule_term = config.on_error == syntax::writer::Config::OnError::CONTINUE
@@ -147,6 +129,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
     if (double_loop) {
         ss << "while(i < n) {" << std::endl;
         ss << "  const uint32_t from = i;" << std::endl;
+        ss << "  if (ti == 0) skipped_errors.clear();" << std::endl;
     }
 
     for (uint8_t t = 0; t < terms.size(); t++) {
@@ -159,8 +142,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             case syntax::Term::Type::LITERAL:
                 ss << "  if (ti == " << +t << ") _STX_TERM_LITERAL(" << +t << ", \"" << term.content << "\", " << term.content.size() << "," << std::endl;
                 if (next_is_or) {
-                    ss << "break;" << std::endl;
-                    ss << "," << std::endl;
+                    ss << "_STX__AFTER_OR," << std::endl;
                     ss << "ti += 2; continue;" << std::endl;
                 }
                 else {
@@ -181,7 +163,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
                 }
                 ss << "," << std::endl;
                 if (next_is_or) {
-                    ss << "break;" << std::endl;
+                    ss << "_STX__AFTER_OR," << std::endl;
                     ss << "ti += 2; continue;";
                 }
                 else {
@@ -193,8 +175,14 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             case syntax::Term::Type::IDENTIFIER:
                 ss << "  if (ti == " << +t << ") " << rule_term << "(" << term.content << "," << +t << "," << std::endl;
                 if (next_is_or) {
-                    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
-                    else ss << "_STX__ON_ERROR_OR," << std::endl;
+                    ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
+                    ss << "_STX__AFTER_OR," << std::endl;
+                    ss << "_STX__ELSE_OR";
+                }
+                else if (has_or_term) {
+                    // the last alternative is a guess too: the rule reports the
+                    // failure that got furthest once all of them were tried
+                    ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
                     ss << "_STX__AFTER_OR," << std::endl;
                     ss << "_STX__ELSE_OR";
                 }
@@ -208,8 +196,12 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             case syntax::Term::Type::GROUP:
                 ss << "  if (ti == " << +t << ") " << rule_term << "(" << name << "_" << +t << "," << +t << "," << std::endl;
                 if (next_is_or) {
-                    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
-                    else ss << "_STX__ON_ERROR_OR," << std::endl;
+                    ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
+                    ss << "_STX__AFTER_OR," << std::endl;
+                    ss << "_STX__ELSE_OR";
+                }
+                else if (has_or_term) {
+                    ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
                     ss << "_STX__AFTER_OR," << std::endl;
                     ss << "_STX__ELSE_OR";
                 }
@@ -227,7 +219,24 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
         // after a mistake still becomes a tree
         ss << "  else {" << std::endl;
         ss << "    ti = 0;" << std::endl;
-        ss << "    if (i == from) i++;" << std::endl;
+        ss << "    if (i == from) {" << std::endl;
+        // Nothing could read this text, so it is skipped, and the document after a
+        // mistake still becomes a tree. A run of skipped text is one error, at the
+        // first character nothing could read: what the items found explains it, or
+        // nothing does and the run says so itself.
+        ss << "      if (!skipping) {" << std::endl;
+        ss << "        skipping = true;" << std::endl;
+        ss << "        if (skipped_errors.size() == 0) {" << std::endl;
+        ss << "          errors.push_back({ .code = err::Code::CST_UNEXPECTED_TEXT, .pos = i, .pi = 0, .ti = 0, .ref = \"" << name << "\" });" << std::endl;
+        ss << "        }" << std::endl;
+        ss << "        for (const auto& it : skipped_errors) errors.push_back(it);" << std::endl;
+        ss << "      }" << std::endl;
+        ss << "      skipped_errors.clear();" << std::endl;
+        ss << "      i++;" << std::endl;
+        ss << "    }" << std::endl;
+        ss << "    else {" << std::endl;
+        ss << "      skipping = false;" << std::endl;
+        ss << "    }" << std::endl;
         ss << "    continue;" << std::endl;
         ss << "  }" << std::endl;
         ss << "}" << std::endl;
@@ -237,25 +246,23 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
     }
     ss << "," << std::endl;
 
-    bool has_or_term = false;
-    for (uint8_t t = 0; t < terms.size(); t++) {
-        auto term = terms[t];
-        if (term.type == syntax::Term::Type::OR) {
-            has_or_term = true;
-            break;
-        }
-    }
 
-    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) {
-        // nothing matched: the rule fails, and what its alternatives found is the
-        // only explanation it has to offer
-        ss << "if (i == start) {" << std::endl;
+    // no alternative matched: the rule fails, and the one that got furthest is the
+    // only explanation it has to offer
+    if (has_or_term) {
+        ss << "if (!matched) {" << std::endl;
         ss << "  if (alternative_errors.size() > 0) {" << std::endl;
         ss << "    for (const auto& it : alternative_errors) { errors.push_back(it); }" << std::endl;
         ss << "    if (alternative_end > fail_end) { fail_end = alternative_end; }" << std::endl;
         ss << "  }" << std::endl;
         ss << "  failed = true;" << std::endl;
         ss << "}" << std::endl;
+    }
+
+    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) {
+        if (!has_or_term) {
+            ss << "if (i == start) { failed = true; }" << std::endl;
+        }
 
         // A rule written as alternatives is complete as soon as one of them
         // matched. Every other rule fails when the input ends before each of its
@@ -291,7 +298,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
         }
     }
     else if (has_or_term) {
-        ss << "if (i == start) _STX__ERROR_REQUIRED(\"" << name << "\")" << std::endl;
+        // reported above: the furthest alternative explains the failure
     }
     else {
         uint8_t tc = 0;

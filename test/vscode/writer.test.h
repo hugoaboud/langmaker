@@ -245,7 +245,11 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             // the tooltip shows the cst and the ast of the hovered node
             qb_assert(vscode_contains(code, "**AST node**: `\" + escape(name) + \"`"))
             qb_assert(vscode_contains(code, "**CST node**: `\" + escape(node.kind) + \"`"))
-            qb_assert(vscode_contains(code, "Refers to `\" + escape(node.ref.rule()) + \"`"))
+            qb_assert(vscode_contains(code, "Refers to `\" + escape(ref_of(node)) + \"`"))
+            qb_assert(vscode_contains(code, "return prop.length === 0 ? target : target + \"{\" + prop + \":'\" + node.ast.refValue() + \"'}\";"))
+            // the cst only speaks when there is no ast
+            qb_assert(vscode_contains(code, "else if (node.cst !== undefined && node.cst !== null) {"))
+            qb_assert(vscode_contains(code, "CST of `\" + escape(name) + \"`:\\n```\\n"))
             qb_assert(vscode_contains(code, "AST of `\" + escape(name) + \"`:\\n```\\n\" + trim(node.ast.toStr())"))
             // it is built once per node, from the trees kept in memory
             qb_assert(vscode_contains(code, "if (best.tooltip === undefined) best.tooltip = tooltip(state, best);"))

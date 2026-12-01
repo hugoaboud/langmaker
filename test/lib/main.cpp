@@ -1,6 +1,6 @@
 #include <iostream>
 #include "test.h"
-#include "errors.test.h"
+#include "../errors.test.h"
 #include "../syntax/parser.test.h"
 #include "../syntax/impl.test.h"
 #include "../syntax/writer.test.h"

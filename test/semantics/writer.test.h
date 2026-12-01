@@ -299,8 +299,8 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             // `age : name` names the entry whose key is `name`
             auto out = run("age : name\nname : age\n");
-            qb_assert(contains(out, "ref<Entry.key>('name') -> Entry"))
-            qb_assert(contains(out, "ref<Entry.key>('age') -> Entry"))
+            qb_assert(contains(out, "ref<Entry.key>('name') -> Entry{key:'name'}"))
+            qb_assert(contains(out, "ref<Entry.key>('age') -> Entry{key:'age'}"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -338,7 +338,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             auto out = raymii::Command::exec("tmp/lang 'age : name\n' 'name : age\n'").output;
             // the first printing is the tree alone, the second its linking to the forest
             const size_t first = out.find("ref<Entry.key>('name')");
-            const size_t linked = out.find("ref<Entry.key>('name') -> Entry");
+            const size_t linked = out.find("ref<Entry.key>('name') -> Entry{key:'name'}");
             qb_assert(first != std::string::npos)
             qb_assert(linked != std::string::npos)
             qb_assert(first < linked)
@@ -389,7 +389,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             qb_assert(status == 0)
 
             auto out = run("age : name\nname : age\n");
-            qb_assert(contains(out, "points: [ref<Entry.key>('name') -> Entry,]"))
+            qb_assert(contains(out, "points: [ref<Entry.key>('name') -> Entry{key:'name'},]"))
 
             delete syntax.schema;
             delete semantics.schema;

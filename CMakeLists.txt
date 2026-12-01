@@ -41,7 +41,7 @@ set(MAIN_SOURCES
     src/wasm.cpp
 )
 
-# Assets inlined into generated languages (see tools/make_inline_header.cpp).
+# Assets inlined into generated languages (see codegen/make_inline_header.cpp).
 # Keep this list authoritative: the inline header is generated from it, so it
 # can never drift from the headers langmaker is built with.
 
@@ -67,7 +67,7 @@ endforeach()
 
 # Tool: Make Semantics Parser (make-semantics)
 
-add_executable(make-semantics ${SYNTAX_SOURCES} tools/make_semantics_parser.cpp)
+add_executable(make-semantics ${SYNTAX_SOURCES} codegen/make_semantics_parser.cpp)
 
 target_include_directories(make-semantics
     PRIVATE ${PROJECT_SOURCE_DIR}/include
@@ -76,13 +76,13 @@ target_include_directories(make-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/semantics/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf tools/make_semantics_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf codegen/make_semantics_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
   COMMAND make-semantics
 )
 
 # Tool: Make LSS Parser (make-lss-syntax)
 
-add_executable(make-lss-syntax ${SYNTAX_SOURCES} tools/make_lss_parser.cpp)
+add_executable(make-lss-syntax ${SYNTAX_SOURCES} codegen/make_lss_parser.cpp)
 
 target_include_directories(make-lss-syntax
     PRIVATE ${PROJECT_SOURCE_DIR}/include
@@ -91,13 +91,13 @@ target_include_directories(make-lss-syntax
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/styling/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf tools/make_lss_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf codegen/make_lss_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
   COMMAND make-lss-syntax
 )
 
 # Tool: Make LSS Semantics Parser (make-lss-semantics)
 
-add_executable(make-lss-semantics ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} src/styling/impl.cpp tools/make_lss_semantics.cpp)
+add_executable(make-lss-semantics ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} src/styling/impl.cpp codegen/make_lss_semantics.cpp)
 
 target_include_directories(make-lss-semantics
     PRIVATE ${PROJECT_SOURCE_DIR}/include
@@ -106,13 +106,13 @@ target_include_directories(make-lss-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/styling/ast.cpp ${PROJECT_SOURCE_DIR}/include/styling/nodes.h
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf tools/make_lss_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf codegen/make_lss_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
   COMMAND make-lss-semantics
 )
 
 # Tool: Make Manifest Parser (make-lmnft-syntax)
 
-add_executable(make-lmnft-syntax ${SYNTAX_SOURCES} tools/make_manifest_parser.cpp)
+add_executable(make-lmnft-syntax ${SYNTAX_SOURCES} codegen/make_manifest_parser.cpp)
 
 target_include_directories(make-lmnft-syntax
     PRIVATE ${PROJECT_SOURCE_DIR}/include
@@ -121,13 +121,13 @@ target_include_directories(make-lmnft-syntax
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/manifest/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf tools/make_manifest_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf codegen/make_manifest_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
   COMMAND make-lmnft-syntax
 )
 
 # Tool: Make Manifest Semantics Parser (make-lmnft-semantics)
 
-add_executable(make-lmnft-semantics ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} src/manifest/impl.cpp tools/make_manifest_semantics.cpp)
+add_executable(make-lmnft-semantics ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} src/manifest/impl.cpp codegen/make_manifest_semantics.cpp)
 
 target_include_directories(make-lmnft-semantics
     PRIVATE ${PROJECT_SOURCE_DIR}/include
@@ -136,7 +136,7 @@ target_include_directories(make-lmnft-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/manifest/ast.cpp ${PROJECT_SOURCE_DIR}/include/manifest/nodes.h
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf ${PROJECT_SOURCE_DIR}/schema/lmnft.gsf tools/make_manifest_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf ${PROJECT_SOURCE_DIR}/schema/lmnft.gsf codegen/make_manifest_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
   COMMAND make-lmnft-semantics
 )
 
@@ -146,7 +146,7 @@ add_custom_command(
 # tools/vscode. Its wasm parsers are built by tools/vscode/build.sh, which needs
 # Emscripten: the extension sources are always generated, the modules are not.
 
-add_executable(make-vscode-extension ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${LSS_SOURCES} ${MANIFEST_SOURCES} ${MAIN_SOURCES} ${INLINE_HEADER} tools/make_vscode_extension.cpp)
+add_executable(make-vscode-extension ${SYNTAX_SOURCES} ${SEMANTICS_SOURCES} ${LSS_SOURCES} ${MANIFEST_SOURCES} ${MAIN_SOURCES} ${INLINE_HEADER} codegen/make_vscode_extension.cpp)
 
 target_include_directories(make-vscode-extension
     PRIVATE ${INLINE_DIR}
@@ -155,12 +155,12 @@ target_include_directories(make-vscode-extension
 
 # Tool: Make Inline Header (make-inline)
 
-add_executable(make-inline tools/make_inline_header.cpp)
+add_executable(make-inline codegen/make_inline_header.cpp)
 
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${INLINE_HEADER}
-  DEPENDS tools/make_inline_header.cpp make-inline ${INLINE_FILES}
+  DEPENDS codegen/make_inline_header.cpp make-inline ${INLINE_FILES}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${INLINE_DIR}
   COMMAND make-inline ${INLINE_HEADER} ${INLINE_ASSETS}
 )

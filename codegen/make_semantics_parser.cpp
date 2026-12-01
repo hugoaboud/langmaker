@@ -23,7 +23,7 @@ int main() {
 
     std::cout << " - Generating GSF syntax parser from EBNF" << std::endl;
     auto parser = syntax::write_parser("semantics", ebnf, {
-        .on_error = syntax::writer::Config::OnError::STOP,
+        .on_error = syntax::writer::Config::OnError::CONTINUE,
         .header_path = "semantics/parser.h"
     });
     delete parser.schema;

@@ -650,7 +650,8 @@ static void write_build_sh(const std::string& dir, const std::string& project, c
         if (!it.has_semantics()) continue;
         artifacts << " build/" << it.id << ".wasm build/" << it.id << ".mjs build/" << it.id << ".ts";
     }
-    file << "        ARTIFACTS=\"" << artifacts.str().substr(1) << "\"" << std::endl;
+    const std::string listed = artifacts.str();
+    file << "        ARTIFACTS=\"" << (listed.size() > 0 ? listed.substr(1) : "") << "\"" << std::endl;
     file << "        ;;" << std::endl;
     if (extension) {
         file << "    5|vscode)" << std::endl;
@@ -815,6 +816,9 @@ int main(int argc, char* argv[]) {
     }
 
     const std::string project = vscode::extension_id(manifest.schema->name);
+    // the generated project is a `lang` folder next to the manifest, so the manifest
+    // and the notations stay where they are, beside it
+    const std::string out_dir = join(project_dir, "lang");
     std::cout << "Building project '" << manifest.schema->name << "' " << manifest.schema->version << " (" << project << ")" << std::endl;
 
     // Languages
@@ -847,8 +851,8 @@ int main(int argc, char* argv[]) {
 
     // Files
 
-    const std::string include_dir = join(project_dir, "include");
-    const std::string src_dir = join(project_dir, "src");
+    const std::string include_dir = join(out_dir, "include");
+    const std::string src_dir = join(out_dir, "src");
     std::filesystem::create_directories(include_dir);
     std::filesystem::create_directories(join(include_dir, "util"));
     std::filesystem::create_directories(join(include_dir, "syntax"));
@@ -859,19 +863,19 @@ int main(int argc, char* argv[]) {
     bundle_runtime(include_dir + OS_SEP, src_dir + OS_SEP);
 
     for (const auto& it : languages) {
-        write_language_files(project_dir, it);
-        write_style_files(project_dir, it);
+        write_language_files(out_dir, it);
+        write_style_files(out_dir, it);
     }
 
-    write_cli(project_dir, project, parsed);
-    write_cmake(project_dir, project, parsed, true);
+    write_cli(out_dir, project, parsed);
+    write_cmake(out_dir, project, parsed, true);
 
     const std::string readme_path = join(project_dir, "README.md");
     const std::string readme = read_file(readme_path);
     if (readme.size() > 0) std::cout << " - Including '" << readme_path << "' in the extension" << std::endl;
 
-    write_extension(project_dir, *manifest.schema, languages, readme);
-    write_build_sh(project_dir, project, parsed, true);
+    write_extension(out_dir, *manifest.schema, languages, readme);
+    write_build_sh(out_dir, project, parsed, true);
 
     // Cleanup
 
@@ -882,6 +886,6 @@ int main(int argc, char* argv[]) {
     }
     delete manifest.schema;
 
-    std::cout << "Done: " << languages.size() << " language(s) generated in '" << project_dir << "'" << std::endl;
+    std::cout << "Done: " << languages.size() << " language(s) generated in '" << out_dir << "'" << std::endl;
     return 0;
 }

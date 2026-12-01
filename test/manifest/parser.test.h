@@ -170,9 +170,10 @@ qb_suite(test_manifest_parser, "manifest > parser", {
         qb_test("a manifest without languages, must fail", {
             const std::string def = "name: X\nversion: 1.0.0\nauthor: A\n";
             auto res = manifest::build(def);
-            qb_assert(res.code == err::Code::LMNFT_SYNTAX_ERROR)
-            qb_assert(res.errors.size() > 0)
-            qb_assert(res.errors.back().message() == "Parsing stopped here, the manifest is incomplete")
+            qb_assert(res.code == err::Code::LMNFT_NO_LANGUAGE)
+            // the manifest reads to its end, so what it reports is what it lacked
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].message() == "The manifest declares no language")
         })
     })
 })

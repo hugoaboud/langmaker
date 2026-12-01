@@ -25,6 +25,7 @@ namespace err {
         CST_REQUIRED_TERM,
         CST_PARSING_FAILED,
         CST_PARSING_STOPPED,
+        CST_UNEXPECTED_TEXT,
 
         // > ast: emitted by the generated parsers, while the cst becomes an ast
         AST_MISSING_PROP,
@@ -108,6 +109,7 @@ namespace err {
         { "CST_REQUIRED_TERM", "{0} is required", 1 },
         { "CST_PARSING_FAILED", "Parsing failed", 0 },
         { "CST_PARSING_STOPPED", "Parsing stopped here, the {0} is incomplete", 1 },
+        { "CST_UNEXPECTED_TEXT", "Unexpected text, nothing in the {0} reads it here", 1 },
 
         { "AST_MISSING_PROP", "{0}.{1}: no match", 2 },
         { "AST_REQUIRED_PROPS", "{0}: required props did not resolve", 1 },

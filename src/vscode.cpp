@@ -960,12 +960,25 @@ function tooltip(state, node) {
     }
 
     if (node.ref !== undefined && node.ref !== null) {
-        lines.push("Refers to `" + escape(node.ref.rule()) + "`");
+        lines.push("Refers to `" + escape(ref_of(node)) + "`");
     }
+    // the ast says what a node is; the cst only speaks when there is no ast
     if (node.ast !== undefined && node.ast !== null) {
         lines.push("AST of `" + escape(name) + "`:\n```\n" + trim(node.ast.toStr()) + "\n```");
     }
+    else if (node.cst !== undefined && node.cst !== null) {
+        lines.push("CST of `" + escape(name) + "`:\n```\n" + trim(node.cst.toStr(state.text)) + "\n```");
+    }
     return lines.join("\n\n");
+}
+
+// A reference points at the node it names: the rule of that node, the prop the
+// selector reads, and the text the reference was written with
+function ref_of(node) {
+    const path = node.ast.refPath().split(".");
+    const prop = path.slice(1).join(".");
+    const target = node.ref.rule();
+    return prop.length === 0 ? target : target + "{" + prop + ":'" + node.ast.refValue() + "'}";
 }
 
 function escape(text) {

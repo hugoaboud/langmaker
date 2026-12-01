@@ -14,12 +14,11 @@ qb_suite(test_semantics_parser, "semantics > parser", {
 
     qb_describe("Parse", {
     
-        // errors stay on the node that failed, a parent only knows one happened
+        // an error is reported once, where the rule that needed something stopped
         qb_test("Incomplete rule, must fail", {
             std::string input = "Box\n";
             auto root = semantics::parse(input);
             qb_assert(root.has_errors())
-            qb_assert(root.errors.size() == 0)
             std::vector<CSTError> errors;
             root.collect_errors(errors);
             qb_assert(errors.size() == 1)
@@ -29,7 +28,6 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             std::string input = "Box:\n";
             auto root = semantics::parse(input);
             qb_assert(root.has_errors())
-            qb_assert(root.errors.size() == 0)
             std::vector<CSTError> errors;
             root.collect_errors(errors);
             qb_assert(errors.size() == 1)

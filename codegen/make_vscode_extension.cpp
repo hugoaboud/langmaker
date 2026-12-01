@@ -172,7 +172,7 @@ int main() {
             // the extension reports the first error of a document it cannot read
             // as a whole: recovery is what the generated language CLIs are for
             auto syntax = syntax::write_parser(it.ns(), ebnf, {
-                .on_error = syntax::writer::Config::OnError::STOP,
+                .on_error = syntax::writer::Config::OnError::CONTINUE,
                 .header_path = id + ".h"
             });
             if (syntax.code != syntax::writer::res_t::Code::OK) {
@@ -191,7 +191,7 @@ int main() {
 
                 std::cout << " - Generating semantics parser from '" << it.semantics << "'" << std::endl;
                 semantics.emplace(semantics::write_parser(it.ns() + "_ast", *syntax.schema, gsf, {
-                    .on_error = semantics::writer::Config::OnError::STOP,
+                    .on_error = semantics::writer::Config::OnError::CONTINUE,
                     .header_path = id + ".h",
                     .build_function = false
                 }));

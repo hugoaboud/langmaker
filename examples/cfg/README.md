@@ -16,30 +16,33 @@ It is intentionally tiny, but it is written to exercise every feature of [GSF](.
 From the repository root, after building the project (see [Setup](../../README.md#setup)):
 
 ```sh
-./build/langmaker cfg examples/cfg
-sh cfg/build.sh 3
-./cfg/build/cfg-cli "$(cat examples/cfg/simple.cfg)"
+./build/langmaker examples/cfg
+cd examples/cfg/lang
+sh build.sh 3
+./build/nesoi-cli cfg ../examples/simple.cfg
 ```
 
-The first command generates a `cfg/` project (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
+The first command generates the project into `examples/cfg/lang/` (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
 
 `build.sh` asks what to build, and accepts the answer as an argument too:
 
 | Choice | Artifacts |
 | --- | --- |
-| `1` | `include/cfg.h` + `build/libcfg.a` |
-| `2` | `include/cfg.h` + `build/libcfg.so` |
-| `3` | `build/cfg-cli` |
+| `1` | `include/cfg.h` + `build/libnesoi.a` |
+| `2` | `include/cfg.h` + `build/libnesoi.so` |
+| `3` | `build/nesoi-cli` |
 | `4` | `build/cfg.wasm` + `build/cfg.ts` (requires `em++` on the `PATH`) |
-| `5` | the VSCode extension in `cfg/vscode/` and `build/cfg.vsix` (requires `em++` on the `PATH`) |
+| `5` | the VSCode extension in `vscode/` and `build/nesoi.vsix` (requires `em++` on the `PATH`) |
+
+The artifacts are named after the project the manifest declares (`name: Nesoi`), and the CLI takes the language to parse, by id, name or file extension.
 
 The CLI prints the AST as a string, or as JSON with `--json`:
 
 ```sh
-./cfg/build/cfg-cli --json "$(cat examples/cfg/simple.cfg)"
+./build/nesoi-cli --json cfg ../examples/simple.cfg
 ```
 
-It exits with a non-zero code when the input has errors, which are printed to `stderr`. Under `OnError::STOP` (the default) the partially built AST is still printed; under `OnError::FAIL` nothing is printed.
+It exits with a non-zero code when the input has errors, which are printed to `stderr`. Under `OnError::CONTINUE` (the default) the partially built AST is still printed; under `OnError::FAIL` nothing is printed.
 
 ## Style
 

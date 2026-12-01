@@ -91,7 +91,11 @@ namespace diag {
     inline Errors from_cst(const Cst& cst, const uint32_t size, const char* notation) {
         Errors errors;
         collect_cst_errors(cst, errors);
-        errors.push_back(cst_error(err::Code::CST_PARSING_STOPPED, cst.end > 0 ? cst.end : size, { notation }));
+        // a parser that continues reaches the end whatever it finds; one that
+        // stops says where it gave up
+        if (cst.failed) {
+            errors.push_back(cst_error(err::Code::CST_PARSING_STOPPED, cst.end > 0 ? cst.end : size, { notation }));
+        }
         return errors;
     }
 
