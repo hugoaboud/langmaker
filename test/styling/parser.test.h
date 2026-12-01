@@ -194,7 +194,7 @@ qb_suite(test_lss_parser, "lss > parser", {
         qb_test("syntax assignment", {
             auto res = lss::build(LSS_STYLE);
             qb_assert(res.schema->assignments[1].scope == lss::Assignment::Scope::SYNTAX)
-            qb_assert(res.schema->assignments[1].name == "number")
+            qb_assert(res.schema->assignments[1].name() == "number")
             qb_assert(res.schema->assignments[1].type == "number")
             qb_assert(res.schema->assignments[1].modifiers.size() == 0)
             delete res.schema;
@@ -202,7 +202,7 @@ qb_suite(test_lss_parser, "lss > parser", {
 
         qb_test("syntax assignment with modifier", {
             auto res = lss::build(LSS_STYLE);
-            qb_assert(res.schema->assignments[2].name == "word")
+            qb_assert(res.schema->assignments[2].name() == "word")
             qb_assert(res.schema->assignments[2].type == "keyword")
             qb_assert(res.schema->assignments[2].modifiers.size() == 1)
             qb_assert(res.schema->assignments[2].modifiers.front() == "deprecated")
@@ -212,7 +212,7 @@ qb_suite(test_lss_parser, "lss > parser", {
         qb_test("semantics assignment without type", {
             auto res = lss::build(LSS_STYLE);
             qb_assert(res.schema->assignments[4].scope == lss::Assignment::Scope::SEMANTICS)
-            qb_assert(res.schema->assignments[4].name == "Flag")
+            qb_assert(res.schema->assignments[4].name() == "Flag")
             qb_assert(res.schema->assignments[4].type == "")
             qb_assert(res.schema->assignments[4].modifiers.front() == "deprecated")
             delete res.schema;
@@ -226,6 +226,51 @@ qb_suite(test_lss_parser, "lss > parser", {
             qb_assert(lss_contains(str, "syntax word: keyword [deprecated]"))
             qb_assert(lss_contains(str, "semantics Flag:  [deprecated]"))
             delete res.schema;
+        })
+
+        qb_test("selector paths", {
+            auto res = lss::build("#property {\n  color: #8599c2\n}\n#keyword {\n  color: #c678dd\n}\nsyntax {\n  assign.key: property\n}\nsemantics {\n  Declaration.name: keyword\n}\n");
+            qb_assert(res.code == lss::res_t::Code::OK)
+            const auto& assignment = res.schema->assignments[0];
+            qb_assert(assignment.scope == lss::Assignment::Scope::SYNTAX)
+            qb_assert(assignment.path.size() == 2)
+            qb_assert(assignment.path[0] == "assign")
+            qb_assert(assignment.path[1] == "key")
+            qb_assert(assignment.name() == "assign.key")
+            qb_assert(assignment.type == "property")
+            delete res.schema;
+        })
+
+        qb_test("regex assignments", {
+            auto res = lss::build("#number {\n  color: #4296b5\n}\nregex {\n  \"[0-9]+\": number\n  number: number\n}\n");
+            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.schema->assignments.size() == 2)
+
+            const auto& pattern = res.schema->assignments[0];
+            qb_assert(pattern.scope == lss::Assignment::Scope::REGEX)
+            qb_assert(pattern.quoted)
+            qb_assert(pattern.path.size() == 1)
+            qb_assert(pattern.name() == "[0-9]+")
+
+            // a syntax node is a key too, its regex comes from the EBNF
+            const auto& term = res.schema->assignments[1];
+            qb_assert(term.scope == lss::Assignment::Scope::REGEX)
+            qb_assert(!term.quoted)
+            qb_assert(term.name() == "number")
+            delete res.schema;
+        })
+
+        qb_test("a dotted pattern stays a single key", {
+            auto res = lss::build("#number {\n  color: #4296b5\n}\nregex {\n  \"[0-9]+\\.[0-9]+\": number\n}\n");
+            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.schema->assignments[0].path.size() == 1)
+            delete res.schema;
+        })
+
+        qb_test("a selector needs a term between its dots", {
+            auto res = lss::build("syntax {\n  assign..key: keyword\n}\n");
+            qb_assert(res.code == lss::res_t::Code::SYNTAX_ERROR)
+            qb_assert(res.schema == nullptr)
         })
 
         qb_test("missing type, must fail", {
@@ -304,6 +349,44 @@ qb_suite(test_lss_parser, "lss > parser", {
             qb_assert(res.schema == nullptr)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors[0].message == "Missing syntax term 'missing' referenced by 'syntax missing: keyword'")
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("missing syntax term inside a selector, must fail", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "syntax {\n  entry.missing: keyword\n}\n"
+            );
+            qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
+            qb_assert(res.errors[0].message == "Missing syntax term 'missing' referenced by 'syntax entry.missing: keyword'")
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a regex pattern is not a term to look up", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "regex {\n  \"[0-9]+\": keyword\n}\n"
+            );
+            qb_assert(res.code == lss::res_t::Code::OK)
+            delete res.schema;
+            delete semantics.schema;
+            delete syntax.schema;
+        })
+
+        qb_test("a regex key that is not quoted must name a term", {
+            auto syntax = syntax::parse(LSS_SYNTAX);
+            auto semantics = semantics::build(*syntax.schema, LSS_GSF);
+            auto res = lss::build(*syntax.schema, *semantics.schema,
+                "#keyword {\n  color: #c678dd\n}\n"
+                "regex {\n  missing: keyword\n}\n"
+            );
+            qb_assert(res.code == lss::res_t::Code::MISSING_SYNTAX_TERM)
             delete semantics.schema;
             delete syntax.schema;
         })

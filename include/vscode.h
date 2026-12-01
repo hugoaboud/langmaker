@@ -27,8 +27,11 @@ namespace vscode {
         const bool ast = true;
         /** Style sheet of the language. */
         const lss::Schema style = {};
-        /** Dark theme generated from the style sheet. */
-        const std::string theme = "";
+        /**
+            TextMate grammar of the language, derived from the `regex` assignments
+            of its style sheet. Empty means the language has no patterns.
+        */
+        const std::string grammar = "";
     };
 
     struct Extension {
@@ -55,6 +58,6 @@ namespace vscode {
     res_t write_extension(const Extension& extension);
 
     /** Single-language extension, as written by the language bundler. */
-    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& theme);
+    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar);
 
 }

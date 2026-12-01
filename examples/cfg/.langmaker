@@ -1,0 +1,11 @@
+name: Nesoi
+version: 1.0.0
+author: Hugo Aboud
+
+languages:
+  CFG:
+    file_ext: ns
+    syntax: cfg.ebnf
+    semantics: cfg.gsf
+    style: cfg.lss
+  

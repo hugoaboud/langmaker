@@ -8,10 +8,31 @@
     AST Parsers
 */
 
-// param values can be quoted, to hold text such as a regular expression
+// param values and `regex` keys can be quoted, to hold text such as a pattern
+static const bool is_quoted(const std::string& value) {
+    return value.size() >= 2 && value.front() == '"' && value.back() == '"';
+}
+
 static const std::string unquote(const std::string& value) {
-    if (value.size() < 2 || value.front() != '"' || value.back() != '"') return value;
+    if (!is_quoted(value)) return value;
     return value.substr(1, value.size() - 2);
+}
+
+// a selector names the styled node and, before it, the parents it must be in
+static const std::vector<std::string> get_path(const std::string& key, const bool quoted) {
+    if (quoted) return {key};
+    std::vector<std::string> path;
+    std::string current;
+    for (const auto it : key) {
+        if (it == '.') {
+            path.push_back(current);
+            current.clear();
+            continue;
+        }
+        current += it;
+    }
+    path.push_back(current);
+    return path;
 }
 
 static const lss::Params get_params(const std::vector<lss_ast::Param*>& params) {
@@ -28,6 +49,7 @@ static const lss::Params get_params(const std::vector<lss_ast::Param*>& params) 
 
 static const lss::Assignment::Scope get_scope(const std::string& scope) {
     if (scope == "semantics") return lss::Assignment::Scope::SEMANTICS;
+    if (scope == "regex") return lss::Assignment::Scope::REGEX;
     return lss::Assignment::Scope::SYNTAX;
 }
 
@@ -43,9 +65,11 @@ static void get_assignments(const lss_ast::AssignDecl& decl, std::vector<lss::As
             modifiers.push_back(modifier->name);
         }
 
+        const bool quoted = is_quoted(it->key);
         assignments.push_back({
             .scope = scope,
-            .name = it->key,
+            .path = get_path(unquote(it->key), quoted),
+            .quoted = quoted,
             .type = it->type,
             .modifiers = modifiers
         });
@@ -86,7 +110,7 @@ static lss::res_t::Code check_assignments(diag::Errors& errors, const lss::Schem
     std::unordered_set<std::string> names;
 
     for (const auto& it : schema.assignments) {
-        const std::string key = std::string(it.scope_str()) + ':' + it.name;
+        const std::string key = std::string(it.scope_str()) + ':' + it.name();
         if (names.count(key) > 0) {
             ast_error(errors, "Duplicate LSS assignment '" + it.to_str() + "'");
             return lss::res_t::Code::DUPLICATE_ASSIGNMENT;
@@ -126,14 +150,23 @@ static bool has_ast_rule(const semantics::Schema& schema, const std::string& nam
 
 static lss::res_t::Code check_terms_exist(diag::Errors& errors, const lss::Schema& schema, const syntax::Schema& syntax, const semantics::Schema& semantics) {
     for (const auto& it : schema.assignments) {
-        if (it.scope == lss::Assignment::Scope::SYNTAX) {
-            if (syntax.count(it.name) > 0) continue;
-            ast_error(errors, "Missing syntax term '" + it.name + "' referenced by '" + it.to_str() + "'");
+        if (it.scope == lss::Assignment::Scope::SEMANTICS) {
+            for (const auto& element : it.path) {
+                if (has_ast_rule(semantics, element)) continue;
+                ast_error(errors, "Missing semantics term '" + element + "' referenced by '" + it.to_str() + "'");
+                return lss::res_t::Code::MISSING_SEMANTICS_TERM;
+            }
+            continue;
+        }
+
+        // a quoted regex key is a pattern, there is no term to look up
+        if (it.quoted) continue;
+
+        for (const auto& element : it.path) {
+            if (syntax.count(element) > 0) continue;
+            ast_error(errors, "Missing syntax term '" + element + "' referenced by '" + it.to_str() + "'");
             return lss::res_t::Code::MISSING_SYNTAX_TERM;
         }
-        if (has_ast_rule(semantics, it.name)) continue;
-        ast_error(errors, "Missing semantics term '" + it.name + "' referenced by '" + it.to_str() + "'");
-        return lss::res_t::Code::MISSING_SEMANTICS_TERM;
     }
     return lss::res_t::Code::OK;
 }

@@ -89,6 +89,31 @@ static const semantics::Shaper get_shaper(const CSTNode& cst, const std::string&
     };
 }
 
+// The alternative that matched is the rule the alternation produced, whatever
+// position the writer gave it: a transform is read by name, not by term number.
+static const CSTNode* find_rule(const CSTNode& node, const std::string& rule) {
+    for (const auto& it : node.children) {
+        if (it.rule == rule) return &it;
+        const CSTNode* found = find_rule(it, rule);
+        if (found != nullptr) return found;
+    }
+    return nullptr;
+}
+
+static const CSTNode* find_literal(const CSTNode& node) {
+    for (const auto& it : node.children) {
+        if (it.kind == CSTNode::Kind::LITERAL) return &it;
+        const CSTNode* found = find_literal(it);
+        if (found != nullptr) return found;
+    }
+    return nullptr;
+}
+
+static const std::string node_text(const CSTNode* node, const std::string& input) {
+    if (node == nullptr) return "";
+    return input.substr(node->start, node->end - node->start);
+}
+
 static const semantics::Transform get_transform(const CSTNode& cst, const std::string& input) {
     _SMT_SELECT(cst, transformer, {nullptr, 0})
     _SMT_SELECT(cst, ref, {nullptr, 4})
@@ -100,24 +125,28 @@ static const semantics::Transform get_transform(const CSTNode& cst, const std::s
     const semantics::Selector* selector = std::get_if<semantics::Selector>(&cst_ref);
     const std::shared_ptr<semantics::Shaper>* shaper = std::get_if<std::shared_ptr<semantics::Shaper>>(&cst_ref);
 
-    const uint8_t kind = transformer == nullptr || transformer->children.size() == 0
-        ? 0xFF
-        : transformer->children.front().term;
+    if (transformer != nullptr) {
+        const CSTNode* rule_transformer = find_rule(*transformer, "rule_transformer");
+        if (rule_transformer != nullptr) {
+            return semantics::Transform{ semantics::RuleTransform{
+                .rule = node_text(find_rule(*rule_transformer, "word"), input),
+                .cst_ref = cst_ref
+            } };
+        }
 
-    switch (kind) {
-        case 2: return semantics::Transform{ semantics::ValueOfTransform{
-            .selector = selector == nullptr ? semantics::Selector{} : *selector
-        } };
-        case 4: return semantics::Transform{ semantics::ExistsTransform{
-            .selector = selector == nullptr ? semantics::Selector{} : *selector
-        } };
-        case 6: return semantics::Transform{ semantics::ChoiceTransform{
-            .shaper = shaper == nullptr ? semantics::Shaper{} : **shaper
-        } };
-        case 8: return semantics::Transform{ semantics::RuleTransform{
-            .rule = transformer == nullptr ? "" : _SMT_TEXT(*transformer, {nullptr, 8}, {nullptr, 1}),
-            .cst_ref = cst_ref
-        } };
+        const CSTNode* op_transformer = find_rule(*transformer, "op_transformer");
+        if (op_transformer != nullptr) {
+            const std::string op = node_text(find_literal(*op_transformer), input);
+            if (op == "value_of") return semantics::Transform{ semantics::ValueOfTransform{
+                .selector = selector == nullptr ? semantics::Selector{} : *selector
+            } };
+            if (op == "exists") return semantics::Transform{ semantics::ExistsTransform{
+                .selector = selector == nullptr ? semantics::Selector{} : *selector
+            } };
+            if (op == "choice") return semantics::Transform{ semantics::ChoiceTransform{
+                .shaper = shaper == nullptr ? semantics::Shaper{} : **shaper
+            } };
+        }
     }
 
     return semantics::Transform{ semantics::TextOfTransform{
@@ -189,10 +218,8 @@ static const semantics::Prop get_prop(const CSTNode& cst, const std::string& inp
     if (cst.children.size() == 0) return get_single_prop(cst, input);
 
     const CSTNode& node = cst.children.front();
-    switch (node.term) {
-        case 2: return get_list_prop(node, input);
-        case 4: return get_map_prop(node, input);
-    }
+    if (node.rule == "list_prop") return get_list_prop(node, input);
+    if (node.rule == "map_prop") return get_map_prop(node, input);
     return get_single_prop(node, input);
 }
 

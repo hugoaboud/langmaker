@@ -225,6 +225,14 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << "  return out;" << std::endl;
         ss << "}" << std::endl;
         ss << std::endl;
+        ss << "std::vector<ASTNode*> ast_children(const ASTNode& node) {" << std::endl;
+        ss << "  std::vector<const ASTNode*> items;" << std::endl;
+        ss << "  node.collect_children(items);" << std::endl;
+        ss << "  std::vector<ASTNode*> out;" << std::endl;
+        ss << "  for (const auto& it : items) out.push_back(const_cast<ASTNode*>(it));" << std::endl;
+        ss << "  return out;" << std::endl;
+        ss << "}" << std::endl;
+        ss << std::endl;
     }
 
     ss << "/* Entry points */" << std::endl;
@@ -360,7 +368,8 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .function(\"cst\", +[](const ASTNode& node) -> CSTNode* { return const_cast<CSTNode*>(node.cst); }, allow_raw_pointers())" << std::endl;
     ss << "    .function(\"errors\", &ast_errors)" << std::endl;
     ss << "    .function(\"allErrors\", &ast_all_errors)" << std::endl;
-    ss << "    .function(\"nodes\", &ast_nodes);" << std::endl;
+    ss << "    .function(\"nodes\", &ast_nodes)" << std::endl;
+    ss << "    .function(\"children\", &ast_children);" << std::endl;
     ss << std::endl;
     }
 
@@ -572,6 +581,8 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  allErrors(): Vector<ASTError>;" << std::endl;
     ss << "  /** This node and its descendants, breadth first. */" << std::endl;
     ss << "  nodes(): Vector<ASTNode>;" << std::endl;
+    ss << "  /** The nodes this node holds directly, the way the GSF names them. */" << std::endl;
+    ss << "  children(): Vector<ASTNode>;" << std::endl;
     ss << "  delete(): void;" << std::endl;
     ss << "}" << std::endl;
     ss << std::endl;

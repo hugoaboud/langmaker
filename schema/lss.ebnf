@@ -6,9 +6,13 @@ modifier_decl ::= '@' term ws* '{' eol ws* param* ws* '}' eol
 assign_decl ::= scope ws* '{' eol ws* assign_param* ws* '}' eol
 
 param ::= ws* term ws* ':' ws* pvalue eol
-assign_param ::= ws* term ws* ':' ws* term? modifier* eol
 
-scope ::= 'syntax' | 'semantics'
+/* [//]: the key of an assignment is a selector, or a regex between quotes */
+assign_param ::= ws* assign_key ws* ':' ws* term? modifier* eol
+assign_key ::= selector | quoted
+selector ::= term ('.' term)*
+
+scope ::= 'syntax' | 'semantics' | 'regex'
 modifier ::= ws* '[' ws* term ws* ']'
 term ::= (letter | number | spchar)+
 letter ::= [a-zA-Z]

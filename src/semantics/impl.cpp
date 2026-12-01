@@ -24,9 +24,13 @@ const CSTNode* parse_grammar(const std::string& input, uint32_t n, uint32_t i, u
 const CSTNode* parse_grammar_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_ruleset(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_ruleset_5(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_letter(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_cst(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_comment(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_transformer(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_transformer_8(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_op_transformer(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_ast(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_ast_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_root(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
@@ -36,11 +40,9 @@ const CSTNode* parse_map_prop(const std::string& input, uint32_t n, uint32_t i, 
 const CSTNode* parse_prop(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_variant(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_variant_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule_transformer(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
+const CSTNode* parse_rule_transformer_0(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 const CSTNode* parse_transform(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_letter(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_rule(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_rule_1(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
-const CSTNode* parse_cst(const std::string& input, uint32_t n, uint32_t i, uint8_t term);
 
 _STX_RULE(ws,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
@@ -439,6 +441,65 @@ _STX_RULE(ruleset_5,GROUP,
  else if (ti <= 3) _STX__ERROR_REQUIRED("word")
 )
 
+_STX_RULE(letter,RULE,
+  if (ti == 0) _STX_TERM_CHARMAP(0,
+    (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("letter", "letter")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("letter")
+)
+
+_STX_RULE(cst,RULE,
+  if (ti == 0) _STX_TERM_RULE_STRICT(shaper,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE_STRICT(selector,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "cst", "selector"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("selector", "cst")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("cst")
+)
+
+_STX_RULE(rule,RULE,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ast,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "ast"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("ast", "rule")
+  )
+  if (ti == 1) _STX_TERM_RULE_STRICT(rule_1,1,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(1, "rule", false), "rule", "rule"),
+    _STX__AFTER_ONE_OR_N(1),
+    _STX__ELSE_MANY(1)
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("ast")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("rule")
+)
+
+_STX_RULE(rule_1,GROUP,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "rule_1", "ws"),
+    _STX__AFTER_ZERO_OR_N,
+    _STX__ELSE_OPTIONAL()
+  )
+  if (ti == 1) _STX_TERM_RULE_STRICT(prop,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "rule_1", "prop"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("prop", "rule_1")
+  )
+  else break;
+,
+ if (ti <= 1) _STX__ERROR_REQUIRED("prop")
+)
+
 _STX_RULE(comment,RULE,
   if (ti == 0) _STX_TERM_LITERAL(0, "/", 1,
     _STX__AFTER_REQUIRED,
@@ -460,6 +521,21 @@ _STX_RULE(comment,RULE,
 )
 
 _STX_RULE(transformer,RULE,
+  if (ti == 0) _STX_TERM_RULE_STRICT(op_transformer,0,
+_STX__ON_ERROR_OR,
+_STX__AFTER_OR,
+_STX__ELSE_OR  )
+  if (ti == 2) _STX_TERM_RULE_STRICT(rule_transformer,2,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "transformer", "rule_transformer"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("rule_transformer", "transformer")
+  )
+  else break;
+,
+if (i == start) _STX__ERROR_REQUIRED("transformer")
+)
+
+_STX_RULE(op_transformer,RULE,
   if (ti == 0) _STX_TERM_LITERAL(0, "text_of", 7,
 break;
 ,
@@ -476,34 +552,12 @@ break;
 ti += 2; continue;
   )
   if (ti == 6) _STX_TERM_LITERAL(6, "choice", 6,
-break;
-,
-ti += 2; continue;
-  )
-  if (ti == 8) _STX_TERM_RULE_STRICT(transformer_8,8,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "transformer", "transformer"),
     _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("transformer", "transformer")
+    _STX__ELSE_REQUIRED_STOP("'choice'", "op_transformer")
   )
   else break;
 ,
-if (i == start) _STX__ERROR_REQUIRED("transformer")
-)
-
-_STX_RULE(transformer_8,GROUP,
-  if (ti == 0) _STX_TERM_LITERAL(0, "#", 1,
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("'#'", "transformer_8")
-  )
-  if (ti == 1) _STX_TERM_RULE_STRICT(word,1,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "transformer_8", "word"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("word", "transformer_8")
-  )
-  else break;
-,
- if (ti <= 0) _STX__ERROR_REQUIRED("'#'")
- else if (ti <= 1) _STX__ERROR_REQUIRED("word")
+if (i == start) _STX__ERROR_REQUIRED("op_transformer")
 )
 
 _STX_RULE(ast,RULE,
@@ -821,6 +875,33 @@ _STX_RULE(variant_1,GROUP,
  else if (ti <= 3) _STX__ERROR_REQUIRED("transform")
 )
 
+_STX_RULE(rule_transformer,RULE,
+  if (ti == 0) _STX_TERM_RULE_STRICT(rule_transformer_0,0,
+    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule_transformer", "rule_transformer"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("rule_transformer", "rule_transformer")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("rule_transformer")
+)
+
+_STX_RULE(rule_transformer_0,GROUP,
+  if (ti == 0) _STX_TERM_LITERAL(0, "#", 1,
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("'#'", "rule_transformer_0")
+  )
+  if (ti == 1) _STX_TERM_RULE_STRICT(word,1,
+    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "rule_transformer_0", "word"),
+    _STX__AFTER_REQUIRED,
+    _STX__ELSE_REQUIRED_STOP("word", "rule_transformer_0")
+  )
+  else break;
+,
+ if (ti <= 0) _STX__ERROR_REQUIRED("'#'")
+ else if (ti <= 1) _STX__ERROR_REQUIRED("word")
+)
+
 _STX_RULE(transform,RULE,
   if (ti == 0) _STX_TERM_RULE_STRICT(transformer,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "transform", "transformer"),
@@ -860,65 +941,6 @@ _STX_RULE(transform,RULE,
  if (ti <= 0) _STX__ERROR_REQUIRED("transformer")
  else if (ti <= 2) _STX__ERROR_REQUIRED("'('")
  else if (ti <= 6) _STX__ERROR_REQUIRED("')'")
-)
-
-_STX_RULE(letter,RULE,
-  if (ti == 0) _STX_TERM_CHARMAP(0,
-    (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("letter", "letter")
-  )
-  else break;
-,
- if (ti <= 0) _STX__ERROR_REQUIRED("letter")
-)
-
-_STX_RULE(rule,RULE,
-  if (ti == 0) _STX_TERM_RULE_STRICT(ast,0,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "rule", "ast"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("ast", "rule")
-  )
-  if (ti == 1) _STX_TERM_RULE_STRICT(rule_1,1,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(1, "rule", false), "rule", "rule"),
-    _STX__AFTER_ONE_OR_N(1),
-    _STX__ELSE_MANY(1)
-  )
-  else break;
-,
- if (ti <= 0) _STX__ERROR_REQUIRED("ast")
- else if (ti <= 1) _STX__ERROR_REQUIRED("rule")
-)
-
-_STX_RULE(rule_1,GROUP,
-  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_OPTIONAL, "rule_1", "ws"),
-    _STX__AFTER_ZERO_OR_N,
-    _STX__ELSE_OPTIONAL()
-  )
-  if (ti == 1) _STX_TERM_RULE_STRICT(prop,1,
-    _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "rule_1", "prop"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("prop", "rule_1")
-  )
-  else break;
-,
- if (ti <= 1) _STX__ERROR_REQUIRED("prop")
-)
-
-_STX_RULE(cst,RULE,
-  if (ti == 0) _STX_TERM_RULE_STRICT(shaper,0,
-_STX__ON_ERROR_OR,
-_STX__AFTER_OR,
-_STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_RULE_STRICT(selector,2,
-    _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "cst", "selector"),
-    _STX__AFTER_REQUIRED,
-    _STX__ELSE_REQUIRED_STOP("selector", "cst")
-  )
-  else break;
-,
-if (i == start) _STX__ERROR_REQUIRED("cst")
 )
 
 const CSTNode parse(std::string def) {

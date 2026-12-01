@@ -132,7 +132,7 @@ int main() {
         }
     };
 
-    for (const auto& it : {"/src/", "/syntaxes/", "/style/", "/themes/", "/wasm/"}) {
+    for (const auto& it : {"/src/", "/syntaxes/", "/style/", "/wasm/"}) {
         std::filesystem::create_directories(OUT + it);
     }
 
@@ -161,6 +161,7 @@ int main() {
                 delete style.schema;
                 return 1;
             }
+            print_errors(written.warnings);
             if (!write_file(OUT + "/syntaxes/" + it.name + ".tmLanguage.json", written.grammar)) return 1;
             if (!write_file(OUT + "/style/" + it.name + ".lss.json", written.json)) return 1;
 
@@ -171,7 +172,7 @@ int main() {
                 .parser = false,
                 .ast = false,
                 .style = *style.schema,
-                .theme = written.theme
+                .grammar = written.grammar
             });
 
             delete style.schema;
@@ -263,7 +264,7 @@ int main() {
             .parser = true,
             .ast = semantics.has_value(),
             .style = *style.schema,
-            .theme = written.theme
+            .grammar = written.grammar
         });
 
         delete style.schema;

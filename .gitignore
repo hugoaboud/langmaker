@@ -5,3 +5,5 @@ lang.o
 .clangd
 tools/vscode
 .reasonix
+
+*.vsix

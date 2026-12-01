@@ -60,9 +60,19 @@ namespace lss {
     struct Assignment {
         const enum Scope {
             SYNTAX = 0x00,
-            SEMANTICS
+            SEMANTICS,
+            /** TextMate patterns: the selector is a regular expression. */
+            REGEX
         } scope;
-        const std::string name;
+        /**
+            The selector, from the outermost parent to the styled node:
+            `assign.key` is the `key` node inside an `assign` node, and a single
+            element is a node of any parent. A `regex` assignment holds one
+            element, the pattern.
+        */
+        const std::vector<std::string> path;
+        /** A `regex` key that was written between quotes: a pattern, as written. */
+        const bool quoted = false;
         const std::string type;
         const std::vector<std::string> modifiers;
 
@@ -70,13 +80,24 @@ namespace lss {
             switch (this->scope) {
                 case Scope::SYNTAX: return "syntax";
                 case Scope::SEMANTICS: return "semantics";
+                case Scope::REGEX: return "regex";
             }
             return "";
         }
 
+        /** The styled node, or the pattern of a `regex` assignment. */
+        const std::string name() const {
+            std::string out;
+            for (const auto& it : this->path) {
+                if (out.size() > 0) out += '.';
+                out += it;
+            }
+            return out;
+        }
+
         const std::string to_str() const {
             std::ostringstream ss;
-            ss << this->scope_str() << ' ' << this->name << ": ";
+            ss << this->scope_str() << ' ' << this->name() << ": ";
             if (this->type.size() > 0) ss << this->type;
             for (const auto& it : this->modifiers) {
                 ss << " [" << it << ']';

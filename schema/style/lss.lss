@@ -11,7 +11,6 @@
 
 #hexcode {
   color: #79c3a3
-  match: "#[0-9A-F-a-f]+"
 }
 
 #number {
@@ -36,6 +35,10 @@
 
 syntax {
   number: number
+}
+
+regex {
+  "#[0-9A-Fa-f]+": hexcode
 }
 
 semantics {

@@ -79,32 +79,24 @@ static const std::string write_package(const vscode::Extension& extension) {
     ss << "]," << std::endl;
 
     ss << "    \"grammars\": [";
-    for (size_t i = 0; i < extension.languages.size(); i++) {
-        const auto& language = extension.languages[i];
-        ss << (i > 0 ? "," : "") << std::endl;
+    bool first_grammar = true;
+    for (const auto& language : extension.languages) {
+        if (language.grammar.size() == 0) continue;
+        ss << (first_grammar ? "" : ",") << std::endl;
+        first_grammar = false;
         ss << "      {" << std::endl;
         ss << "        \"language\": \"" << language.name << "\"," << std::endl;
         ss << "        \"scopeName\": \"source." << language.name << "\"," << std::endl;
         ss << "        \"path\": \"./syntaxes/" << language.name << ".tmLanguage.json\"" << std::endl;
         ss << "      }";
     }
-    if (extension.languages.size() > 0) ss << std::endl << "    ";
+    if (!first_grammar) ss << std::endl << "    ";
     ss << "]," << std::endl;
 
-    ss << "    \"themes\": [";
-    for (size_t i = 0; i < extension.languages.size(); i++) {
-        const auto& language = extension.languages[i];
-        ss << (i > 0 ? "," : "") << std::endl;
-        ss << "      {" << std::endl;
-        ss << "        \"label\": \"" << json_escape(display_of(language)) << "\"," << std::endl;
-        ss << "        \"uiTheme\": \"vs-dark\"," << std::endl;
-        ss << "        \"path\": \"./themes/" << language.name << ".json\"" << std::endl;
-        ss << "      }";
-    }
-    if (extension.languages.size() > 0) ss << std::endl << "    ";
-    ss << "]," << std::endl;
-
+    // No theme is exported: the colors are defaults of the semantic token colors,
+    // so a theme that defines a type or a modifier keeps its own colors
     ss << "    \"configurationDefaults\": {" << std::endl;
+    ss << "      \"editor.semanticHighlighting.enabled\": true," << std::endl;
     ss << "      \"editor.semanticTokenColorCustomizations\": {" << std::endl;
     ss << "        \"rules\": {";
     std::vector<std::string> selectors;
@@ -325,7 +317,10 @@ class State {
         this.offsets = offsets;
         this.kind = kind;
         this.root = root;
+        // ast nodes when the language has an ast, cst nodes otherwise
         this.nodes = nodes;
+        // the cst tree, which styles the nodes the ast does not
+        this.cstNodes = [];
         this.errors = errors;
     }
 
@@ -333,6 +328,7 @@ class State {
         if (this.root !== null && this.root !== undefined) this.root.delete();
         this.root = null;
         this.nodes = [];
+        this.cstNodes = [];
     }
 }
 
@@ -392,11 +388,11 @@ class Language {
             if (this.config.ast) {
                 kind = "ast";
                 root = this.module.parse(text);
-                this.collectAstNodes(root, nodes, errors);
+                this.collectAstNodes(root, [], nodes, errors);
             }
             else {
                 root = this.module.parseCst(text);
-                this.collectCstNodes(root, 0, nodes, errors);
+                this.collectCstNodes(root, 0, [], nodes, errors);
             }
         }
         catch (error) {
@@ -406,31 +402,37 @@ class Language {
             return new State(version, text, offsets, kind, null, [], []);
         }
 
-        return new State(version, text, offsets, kind, root, nodes, errors);
+        const state = new State(version, text, offsets, kind, root, nodes, errors);
+        if (kind === "cst") state.cstNodes = nodes;
+        else if (root !== null && root.cst() !== null) this.collectCstNodes(root.cst(), 0, [], state.cstNodes, []);
+        return state;
     }
 
-    collectAstNodes(root, nodes, errors) {
-        const items = root.nodes();
+    // A node is styled by the longest selector it matches, so the record carries
+    // the rules of its parents: `Declaration.name` only matches a `name` that is
+    // inside a `Declaration`.
+    collectAstNodes(root, path, nodes, errors) {
+        const rule = root.rule();
+        const chain = path.concat(rule);
+        const cst = root.cst();
+
+        nodes.push({
+            rule: rule,
+            kind: "AST",
+            start: cst === null ? -1 : cst.start,
+            end: cst === null ? -1 : cst.end,
+            path: chain,
+            ast: root,
+            cst: cst
+        });
+
+        const children = root.children();
         try {
-            for (let i = 0; i < items.size(); i++) {
-                const node = items.get(i);
-                const cst = node.cst();
-                nodes.push({
-                    rule: node.rule(),
-                    kind: "AST",
-                    start: cst === null ? -1 : cst.start,
-                    end: cst === null ? -1 : cst.end,
-                    ast: node,
-                    cst: cst
-                });
-            }
+            for (let i = 0; i < children.size(); i++) this.collectAstNodes(children.get(i), chain, nodes, errors);
         }
         finally {
-            items.delete();
+            children.delete();
         }
-
-        const cst = root.cst();
-        if (cst !== null) this.collectCstErrors(cst, errors);
 
         const list = root.allErrors();
         try {
@@ -466,20 +468,25 @@ class Language {
         }
     }
 
-    collectCstNodes(node, depth, nodes, errors) {
+    // group nodes carry the rule of their parent, they are not part of a selector
+    collectCstNodes(node, depth, path, nodes, errors) {
+        const rule = node.rule;
+        const chain = rule.length > 0 ? path.concat(rule) : path;
+
         nodes.push({
-            rule: node.rule,
+            rule: rule,
             kind: name_of(node.kind, CST_KINDS) || "CST",
             term: node.term,
             start: node.start,
             end: node.end,
             depth: depth,
+            path: chain,
             cst: node
         });
 
         const children = node.children();
         try {
-            for (let i = 0; i < children.size(); i++) this.collectCstNodes(children.get(i), depth + 1, nodes, errors);
+            for (let i = 0; i < children.size(); i++) this.collectCstNodes(children.get(i), depth + 1, chain, nodes, errors);
         }
         finally {
             children.delete();
@@ -615,38 +622,88 @@ class Language {
 
     // > semantic tokens
 
+    // The longest selector a node matches wins, so `assign` styles every `assign`
+    // node, `block.assign` only the ones inside a `block`.
+    assignment_of(assignments, path) {
+        for (let i = 0; i < path.length; i++) {
+            const found = assignments[path.slice(i).join(".")];
+            if (found !== undefined) return found;
+        }
+        return undefined;
+    }
+
+    /*
+        A node often starts with the whitespace that precedes it, and can span
+        several lines: the token covers one line, from the first character the
+        node really holds. That is what an editor can show for a semantic token.
+    */
+    token_of(state, node, assignment) {
+        if (node.start < 0 || node.end <= node.start) return null;
+        const type = this.legend.types.indexOf(assignment.type);
+        // a modifier-only assignment has no token type to attach to
+        if (type < 0) return null;
+
+        let from = state.offsets.toChar(node.start);
+        const last = state.offsets.toChar(node.end);
+        while (from < last) {
+            const code = state.text.charCodeAt(from);
+            if (code !== 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) break;
+            from++;
+        }
+        if (from >= last) return null;
+
+        const begin = state.offsets.toByte(from);
+        const end = Math.min(node.end, state.offsets.lineEnd(begin));
+        if (end <= begin) return null;
+        const modifiers = assignment.modifiers.reduce((mask, name) => {
+            const index = this.legend.modifiers.indexOf(name);
+            return index < 0 ? mask : mask | (1 << index);
+        }, 0);
+        return { start: begin, end: end, type: type, modifiers: modifiers };
+    }
+
+    /*
+        Semantics first: an ast node styled by a `semantics` assignment keeps its
+        cst, so `syntax` does not style that cst node again. Every other cst node
+        is styled by `syntax`, which is what gives a language without semantics
+        its colors, and what styles the parts of a document the ast does not name.
+    */
     tokens(document) {
         const state = this.stateFor(document);
-        if (state === null || state.kind !== "ast") return [];
-        const assignments = (this.style !== null && this.style.assignments !== undefined && this.style.assignments.semantics) || {};
+        if (state === null) return [];
 
-        const items = new Map();
+        const all = this.style !== null && this.style.assignments !== undefined ? this.style.assignments : {};
+        const semantics = state.kind === "ast" ? (all.semantics || {}) : {};
+        const syntax = all.syntax || {};
+
+        const items = [];
+        const styled = new Set();
+
         for (const node of state.nodes) {
-            if (node.start < 0 || node.end <= node.start) continue;
-            const assignment = assignments[node.rule];
+            const assignment = this.assignment_of(semantics, node.path || [node.rule]);
             if (assignment === undefined) continue;
-            const type = this.legend.types.indexOf(assignment.type);
-            // a modifier-only assignment has no token type to attach to
-            if (type < 0) continue;
-            const start = node.start;
-            const end = Math.min(node.end, state.offsets.lineEnd(start));
-            if (end <= start) continue;
-            const modifiers = assignment.modifiers.reduce((mask, name) => {
-                const index = this.legend.modifiers.indexOf(name);
-                return index < 0 ? mask : mask | (1 << index);
-            }, 0);
-            // nodes can share a cst range: keep one type and merge the modifiers
-            const key = start + ":" + end;
-            const previous = items.get(key);
-            if (previous === undefined) items.set(key, { start: start, end: end, type: type, modifiers: modifiers });
-            else previous.modifiers |= modifiers;
+            const item = this.token_of(state, node, assignment);
+            if (item === null) continue;
+            item.order = items.length;
+            items.push(item);
+            if (node.cst !== null && node.cst !== undefined) styled.add(this.key_of(node.cst));
         }
 
-        const sorted = Array.from(items.values()).sort((a, b) => a.start - b.start || a.end - b.end);
+        for (const node of state.cstNodes) {
+            if (styled.has(this.key_of(node.cst))) continue;
+            const assignment = this.assignment_of(syntax, node.path || []);
+            if (assignment === undefined) continue;
+            const item = this.token_of(state, node, assignment);
+            if (item === null) continue;
+            item.order = items.length;
+            items.push(item);
+        }
+
+        const resolved = this.resolve_overlaps(items);
         const data = [];
         let line = 0;
         let char = 0;
-        for (const item of sorted) {
+        for (const item of resolved) {
             const current = state.offsets.line(item.start);
             const column = state.offsets.column(item.start);
             const length = state.offsets.toChar(item.end) - state.offsets.toChar(item.start);
@@ -656,6 +713,58 @@ class Language {
             char = column;
         }
         return data;
+    }
+
+    key_of(cst) {
+        return cst.start + ":" + cst.end + ":" + cst.rule;
+    }
+
+    /*
+        Semantic tokens must not overlap. The smallest token wins, so `name` inside
+        a `Type` keeps its own color, and the larger token keeps the parts around
+        it. Two nodes of the same range are the same text, and the deepest one is
+        the most specific: it was collected last.
+    */
+    resolve_overlaps(items) {
+        items.sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start || b.order - a.order);
+
+        const kept = [];
+        for (const item of items) {
+            let pieces = [item];
+
+            // only the kept tokens that reach into this one can cut it
+            let low = 0;
+            let high = kept.length;
+            while (low < high) {
+                const mid = (low + high) >> 1;
+                if (kept[mid].end <= item.start) low = mid + 1;
+                else high = mid;
+            }
+
+            for (let i = low; i < kept.length && kept[i].start < item.end; i++) {
+                const other = kept[i];
+                const next = [];
+                for (const piece of pieces) {
+                    if (piece.end <= other.start || piece.start >= other.end) {
+                        next.push(piece);
+                        continue;
+                    }
+                    if (piece.start < other.start) next.push({ start: piece.start, end: other.start, type: piece.type, modifiers: piece.modifiers });
+                    if (piece.end > other.end) next.push({ start: other.end, end: piece.end, type: piece.type, modifiers: piece.modifiers });
+                }
+                pieces = next;
+                if (pieces.length === 0) break;
+            }
+
+            // the kept list stays sorted by start, which the search above needs
+            for (const piece of pieces) {
+                while (low < kept.length && kept[low].start < piece.start) low++;
+                kept.splice(low, 0, piece);
+                low++;
+            }
+        }
+
+        return kept.sort((a, b) => a.start - b.start || a.end - b.end);
     }
 
     provideSemanticTokens(document) {
@@ -771,7 +880,9 @@ async function activate(context) {
             )
         );
 
-        if (config.ast && language.legend.types.length > 0) {
+        // both trees are styled: the ast nodes by `semantics`, the cst nodes by
+        // `syntax`, so a language without semantics still gets its colors
+        if (language.legend.types.length > 0) {
             context.subscriptions.push(
                 vscode.languages.registerDocumentSemanticTokensProvider(
                     { language: config.id },
@@ -784,7 +895,7 @@ async function activate(context) {
             );
         }
         else {
-            log(config.id + ": no semantic tokens (syntax highlighting only)");
+            log(config.id + ": no semantic tokens, the style sheet declares no type");
         }
     }
 
@@ -846,9 +957,10 @@ vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     };
 
     for (const auto& language : extension.languages) {
-        std::ostringstream theme_path;
-        theme_path << "themes" << '/' << language.name << ".json";
-        files.push_back({ .path = theme_path.str(), .content = language.theme });
+        if (language.grammar.size() == 0) continue;
+        std::ostringstream grammar_path;
+        grammar_path << "syntaxes" << '/' << language.name << ".tmLanguage.json";
+        files.push_back({ .path = grammar_path.str(), .content = language.grammar });
     }
 
     files.push_back({ .path = "extension.vsixmanifest", .content = write_manifest(extension) });
@@ -860,7 +972,7 @@ vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     };
 }
 
-vscode::res_t vscode::write_extension(const std::string& langname, const lss::Schema& style, const std::string& theme) {
+vscode::res_t vscode::write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar) {
     return vscode::write_extension(vscode::Extension{
         .name = langname,
         .languages = {
@@ -869,7 +981,7 @@ vscode::res_t vscode::write_extension(const std::string& langname, const lss::Sc
                 .extensions = {"." + langname},
                 .ast = true,
                 .style = style,
-                .theme = theme
+                .grammar = grammar
             }
         }
     });

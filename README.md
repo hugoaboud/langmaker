@@ -101,7 +101,7 @@ mylang/
     vscode/
         package.json
         extension.js
-        themes/
+        syntaxes/
     CMakeLists.txt
     build.sh
 ```
@@ -210,15 +210,13 @@ When a [styling sheet](#styling-langmaker-styling-sheet-lss) is given, the gener
 vscode/
     package.json
     extension.js
-    themes/
-        mylang.json
 ```
 
 The extension is named after the language, claims the `.<langname>` file extension, and offers:
 
-- syntax highlighting, from the TextMate grammar in `style/`;
-- semantic highlighting, from the AST the WASM parser builds: every node whose rule has a `semantics` assignment is colored with the assigned type and font styles;
-- the color theme generated from the styling sheet, and the same colors contributed as `editor.semanticTokenColorCustomizations` defaults, so the colors of the LSS are used whichever theme is active.
+- semantic highlighting for everything the language can name. `semantics` assignments style AST nodes, `syntax` assignments style CST nodes, and both accept a selector with parents;
+- syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
+- the colors of the types and modifiers as defaults of `editor.semanticTokenColorCustomizations`. No theme is exported: a color of the LSS is used only where the theme of the user does not define that type or modifier.
 
 ```sh
 sh build.sh 5
@@ -233,7 +231,6 @@ vscode/
     extension.js
     extension.vsixmanifest
     [Content_Types].xml
-    themes/mylang.json
     syntaxes/mylang.tmLanguage.json
     style/mylang.lss.json
     wasm/mylang.mjs
@@ -242,7 +239,12 @@ vscode/
 
 The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_Types].xml` at the root, the rest under `extension/`), so no npm package is needed: `python3` packs it, or `zip` when `python3` is missing. To try it without installing, use `code --extensionDevelopmentPath=vscode`.
 
-`extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Nodes that share a range are merged: the first type wins and their modifiers are combined, and an assignment with no type at all falls back to the first LSS type, so a modifier alone (like `Pair: [deprecated]`) still highlights.
+`extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Both trees are kept in memory and both are styled:
+
+- an AST node styled by a `semantics` assignment takes its type and modifiers there, and its CST node is not styled again by `syntax`;
+- every other CST node is styled by `syntax`, which is what colors the parts of a document the AST does not name, and what colors a language that has no semantics at all;
+- the longest selector wins, so `key: property` styles every `key` node and `entry.key: property` only the ones inside an `entry`;
+- tokens of the same range are merged (the first type wins, modifiers are combined) and a token nested in another one wins over it, so a `name` inside a `Type` keeps its own color.
 
 #### Errors
 
@@ -617,7 +619,7 @@ Which can be output as a JSON:
 
 LSS allows declaring how a given language is styled. Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/styling/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
 
-LSS references syntax and semantic terms, and controls their color.
+LSS references syntax and semantic terms, and controls their color. There are three scopes: `syntax` styles CST nodes, `semantics` styles AST nodes, and `regex` produces TextMate patterns for what no parser names.
 
 ```lss
 #comment {
@@ -641,13 +643,17 @@ semantics {
   Recipe: [deprecated]
   Procedure: declaration
 }
+
+regex {
+  "#[0-9A-Fa-f]+": hexcode
+}
 ```
 
 There are 3 types of terms:
 
 - `types (#)`: What type of token the term is.
 - `modifiers (@)`: Additional characteristics of a token.
-- `assignments`: Assignment of token types and modifiers to syntax or semantic terms
+- `assignments`: Assignment of token types and modifiers to syntax, semantic or regex terms
 
 Lines that start with `//` are comments.
 
@@ -675,7 +681,28 @@ syntax {
 }
 ```
 
-Every syntax and semantics term referenced by an assignment must exist in the EBNF and GSF of the language, and every type and modifier must be declared, otherwise `langmaker` fails with the reason.
+Both scopes accept a selector, a run of terms from the outermost parent to the styled node. `assign.key` styles the `key` nodes that are inside an `assign`, `Declaration.name` the `name` nodes inside a `Declaration`:
+
+```lss
+syntax {
+  assign.key: property
+}
+
+semantics {
+  Declaration.name: property
+}
+```
+
+`regex` assignments are patterns of the TextMate grammar, tried in declaration order. A key between quotes is a regular expression, a key that names a syntax term is turned into one from the EBNF, so `number: number` and `"[0-9]+": number` say the same thing when `number` is `[0-9]+`:
+
+```lss
+regex {
+  "/\*[^*]*\*+(?:[^/*][^*]*\*+)*/": comment
+  number: number
+}
+```
+
+Every syntax and semantics term referenced by an assignment must exist in the EBNF and GSF of the language, and every type and modifier must be declared, otherwise `langmaker` fails with the reason. A `regex` key that cannot become a pattern, because the term is recursive or the language has no syntax at all, is skipped with a warning.
 
 #### Output
 
@@ -687,17 +714,8 @@ style/
     mylang.lss.json
 ```
 
-- `mylang.tmLanguage.json` is a [TextMate grammar](https://macromates.com/manual/en/language_grammars). Each `syntax` assignment becomes a `pattern`, whose `match` is the regular expression derived from the EBNF rule and whose `name` is the LSS type. Patterns are tried in declaration order.
-
-  A type can also declare its own `match`, a regular expression, for languages that are styled without being parsed: those patterns come from the type declarations, again in declaration order. Every value can be quoted, so a regular expression is written as-is:
-
-```lss
-#comment {
-  color: #bbbbbb
-  match: "/\*.*?\*/"
-}
-```
-- `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `syntax` and `semantics` `assignments`.
+- `mylang.tmLanguage.json` is a [TextMate grammar](https://macromates.com/manual/en/language_grammars). Each `regex` assignment becomes a `pattern`, whose `match` is the pattern as written or the one derived from the EBNF rule, and whose `name` is the LSS type. Patterns are tried in declaration order, so a comment comes before the operator inside it.
+- `mylang.lss.json` is the JSON representation of the styling sheet: its `types`, `modifiers`, and the `syntax`, `semantics` and `regex` `assignments`, keyed by selector.
 
 ```json
 {
@@ -709,10 +727,13 @@ style/
   },
   "assignments": {
     "syntax": {
-      "flag": {"type": "keyword", "modifiers": []}
+      "entry.key": {"type": "property", "modifiers": []}
     },
     "semantics": {
       "Pair": {"type": "", "modifiers": ["deprecated"]}
+    },
+    "regex": {
+      "[0-9]+": {"type": "number", "modifiers": []}
     }
   }
 }
@@ -729,9 +750,9 @@ sh tools/vscode/build.sh
 
 It reads the same files as any language (`schema/*.ebnf`, `schema/lss.gsf`, `schema/style/*.lss`), then writes a single extension with one language per meta grammar:
 
-- `lss` is parsed (CST and AST), so it gets semantic tokens, diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor.
-- `gsf` is parsed into a CST only, so it gets diagnostics from its CST errors, and a tooltip with its CST kind.
-- `ebnf` has no parser: it is highlighted by the `match` regular expressions of [`schema/style/ebnf.lss`](schema/style/ebnf.lss).
+- `lss` is parsed (CST and AST), so it is styled by its `semantics` and `syntax` assignments, gets diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor.
+- `gsf` is parsed into a CST only, so it is styled by its `syntax` assignments, gets diagnostics from its CST errors, and a tooltip with its CST kind.
+- `ebnf` has no parser: it is highlighted by the `regex` patterns of [`schema/style/ebnf.lss`](schema/style/ebnf.lss).
 
 For every language it keeps the tree of an open document in memory, applies the text changes the editor sends (a diff, not the whole file) after a short debounce, and re-parses once.
 

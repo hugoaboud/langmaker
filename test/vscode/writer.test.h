@@ -12,9 +12,9 @@ static const vscode::Extension multi_language_extension() {
         .name = "langmaker",
         .display = "Langmaker",
         .languages = {
-            { .name = "ebnf", .extensions = {".ebnf"}, .parser = false, .ast = false, .theme = "{\"ebnf\": true}" },
-            { .name = "gsf", .extensions = {".gsf"}, .ast = false, .theme = "{\"gsf\": true}" },
-            { .name = "lss", .extensions = {".lss"}, .ast = true, .theme = "{\"lss\": true}" }
+            { .name = "ebnf", .extensions = {".ebnf"}, .parser = false, .ast = false, .grammar = "{\"ebnf\": true}" },
+            { .name = "gsf", .extensions = {".gsf"}, .ast = false, .grammar = "{\"gsf\": true}" },
+            { .name = "lss", .extensions = {".lss"}, .ast = true, .grammar = "{\"lss\": true}" }
         }
     };
 }
@@ -36,7 +36,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(res.files.size() == 5)
             qb_assert(res.files[0].path == "package.json")
             qb_assert(res.files[1].path == "extension.js")
-            qb_assert(res.files[2].path == "themes/mylang.json")
+            qb_assert(res.files[2].path == "syntaxes/mylang.tmLanguage.json")
             qb_assert(res.files[2].content == "{}")
             qb_assert(res.files[3].path == "extension.vsixmanifest")
             qb_assert(res.files[4].path == "[Content_Types].xml")
@@ -61,12 +61,22 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(pkg, "\"extensions\": [\".mylang\"]"))
         })
 
-        qb_test("grammar and theme contributions", {
+        qb_test("grammar contribution", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& pkg = res.files[0].content;
             qb_assert(vscode_contains(pkg, "\"scopeName\": \"source.mylang\""))
             qb_assert(vscode_contains(pkg, "\"path\": \"./syntaxes/mylang.tmLanguage.json\""))
-            qb_assert(vscode_contains(pkg, "\"path\": \"./themes/mylang.json\""))
+        })
+
+        qb_test("no language is styled by a theme", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& pkg = res.files[0].content;
+            qb_assert(!vscode_contains(pkg, "\"themes\""))
+            qb_assert(!vscode_contains(pkg, "uiTheme"))
+
+            // the colors are defaults, so the theme of the user keeps its own
+            qb_assert(vscode_contains(pkg, "\"editor.semanticHighlighting.enabled\": true"))
+            qb_assert(vscode_contains(pkg, "\"editor.semanticTokenColorCustomizations\": {"))
         })
 
         qb_test("semantic token color defaults", {
@@ -149,6 +159,21 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(code, "module.exports = { activate, deactivate };"))
         })
 
+        qb_test("semantic tokens from both trees", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            // semantics styles the ast, syntax styles the cst of what it leaves
+            qb_assert(vscode_contains(code, "const semantics = state.kind === \"ast\" ? (all.semantics || {}) : {};"))
+            qb_assert(vscode_contains(code, "for (const node of state.cstNodes) {"))
+            qb_assert(vscode_contains(code, "if (styled.has(this.key_of(node.cst))) continue;"))
+            // the longest selector wins, over cst parents as over ast parents
+            qb_assert(vscode_contains(code, "assignment_of(assignments, path) {"))
+            qb_assert(vscode_contains(code, "const chain = rule.length > 0 ? path.concat(rule) : path;"))
+            // semantic tokens must not overlap, the innermost one wins
+            qb_assert(vscode_contains(code, "resolve_overlaps(items)"))
+            qb_assert(vscode_contains(code, "|| b.order - a.order"))
+        })
+
         qb_test("diagnostics", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& code = res.files[1].content;
@@ -190,7 +215,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             const auto& code = res.files[1].content;
             qb_assert(vscode_contains(code, "url.pathToFileURL(wasm).href"))
             qb_assert(vscode_contains(code, "this.module.parse(text)"))
-            qb_assert(vscode_contains(code, "root.nodes()"))
+            qb_assert(vscode_contains(code, "root.children()"))
             qb_assert(vscode_contains(code, "root.allErrors()"))
             qb_assert(vscode_contains(code, "this.module.parseCst(text)"))
         })
@@ -204,9 +229,9 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(res.files.size() == 7)
             qb_assert(res.files[0].path == "package.json")
             qb_assert(res.files[1].path == "extension.js")
-            qb_assert(res.files[2].path == "themes/ebnf.json")
-            qb_assert(res.files[3].path == "themes/gsf.json")
-            qb_assert(res.files[4].path == "themes/lss.json")
+            qb_assert(res.files[2].path == "syntaxes/ebnf.tmLanguage.json")
+            qb_assert(res.files[3].path == "syntaxes/gsf.tmLanguage.json")
+            qb_assert(res.files[4].path == "syntaxes/lss.tmLanguage.json")
             qb_assert(res.files[4].content == "{\"lss\": true}")
             qb_assert(res.files[5].path == "extension.vsixmanifest")
             qb_assert(res.files[6].path == "[Content_Types].xml")
@@ -222,7 +247,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(pkg, "\"id\": \"ebnf\""))
             qb_assert(vscode_contains(pkg, "\"extensions\": [\".gsf\"]"))
             qb_assert(vscode_contains(pkg, "\"scopeName\": \"source.lss\""))
-            qb_assert(vscode_contains(pkg, "\"path\": \"./themes/gsf.json\""))
+            qb_assert(vscode_contains(pkg, "\"path\": \"./syntaxes/gsf.tmLanguage.json\""))
         })
 
         qb_test("script configuration", {
@@ -231,7 +256,7 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(code, "{\"id\": \"ebnf\", \"parser\": false, \"ast\": false"))
             qb_assert(vscode_contains(code, "{\"id\": \"gsf\", \"parser\": true, \"ast\": false"))
             qb_assert(vscode_contains(code, "{\"id\": \"lss\", \"parser\": true, \"ast\": true"))
-            qb_assert(vscode_contains(code, "if (config.ast && language.legend.types.length > 0) {"))
+            qb_assert(vscode_contains(code, "if (language.legend.types.length > 0) {"))
         })
 
         qb_test("manifest", {

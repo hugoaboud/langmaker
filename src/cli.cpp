@@ -414,6 +414,10 @@ void write_style_files(const std::string& langname, const std::string& path, con
         return;
     }
 
+    for (const auto& it : res.warnings) {
+        std::cout << "WARNING: " << it.message << std::endl;
+    }
+
     std::ostringstream grammar_path;
     grammar_path << langname << OS_SEP << "style" << OS_SEP << langname << ".tmLanguage.json";
     std::cout << " - Writing textmate grammar at '" << grammar_path.str() << "'" << std::endl;
@@ -428,7 +432,7 @@ void write_style_files(const std::string& langname, const std::string& path, con
     json_file << res.json;
     json_file.close();
 
-    auto extension = vscode::write_extension(langname, style, res.theme);
+    auto extension = vscode::write_extension(langname, style, res.grammar);
 
     if (extension.code != vscode::res_t::Code::OK) {
         std::cout << "ERROR: Failed generating the VSCode extension." << std::endl;
@@ -578,7 +582,7 @@ int main(int argc, char* argv[]) {
         std::filesystem::create_directories(style_folder.str());
 
         std::ostringstream vscode_folder;
-        vscode_folder << langname << OS_SEP << "vscode" << OS_SEP << "themes" << OS_SEP;
+        vscode_folder << langname << OS_SEP << "vscode" << OS_SEP << "syntaxes" << OS_SEP;
         std::filesystem::create_directories(vscode_folder.str());
     }
     

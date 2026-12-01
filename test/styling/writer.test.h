@@ -46,8 +46,12 @@ static const std::string STYLE_LSS =
     "}\n"
     "syntax {\n"
     "  flag: keyword\n"
-    "  number: number\n"
+    "  entry.key: number\n"
     "  words: number\n"
+    "}\n"
+    "regex {\n"
+    "  \"::=\": keyword\n"
+    "  number: number\n"
     "}\n"
     "semantics {\n"
     "  Entry: number\n"
@@ -63,7 +67,7 @@ static const lss::writer::res_t write_style(const std::string& def = STYLE_LSS) 
     static semantics::res_t semantics = semantics::build(*syntax.schema, STYLE_GSF);
     auto style = lss::build(*syntax.schema, *semantics.schema, def);
     if (style.code != lss::res_t::Code::OK) {
-        return { .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM, .grammar = "", .json = "", .theme = "" };
+        return { .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM, .grammar = "", .json = "" };
     }
     auto res = lss::write_style("mylang", *style.schema, *syntax.schema);
     delete style.schema;
@@ -74,105 +78,90 @@ qb_suite(test_lss_writer, "lss > writer", {
 
     qb_describe("Regex styles", {
 
-        const std::string regex_style =
-            "#comment {\n  color: #7f848e\n  match: \"/\\*.*?\\*/\"\n}\n"
-            "#keyword {\n  color: #c678dd\n  match: \"::=|\\|\"\n}\n";
-
-        qb_test("patterns from match parameters", {
-            auto style = lss::build(regex_style);
+        qb_test("a quoted key is a pattern", {
+            auto style = lss::build("#comment {\n  color: #7f848e\n}\nregex {\n  \"/\\*.*?\\*/\": comment\n}\n");
             qb_assert(style.code == lss::res_t::Code::OK)
-            qb_assert(style.schema->types.size() == 2)
-            qb_assert(style.schema->types[0].params.size() == 2)
-            qb_assert(style.schema->types[0].params[1].key == "match")
-            qb_assert(style.schema->types[0].params[1].value == "/\\*.*?\\*/")
 
             auto res = lss::write_regex_style("mylang", *style.schema);
             qb_assert(res.code == lss::writer::res_t::Code::OK)
             qb_assert(style_contains(res.grammar, "\"name\": \"comment\""))
             qb_assert(style_contains(res.grammar, "\"match\": \"/\\\\*.*?\\\\*/\""))
-            qb_assert(style_contains(res.grammar, "\"name\": \"keyword\""))
-            qb_assert(style_contains(res.json, "\"match\": \"/\\\\*.*?\\\\*/\""))
+            qb_assert(res.warnings.size() == 0)
 
             delete style.schema;
         })
 
-        qb_test("quoted values keep their text", {
-            auto style = lss::build("#a {\n  match: \"a b\"\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
-            qb_assert(style.schema->types[0].params[0].key == "match")
-            qb_assert(style.schema->types[0].params[0].value == "a b")
-            delete style.schema;
-        })
-
-        qb_test("no match parameter, must fail", {
-            auto style = lss::build("#keyword {\n  color: #c678dd\n}\n");
-            qb_assert(style.code == lss::res_t::Code::OK)
-            auto res = lss::write_regex_style("mylang", *style.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM)
-            qb_assert(res.grammar == "")
-            qb_assert(res.errors.size() == 1)
-            delete style.schema;
-        })
-    })
-
-    qb_describe("Grammar", {
-
-        qb_test("scope and patterns", {
+        qb_test("a syntax node becomes a pattern", {
             auto res = write_style();
             qb_assert(res.code == lss::writer::res_t::Code::OK)
-            qb_assert(style_contains(res.grammar, "\"name\": \"mylang\""))
-            qb_assert(style_contains(res.grammar, "\"scopeName\": \"source.mylang\""))
-            qb_assert(style_contains(res.grammar, "\"patterns\": ["))
-            qb_assert(style_contains(res.grammar, "\"name\": \"keyword\""))
-            qb_assert(style_contains(res.grammar, "\"match\": \"on|off\""))
-        })
-
-        qb_test("charmap terms", {
-            auto res = write_style();
+            qb_assert(res.warnings.size() == 0)
             qb_assert(style_contains(res.grammar, "\"name\": \"number\""))
             qb_assert(style_contains(res.grammar, "\"match\": \"[0-9]+\""))
+            qb_assert(style_contains(res.grammar, "\"name\": \"keyword\""))
+            qb_assert(style_contains(res.grammar, "\"match\": \"::=\""))
         })
 
-        qb_test("nested rules", {
-            auto res = write_style();
-            qb_assert(style_contains(res.grammar, "\"name\": \"number\""))
-            qb_assert(style_contains(res.grammar, "[a-zA-Z]+(?:(?:[ \\\\t]+)?,(?:[ \\\\t]+)?[a-zA-Z]+)*"))
-        })
-
-        qb_test("literal escaping", {
-            auto res = write_style(
-                "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  flag: keyword\n}\n"
-            );
-            qb_assert(res.code == lss::writer::res_t::Code::OK)
-            qb_assert(style_contains(res.grammar, "\"match\": \"on|off\""))
-        })
-
-        qb_test("missing syntax term, must fail", {
-            auto res = write_style(
-                "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  missing: keyword\n}\n"
-            );
-            qb_assert(res.code == lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM)
-            qb_assert(res.grammar == "")
-        })
-
-        qb_test("cyclic syntax term, must fail", {
+        qb_test("a recursive node is skipped with a warning", {
             auto syntax = syntax::parse("grammar ::= node+\nnode ::= 'x' wrap\nwrap ::= node\n");
             auto semantics = semantics::build(*syntax.schema, "[Root]:\n  raw = text_of()\n");
-            auto style = lss::build(*syntax.schema, *semantics.schema,
-                "#keyword {\n  color: #c678dd\n}\n"
-                "syntax {\n  node: keyword\n}\n"
-            );
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\nregex {\n  node: keyword\n}\n");
             qb_assert(style.code == lss::res_t::Code::OK)
 
             auto res = lss::write_style("mylang", *style.schema, *syntax.schema);
-            qb_assert(res.code == lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM)
-            qb_assert(res.grammar == "")
+            qb_assert(res.code == lss::writer::res_t::Code::OK)
+            qb_assert(res.warnings.size() == 1)
+            qb_assert(res.warnings[0].message == "Cannot build a regex for syntax term 'node', it is recursive")
+            qb_assert(!style_contains(res.grammar, "\"name\": \"keyword\""))
 
             delete style.schema;
             delete semantics.schema;
             delete syntax.schema;
+        })
+
+        qb_test("a syntax node without a syntax is skipped with a warning", {
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\nregex {\n  number: keyword\n}\n");
+            qb_assert(style.code == lss::res_t::Code::OK)
+
+            auto res = lss::write_regex_style("mylang", *style.schema);
+            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.warnings.size() == 1)
+            qb_assert(res.warnings[0].message == "Cannot derive a regex for 'number' of 'regex number: keyword', the language has no syntax")
+
+            delete style.schema;
+        })
+
+        qb_test("a regex assignment needs a type", {
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\n@deprecated {\n  italic: true\n}\nregex {\n  \"[0-9]+\": [deprecated]\n}\n");
+            qb_assert(style.code == lss::res_t::Code::OK)
+
+            auto res = lss::write_regex_style("mylang", *style.schema);
+            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.warnings.size() == 1)
+            qb_assert(res.warnings[0].message == "A 'regex' assignment needs a type: 'regex [0-9]+:  [deprecated]'")
+
+            delete style.schema;
+        })
+
+        qb_test("no regex assignment, must fail", {
+            auto style = lss::build("#keyword {\n  color: #c678dd\n}\n");
+            qb_assert(style.code == lss::res_t::Code::OK)
+            auto res = lss::write_regex_style("mylang", *style.schema);
+            qb_assert(res.code == lss::writer::res_t::Code::NO_REGEX_PATTERN)
+            qb_assert(res.grammar == "")
+            qb_assert(res.errors.size() == 1)
+            delete style.schema;
+        })
+
+        qb_test("grammar scope and patterns", {
+            auto res = write_style();
+            qb_assert(style_contains(res.grammar, "\"name\": \"mylang\""))
+            qb_assert(style_contains(res.grammar, "\"scopeName\": \"source.mylang\""))
+            qb_assert(style_contains(res.grammar, "\"patterns\": [\n    {\n"))
+        })
+
+        qb_test("patterns keep the declaration order", {
+            auto res = write_style();
+            qb_assert(res.grammar.find("\"::=\"") < res.grammar.find("\"[0-9]+\""))
         })
 
         qb_test("valid json", {
@@ -181,9 +170,6 @@ qb_suite(test_lss_writer, "lss > writer", {
             qb_assert(res.grammar.back() == '}')
             qb_assert(res.json.front() == '{')
             qb_assert(res.json.back() == '}')
-            qb_assert(res.theme.front() == '{')
-            qb_assert(res.theme.back() == '}')
-            qb_assert(style_contains(res.grammar, "\"patterns\": [\n    {\n"))
         })
     })
 
@@ -209,32 +195,40 @@ qb_suite(test_lss_writer, "lss > writer", {
             qb_assert(style_contains(res.json, "\"words\": {\"type\": \"number\", \"modifiers\": []}"))
         })
 
+        qb_test("selectors are written as they are written", {
+            auto res = write_style();
+            qb_assert(style_contains(res.json, "\"entry.key\": {\"type\": \"number\", \"modifiers\": []}"))
+        })
+
         qb_test("semantics assignments", {
             auto res = write_style();
             qb_assert(style_contains(res.json, "\"semantics\": {"))
             qb_assert(style_contains(res.json, "\"Entry\": {\"type\": \"number\", \"modifiers\": []}"))
             qb_assert(style_contains(res.json, "\"Flag\": {\"type\": \"\", \"modifiers\": [\"deprecated\"]}"))
         })
+
+        qb_test("regex assignments", {
+            auto res = write_style();
+            qb_assert(style_contains(res.json, "\"regex\": {"))
+            qb_assert(style_contains(res.json, "\"::=\": {\"type\": \"keyword\", \"modifiers\": []}"))
+            qb_assert(style_contains(res.json, "\"number\": {\"type\": \"number\", \"modifiers\": []}"))
+        })
     })
 
-    qb_describe("Theme", {
+    qb_describe("Semantic colors", {
 
-        qb_test("textmate colors", {
-            auto res = write_style();
-            qb_assert(style_contains(res.theme, "\"scope\": [\"keyword\"],"))
-            qb_assert(style_contains(res.theme, "\"settings\": {\"foreground\": \"#c678dd\"}"))
-        })
+        qb_test("types and modifiers become token selectors", {
+            auto style = lss::build(STYLE_LSS);
+            qb_assert(style.code == lss::res_t::Code::OK)
 
-        qb_test("semantic highlighting is enabled", {
-            auto res = write_style();
-            qb_assert(style_contains(res.theme, "\"semanticHighlighting\": true,"))
-        })
+            auto colors = lss::semantic_colors(*style.schema);
+            qb_assert(colors.size() == 3)
+            qb_assert(colors[0].selector == "keyword")
+            qb_assert(colors[0].value == "\"#c678dd\"")
+            qb_assert(colors[2].selector == "*.deprecated")
+            qb_assert(colors[2].value == "{\"foreground\": \"#e06c75\", \"strikethrough\": true}")
 
-        qb_test("semantic colors", {
-            auto res = write_style();
-            qb_assert(style_contains(res.theme, "\"semanticTokenColors\": {"))
-            qb_assert(style_contains(res.theme, "\"keyword\": \"#c678dd\""))
-            qb_assert(style_contains(res.theme, "\"*.deprecated\": {\"foreground\": \"#e06c75\", \"strikethrough\": true}"))
+            delete style.schema;
         })
     })
 })

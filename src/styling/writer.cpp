@@ -220,14 +220,14 @@ const std::string write_json(const lss::Schema& style) {
     ss << "  }," << std::endl;
 
     ss << "  \"assignments\": {" << std::endl;
-    for (size_t scope = 0; scope < 2; scope++) {
-        ss << "    \"" << (scope == 0 ? "syntax" : "semantics") << "\": {";
+    for (size_t scope = 0; scope < 3; scope++) {
+        ss << "    \"" << (scope == 0 ? "syntax" : scope == 1 ? "semantics" : "regex") << "\": {";
         bool first = true;
         for (const auto& it : style.assignments) {
             if ((size_t) it.scope != scope) continue;
             ss << (first ? "" : ",") << std::endl;
             first = false;
-            ss << "      \"" << json_escape(it.name) << "\": {";
+            ss << "      \"" << json_escape(it.name()) << "\": {";
             ss << "\"type\": \"" << json_escape(it.type) << "\", \"modifiers\": [";
             for (size_t j = 0; j < it.modifiers.size(); j++) {
                 ss << (j > 0 ? ", " : "") << '"' << json_escape(it.modifiers[j]) << '"';
@@ -235,30 +235,11 @@ const std::string write_json(const lss::Schema& style) {
             ss << "]}";
         }
         if (!first) ss << std::endl << "    ";
-        ss << (scope == 0 ? "}," : "}") << std::endl;
+        ss << (scope == 2 ? "}" : "},") << std::endl;
     }
     ss << "  }" << std::endl;
 
     ss << "}";
-    return ss.str();
-}
-
-/*
-    Theme
-*/
-
-const std::string write_settings(const lss::Params& params) {
-    auto color = color_of(params);
-    auto font = style_of(params);
-
-    std::ostringstream ss;
-    ss << '{';
-    if (color != nullptr) ss << "\"foreground\": \"" << json_escape(color) << '"';
-    if (font.size() > 0) {
-        if (color != nullptr) ss << ", ";
-        ss << "\"fontStyle\": \"" << font << '"';
-    }
-    ss << '}';
     return ss.str();
 }
 
@@ -306,68 +287,62 @@ const std::vector<lss::ColorRule> lss::semantic_colors(const lss::Schema& style)
     return rules;
 }
 
-const std::string write_theme(const std::string& langname, const lss::Schema& style) {
-    std::ostringstream ss;
-    ss << "{" << std::endl;
-    ss << "  \"name\": \"" << langname << "\"," << std::endl;
-    ss << "  \"type\": \"dark\"," << std::endl;
-    ss << "  \"semanticHighlighting\": true," << std::endl;
-
-    std::vector<std::string> entries;
-    for (const auto& type : style.types) {
-        auto color = color_of(type.params);
-        auto font = style_of(type.params);
-        if (color == nullptr && font.size() == 0) continue;
-
-        std::ostringstream entry;
-        entry << "    {" << std::endl;
-        entry << "      \"scope\": [\"" << json_escape(type.name) << "\"]," << std::endl;
-        entry << "      \"settings\": " << write_settings(type.params) << std::endl;
-        entry << "    }";
-        entries.push_back(entry.str());
-    }
-    ss << "  \"tokenColors\": [";
-    for (size_t i = 0; i < entries.size(); i++) {
-        ss << (i > 0 ? "," : "") << std::endl << entries[i];
-    }
-    if (entries.size() > 0) ss << std::endl << "  ";
-    ss << "]," << std::endl;
-
-    entries = {};
-    for (const auto& rule : lss::semantic_colors(style)) {
-        entries.push_back("    \"" + json_escape(rule.selector) + "\": " + rule.value);
-    }
-    ss << "  \"semanticTokenColors\": {";
-    for (size_t i = 0; i < entries.size(); i++) {
-        ss << (i > 0 ? "," : "") << std::endl << entries[i];
-    }
-    if (entries.size() > 0) ss << std::endl << "  ";
-    ss << "}" << std::endl;
-
-    ss << "}";
-    return ss.str();
-}
-
 /*
-    Write
+    Patterns
+
+    A `regex` assignment names either a pattern, written between quotes, or a
+    syntax node, whose regular expression is derived from the EBNF. A pattern that
+    cannot be built is skipped with a warning: the rest of the style is still
+    worth writing.
 */
 
-lss::writer::res_t lss::write_regex_style(const std::string& langname, const lss::Schema& style) {
-    std::vector<std::pair<std::string, std::string>> patterns;
+static std::string pattern_of(const lss::Assignment& assignment, const syntax::Schema* syntax, diag::Errors& warnings) {
+    if (assignment.quoted) return assignment.name();
 
-    for (const auto& type : style.types) {
-        const auto match = find_param(type.params, "match");
-        if (match == nullptr) continue;
-        patterns.emplace_back(type.name, match->value);
+    if (syntax == nullptr) {
+        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Cannot derive a regex for '" + assignment.name() + "' of '" + assignment.to_str() + "', the language has no syntax" });
+        return "";
     }
 
-    if (patterns.size() == 0) {
+    auto rule = syntax->find(assignment.name());
+    if (rule == syntax->end()) {
+        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Missing syntax term '" + assignment.name() + "' referenced by '" + assignment.to_str() + "'" });
+        return "";
+    }
+
+    std::vector<std::string> stack = {assignment.name()};
+    auto regex = regex_of_terms(rule->second.terms, *syntax, stack);
+    if (!regex.ok || regex.text.size() == 0) {
+        warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "Cannot build a regex for syntax term '" + assignment.name() + "', it is recursive" });
+        return "";
+    }
+    return regex.text;
+}
+
+static lss::writer::res_t write_patterns(const std::string& langname, const lss::Schema& style, const syntax::Schema* syntax) {
+    std::vector<std::pair<std::string, std::string>> patterns;
+    diag::Errors warnings;
+
+    for (const auto& it : style.assignments) {
+        if (it.scope != lss::Assignment::Scope::REGEX) continue;
+        if (it.type.size() == 0) {
+            warnings.push_back({ .kind = diag::Error::Kind::AST, .message = "A 'regex' assignment needs a type: '" + it.to_str() + "'" });
+            continue;
+        }
+
+        auto pattern = pattern_of(it, syntax, warnings);
+        if (pattern.size() == 0) continue;
+        patterns.emplace_back(it.type, pattern);
+    }
+
+    // a language without a parser is styled by its patterns only
+    if (patterns.size() == 0 && syntax == nullptr) {
         return {
-            .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
+            .code = lss::writer::res_t::Code::NO_REGEX_PATTERN,
             .grammar = "",
             .json = "",
-            .theme = "",
-            .errors = {{ .kind = diag::Error::Kind::AST, .message = "No LSS type declares a 'match' regular expression" }}
+            .errors = {{ .kind = diag::Error::Kind::AST, .message = "No LSS 'regex' assignment declares a pattern" }},
+            .warnings = warnings
         };
     }
 
@@ -375,48 +350,14 @@ lss::writer::res_t lss::write_regex_style(const std::string& langname, const lss
         .code = lss::writer::res_t::Code::OK,
         .grammar = write_grammar(langname, patterns),
         .json = write_json(style),
-        .theme = write_theme(langname, style)
+        .warnings = warnings
     };
 }
 
+lss::writer::res_t lss::write_regex_style(const std::string& langname, const lss::Schema& style) {
+    return write_patterns(langname, style, nullptr);
+}
+
 lss::writer::res_t lss::write_style(const std::string& langname, const lss::Schema& style, const syntax::Schema& syntax) {
-    std::vector<std::pair<std::string, std::string>> patterns;
-
-    for (const auto& it : style.assignments) {
-        if (it.scope == lss::Assignment::Scope::SEMANTICS) continue;
-
-        auto rule = syntax.find(it.name);
-        if (rule == syntax.end()) {
-            return {
-                .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
-                .grammar = "",
-                .json = "",
-                .theme = "",
-                .errors = {{ .kind = diag::Error::Kind::AST, .message = "Missing syntax term '" + it.name + "' in LSS" }}
-            };
-        }
-
-        std::vector<std::string> stack = {it.name};
-        auto regex = regex_of_terms(rule->second.terms, syntax, stack);
-        if (!regex.ok || regex.text.size() == 0) {
-            return {
-                .code = lss::writer::res_t::Code::UNSUPPORTED_SYNTAX_TERM,
-                .grammar = "",
-                .json = "",
-                .theme = "",
-                .errors = {{ .kind = diag::Error::Kind::AST, .message = "Cannot build a regex for syntax term '" + it.name + "', it is recursive" }}
-            };
-        }
-
-        auto type = style.find_type(it.type);
-        const std::string scope = type == nullptr ? it.name : type->name;
-        patterns.emplace_back(scope, regex.text);
-    }
-
-    return {
-        .code = lss::writer::res_t::Code::OK,
-        .grammar = write_grammar(langname, patterns),
-        .json = write_json(style),
-        .theme = write_theme(langname, style)
-    };
+    return write_patterns(langname, style, &syntax);
 }

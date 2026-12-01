@@ -1,4 +1,4 @@
-# Sandbox
+# CFG
 
 A small **key/value configuration language**, used as the reference example for `langmaker`.
 
@@ -9,34 +9,34 @@ It is intentionally tiny, but it is written to exercise every feature of [GSF](.
 | [`syntax.ebnf`](syntax.ebnf) | The text format, as an EBNF grammar. |
 | [`semantics.gsf`](semantics.gsf) | The AST built from that grammar's CST, as a GSF definition. |
 | [`style.lss`](style.lss) | How the language is styled, as an [LSS](../../README.md#styling-langmaker-styling-sheet-lss) sheet. |
-| [`example.sandbox`](example.sandbox) | A sample input file. |
+| [`example.cfg`](example.cfg) | A sample input file. |
 
 ## Usage
 
 From the repository root, after building the project (see [Setup](../../README.md#setup)):
 
 ```sh
-./build/langmaker sandbox examples/sandbox/syntax.ebnf examples/sandbox/semantics.gsf --lss=examples/sandbox/style.lss
-sh sandbox/build.sh 3
-./sandbox/build/sandbox-cli "$(cat examples/sandbox/example.sandbox)"
+./build/langmaker cfg examples/cfg
+sh cfg/build.sh 3
+./cfg/build/cfg-cli "$(cat examples/cfg/example.cfg)"
 ```
 
-The first command generates a `sandbox/` project (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
+The first command generates a `cfg/` project (parser library, CLI, CMake and build script), the second compiles it, and the third parses the sample input and prints the AST.
 
 `build.sh` asks what to build, and accepts the answer as an argument too:
 
 | Choice | Artifacts |
 | --- | --- |
-| `1` | `include/sandbox.h` + `build/libsandbox.a` |
-| `2` | `include/sandbox.h` + `build/libsandbox.so` |
-| `3` | `build/sandbox-cli` |
-| `4` | `build/sandbox.wasm` + `build/sandbox.ts` (requires `em++` on the `PATH`) |
-| `5` | the VSCode extension in `sandbox/vscode/` and `build/sandbox.vsix` (requires `em++` on the `PATH`) |
+| `1` | `include/cfg.h` + `build/libcfg.a` |
+| `2` | `include/cfg.h` + `build/libcfg.so` |
+| `3` | `build/cfg-cli` |
+| `4` | `build/cfg.wasm` + `build/cfg.ts` (requires `em++` on the `PATH`) |
+| `5` | the VSCode extension in `cfg/vscode/` and `build/cfg.vsix` (requires `em++` on the `PATH`) |
 
 The CLI prints the AST as a string, or as JSON with `--json`:
 
 ```sh
-./sandbox/build/sandbox-cli --json "$(cat examples/sandbox/example.sandbox)"
+./cfg/build/cfg-cli --json "$(cat examples/cfg/example.cfg)"
 ```
 
 It exits with a non-zero code when the input has errors, which are printed to `stderr`. Under `OnError::STOP` (the default) the partially built AST is still printed; under `OnError::FAIL` nothing is printed.
@@ -48,21 +48,21 @@ It exits with a non-zero code when the input has errors, which are printed to `s
 Generating with `--lss` adds three things to the project:
 
 ```
-sandbox/style/
-    sandbox.tmLanguage.json
-    sandbox.lss.json
-sandbox/vscode/
+cfg/style/
+    cfg.tmLanguage.json
+    cfg.lss.json
+cfg/vscode/
     package.json
     extension.js
-    themes/sandbox.json
+    themes/cfg.json
 ```
 
 The TextMate grammar matches `on|off`, `[0-9]+`, comma separated words and plain words, in that order, so keywords win over identifiers:
 
 ```json
 {
-  "name": "sandbox",
-  "scopeName": "source.sandbox",
+  "name": "cfg",
+  "scopeName": "source.cfg",
   "patterns": [
     { "name": "keyword", "match": "on|off" },
     { "name": "number", "match": "[0-9]+" },
@@ -74,33 +74,33 @@ The TextMate grammar matches `on|off`, `[0-9]+`, comma separated words and plain
 
 ## VSCode
 
-`sh sandbox/build.sh 5` builds the WASM parser, copies the grammar, the style JSON and the module into `sandbox/vscode/`, and packs the whole thing into `sandbox/build/sandbox.vsix`:
+`sh cfg/build.sh 5` builds the WASM parser, copies the grammar, the style JSON and the module into `cfg/vscode/`, and packs the whole thing into `cfg/build/cfg.vsix`:
 
 ```sh
-code --install-extension sandbox/build/sandbox.vsix
+code --install-extension cfg/build/cfg.vsix
 ```
 
 Or run it without installing:
 
 ```sh
-code --extensionDevelopmentPath=sandbox/vscode
+code --extensionDevelopmentPath=cfg/vscode
 ```
 
-Open any `.sandbox` file to get the generated colors. The extension does not stop at the TextMate grammar: it parses the document with the WASM parser and colors every AST node that has a `semantics` assignment, so `Flag` nodes are colored as keywords and `Pair` nodes are struck through.
+Open any `.cfg` file to get the generated colors. The extension does not stop at the TextMate grammar: it parses the document with the WASM parser and colors every AST node that has a `semantics` assignment, so `Flag` nodes are colored as keywords and `Pair` nodes are struck through.
 
-If the colors look wrong, open the **Output** panel and select the `sandbox` channel: it logs the loaded files, the semantic tokens legend, the editor settings that decide how semantic tokens are colored, the types without a color, and a summary of every parse.
+If the colors look wrong, open the **Output** panel and select the `cfg` channel: it logs the loaded files, the semantic tokens legend, the editor settings that decide how semantic tokens are colored, the types without a color, and a summary of every parse.
 
 ## WASM
 
-Building choice `4` emits `sandbox.ts`, which types the module and every node:
+Building choice `4` emits `cfg.ts`, which types the module and every node:
 
 ```ts
-import load from "./sandbox";
+import load from "./cfg";
 
-const sandbox = await load();
+const cfg = await load();
 
-const ast = sandbox.parse(input);    // AST root
-const cst = sandbox.parseCst(input); // CST root
+const ast = cfg.parse(input);    // AST root
+const cst = cfg.parseCst(input); // CST root
 
 console.log(ast.toJson());           // same JSON the CLI prints
 console.log(ast.allErrors().size());
@@ -161,7 +161,7 @@ The `//` comments in the file are line comments; they are dropped from the AST.
 
 ## The AST
 
-Parsing `example.sandbox` prints (trimmed for brevity; `--json` prints the same tree as JSON):
+Parsing `example.cfg` prints (trimmed for brevity; `--json` prints the same tree as JSON):
 
 ```
 Config{

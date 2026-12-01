@@ -59,9 +59,11 @@
     } \
 }
 
+// Charmaps hold byte values, which a `char` cannot always compare against: the
+// character is read unsigned so that `[#xA0#x20#x09]` also matches 0xA0.
 #define _STX_TERM_CHARMAP(TERM, MATCH, AFTER, ELSE) { \
     [[maybe_unused]] const uint32_t at = i; \
-    const char ch = input[i]; \
+    const uint8_t ch = (uint8_t) input[i]; \
     if (MATCH) { \
         children.push_back({ \
             .kind = CSTNode::Kind::LITERAL, \
@@ -325,9 +327,9 @@ namespace syntax {
         while (i < n && !sync(i)) i++;
     }
 
-    inline bool in_charmap(const char ch, std::initializer_list<std::pair<uint8_t, uint8_t>> charmap) {
+    inline bool in_charmap(const uint8_t ch, std::initializer_list<std::pair<uint8_t, uint8_t>> charmap) {
         for (const auto& it : charmap) {
-            if ((uint8_t) ch >= it.first && (uint8_t) ch <= it.second) return true;
+            if (ch >= it.first && ch <= it.second) return true;
         }
         return false;
     }
