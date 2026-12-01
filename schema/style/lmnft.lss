@@ -1,0 +1,40 @@
+// Style sheet for the manifest notation, `.langmaker`.
+//
+// The manifest is parsed, so it is styled from its syntax (the rules of
+// `schema/lmnft.ebnf`) and from its semantics (the nodes built by
+// `schema/lmnft.gsf`). Numbers are not a rule of the grammar, they are found by
+// a pattern.
+
+#property {
+  color: #d19a66
+}
+
+#string {
+  color: #98c379
+}
+
+#declaration {
+  color: #c678dd
+}
+
+#number {
+  color: #4296b5
+}
+
+@section {
+  bold: true
+}
+
+syntax {
+  key: property
+  value: string
+  lname: declaration
+}
+
+semantics {
+  Language: declaration [section]
+}
+
+regex {
+  "[0-9]+": number
+}

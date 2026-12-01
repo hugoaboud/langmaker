@@ -76,23 +76,31 @@ sh tools/test.sh
 
 After building the project, the `langmaker` binary is available on the `build` folder. You can move it around if needed.
 
-Create a `.ebnf` and a `.gsf` file with the language definitions, then run:
+A language project is described by a `.langmaker` file, and `langmaker` is run on the directory that holds it:
 ```
-langmaker LANGUAGE_NAME EBNF_PATH GSF_PATH [--lss=PATH] [--on-error=fail|stop|continue]
+langmaker [PROJECT_DIR] [--on-error=fail|stop|continue]
 ```
 
-The optional `--on-error` flag sets how the generated parser reacts to a property that does not resolve: `fail` builds nothing, `stop` (the default) stops the node at the failing property, and `continue` keeps every property that resolves. It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
+```
+langmaker examples/cfg
+```
 
-The optional `--lss` flag points to a [styling sheet](#styling-langmaker-styling-sheet-lss), which adds the `style` and `vscode` folders to the generated project.
+The optional `--on-error` flag sets how the generated parsers react to a property that does not resolve: `fail` builds nothing, `stop` stops the node at the failing property, and `continue` (the default) keeps every property that resolves. It also decides what the generated CLI prints when the input has errors (see [CLI](#cli)).
 
-This will create a new `LANGUAGE_NAME` directory on the current working dir.
+The project is generated in place, next to the files the manifest names:
 ```
 mylang/
+    .langmaker
+    mylang.ebnf
+    mylang.gsf
+    mylang.lss
     include/
+        cst.h ast.h util/ syntax/ semantics/
         mylang.h
     src/
+        runtime.cpp
         mylang.cpp
-        wasm.cpp
+        wasm_mylang.cpp
         cli.cpp
     mylang.ts
     style/
@@ -101,16 +109,16 @@ mylang/
     vscode/
         package.json
         extension.js
-        syntaxes/
+        syntaxes/ style/ wasm/ README.md
     CMakeLists.txt
     build.sh
 ```
 
-The `style` and `vscode` folders are only generated when a styling sheet is given (see [Styling](#styling-langmaker-styling-sheet-lss)).
+Every language of the manifest gets its parsers, so one project can hold several languages and one extension can support all of them. `style` and `vscode` are only generated when a language of the manifest has a styling sheet (see [Styling](#styling-langmaker-styling-sheet-lss)), and `vscode` only when the project can produce an extension.
 
 This directory contains a full C++ project, pre-configured with CMake for building the various formats described above.
 
-For building your language project, enter the language folder and run:
+For building your language project, enter the project folder and run:
 
 ```
 sh build.sh
@@ -142,19 +150,53 @@ The artifacts are written to the `build` folder:
 libmylang.a
 libmylang.so
 mylang-cli
-mylang.wasm
+mylang.wasm     (one module per language that has a GSF)
 mylang.mjs
 mylang.ts
 mylang.vsix
 ```
 
+### Manifest
+
+A language project is described by a `.langmaker` file at its root, a YAML-like file with a fixed structure:
+
+```yaml
+name: Langmaker
+version: 1.0.0
+author: Hugo Aboud
+
+languages:
+  Langmaker Manifest:
+    file_ext: langmaker
+    syntax: lmnft.ebnf
+    semantics: lmnft.gsf
+    style: style/lmnft.lss
+  EBNF:
+    file_ext: ebnf
+    style: style/ebnf.lss
+```
+
+`name`, `version` and `author` are required, and are what the generated extension is published as. Every language needs a `file_ext`, and what it declares decides what is generated for it:
+
+| Field | Generated |
+| --- | --- |
+| `syntax` | a syntax parser, from the EBNF |
+| `semantics` | a semantics parser, from the GSF (and a WASM module); it needs a `syntax` |
+| `style` | a TextMate grammar, a style JSON and the extension providers, from the LSS |
+
+A language with `style` but no `syntax` is highlighted by the patterns of its sheet only, which is how the [EBNF](#notations) meta grammar is styled. The language `id` is its name lowercased and dashed (`Langmaker Manifest` → `langmaker-manifest`), and `file_ext` is what activates it in the editor.
+
+Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
+
+The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
+
 ### CLI
 
-`mylang-cli` parses the text passed as argument and prints the AST, either as a string (`to_str`) or as JSON (`to_json`):
+`mylang-cli` asks for the language to parse, by id, name or file extension, and prints its tree, either as a string (`to_str`) or as JSON (`to_json`):
 
 ```
-./build/mylang-cli "$(cat example.txt)"
-./build/mylang-cli --json "$(cat example.txt)"
+./build/mylang-cli mylang "$(cat example.txt)"
+./build/mylang-cli --json mylang "$(cat example.txt)"
 ```
 
 When the input has errors, they are printed to `stderr` and the exit code is non-zero. What is printed to `stdout` on error depends on the `on_error` mode the parser was generated with:
@@ -212,7 +254,7 @@ vscode/
     extension.js
 ```
 
-The extension is named after the language, claims the `.<langname>` file extension, and offers:
+The extension is named after the project, published as its manifest says (`version` and `author`), includes the `README.md` of the project when there is one, and covers every language of the manifest: each one claims its `file_ext`, and offers:
 
 - semantic highlighting for everything the language can name. `semantics` assignments style AST nodes, `syntax` assignments style CST nodes, and both accept a selector with parents;
 - syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
@@ -741,18 +783,19 @@ style/
 
 #### Meta grammar extension
 
-`make_vscode_extension` generates the VSCode extension of the three meta grammars, in [`tools/vscode`](tools/vscode):
+`make_vscode_extension` generates the VSCode extension of the meta grammars, in [`tools/vscode`](tools/vscode), from the manifest of [`schema/`](schema/.langmaker):
 
 ```sh
 ./build/make-vscode-extension
 sh tools/vscode/build.sh
 ```
 
-It reads the same files as any language (`schema/*.ebnf`, `schema/lss.gsf`, `schema/style/*.lss`), then writes a single extension with one language per meta grammar:
+It reads the same manifest as any project, then writes a single extension with one language per meta grammar:
 
 - `lss` is parsed (CST and AST), so it is styled by its `semantics` and `syntax` assignments, gets diagnostics from its AST errors, and a hover tooltip with the kind of the AST node under the cursor.
 - `gsf` is parsed into a CST only, so it is styled by its `syntax` assignments, gets diagnostics from its CST errors, and a tooltip with its CST kind.
 - `ebnf` has no parser: it is highlighted by the `regex` patterns of [`schema/style/ebnf.lss`](schema/style/ebnf.lss).
+- `langmaker-manifest` is parsed too, so the `.langmaker` file of a project is highlighted like the notations it names.
 
 For every language it keeps the tree of an open document in memory, applies the text changes the editor sends (a diff, not the whole file) after a short debounce, and re-parses once.
 

@@ -138,8 +138,11 @@ const syntax::res_t syntax::parse(std::string def) {
         if (ch0 == '\n') {
             // If void, ignore
             if (state == ParserState::VOID) continue;
-            // If comment, ignore
-            if (state == ParserState::COMMENT) continue;
+            // A comment ends with its line, and the line is ignored
+            if (state == ParserState::COMMENT) {
+                state = ParserState::VOID;
+                continue;
+            }
 
             // If state is not rule, a rule is malformed
             if (state != ParserState::RULE) {
@@ -160,10 +163,10 @@ const syntax::res_t syntax::parse(std::string def) {
             col0 = col;
             // [space or tab]: stay blank
             if (std::isspace(ch0)) continue;
-            // [/*]: start comment
-            if (ch0 == '/' && ch1 == '*') {
+            // [//]: start comment, it runs to the end of the line
+            if (ch0 == '/' && ch1 == '/') {
                 state = ParserState::COMMENT;
-                col++; // *
+                col++; // /
 #ifdef DEBUG_SYNTAX
                 std::cout << " " << ch1 << " " << col << std::endl;
                 std::cout << "<start comment>" << std::endl;
@@ -183,15 +186,6 @@ const syntax::res_t syntax::parse(std::string def) {
         // COMMENT
 
         else if (state == ParserState::COMMENT) {
-            // [*/]: end comment
-            if (ch0 == '*' && ch1 == '/') {
-                state = ParserState::VOID;
-                col++; // /
-#ifdef DEBUG_SYNTAX
-                std::cout << " " << ch1 << " " << col << std::endl;
-                std::cout << "<end comment>" << std::endl;
-#endif
-            }
             continue;
         }
 

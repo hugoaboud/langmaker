@@ -1,0 +1,28 @@
+/*
+    Data
+*/
+
+namespace nesoi {
+
+    type unknown
+    type boolean
+    type date
+    type datetime
+    type duration
+    type decimal (left: int, right: int)
+    type enum (options: %literal)
+    type int
+    type float
+    type string
+    type file
+    type obj (obj: %complex{$ordered: false, $map_keys: []}) = obj
+    type dict (item: bucket::model::field::Type) = {
+        [string]: item
+    }
+    type list (item: bucket::model::field::Type) = {
+        length: int
+        [int]: item
+    }
+    type choice (options: %choice) = options
+    
+}

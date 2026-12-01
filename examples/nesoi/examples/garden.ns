@@ -1,0 +1,22 @@
+/*
+    Garden Example
+*/
+
+
+namespace garden {
+
+    %nesoi::store AreaStore {
+        alias: 'Área'
+        model: {
+            id: int.alias('Bugabuga').default(1).encrypt(ENCRYPT_KEY)
+            name: string
+            radius?: float
+            score: dict<float>
+            tabs: list<{
+                a: int
+            }>,
+        }
+
+    }
+
+}

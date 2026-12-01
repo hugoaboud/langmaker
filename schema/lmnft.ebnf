@@ -1,0 +1,34 @@
+// the manifest of a language project, `.langmaker`
+//
+// a YAML-like file that names the project and lists its languages:
+//
+//   name: Langmaker
+//   version: 1.0.0
+//   author: Hugo Aboud
+//   (blank line)
+//   languages:
+//     LSS:
+//       file_ext: lss
+//       syntax: lss.ebnf
+//       semantics: lss.gsf
+//       style: style/lss.lss
+//
+// a field is `key: value`, a language is a name followed by its fields, and a
+// blank line is allowed where a field would be, so the layout stays free
+
+grammar ::= (field | eol)* languages
+
+languages ::= sp* 'languages' sp* ':' eol (language | eol)+
+language ::= sp* lname sp* ':' eol (field | eol)+
+field ::= sp* key sp* ':' sp* value eol
+
+// a language name or a field value runs to the end of the line
+key ::= vchar+
+lname ::= vchar+ (sp vchar+)*
+value ::= visible+ (sp visible+)*
+
+// the colon ends a key, so it cannot hold one; values can
+vchar ::= [!-9;-~]
+visible ::= [!-~]
+sp ::= [#x20#x09]
+eol ::= sp* [#x0A#x0D#x00]

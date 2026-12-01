@@ -18,6 +18,8 @@ namespace wasm {
     struct Config {
         /** Namespace holding the generated AST; empty means the langname. */
         const std::string ast_ns = "";
+        /** Header of the language; empty means `<langname>.h`. */
+        const std::string header_path = "";
         /**
             Build the AST root from the CST node it belongs to, which is what
             langmaker's own parsers expose, instead of calling a `build(input)`
@@ -30,6 +32,6 @@ namespace wasm {
     const res_t write_module(const std::string& langname, const semantics::Schema& schema, const Config& config = {});
 
     /** Module exporting the CST only, for languages without a semantics. */
-    const res_t write_cst_module(const std::string& langname);
+    const res_t write_cst_module(const std::string& langname, const Config& config = {});
 
 }

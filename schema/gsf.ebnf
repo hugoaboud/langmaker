@@ -23,7 +23,7 @@ shaper ::= '{' eol (ws* word ws* ':' ws* cst eol)+ ws* '}'
 selector ::= term ('.' term)*
 term ::= (word ('[' number ']')?) | number | caret
 
-/* [//]: line comments; comment-only and empty lines are plain eols */
+// line comments; comment-only and empty lines are plain eols
 comment ::= '/' '/' text*
 text ::= [#x09 -~]
 

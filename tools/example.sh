@@ -6,14 +6,17 @@ cmake ..
 make
 cd ..
 
-rm -rf tmp/sandbox
-mkdir -p tmp/sandbox
-cd tmp/sandbox
+# the manifest of the example names the project, its languages and their files
+rm -rf tmp/cfg
+cp -r examples/cfg tmp/cfg
 
-valgrind -s --leak-check=full ../../build/langmaker sandbox ../../examples/sandbox/syntax.ebnf ../../examples/sandbox/semantics.gsf --lss=../../examples/sandbox/style.lss
+valgrind -s --leak-check=full ./build/langmaker tmp/cfg
 
-cd sandbox
+cd tmp/cfg
 sh build.sh 3
-cd ..
+cd ../..
 
-valgrind -s --leak-check=full ./sandbox/build/sandbox-cli "$(cat ../../examples/sandbox/example.sandbox)"
+# a project builds one CLI for every language it declares
+CLI=$(ls tmp/cfg/build/*-cli | head -1)
+
+valgrind -s --leak-check=full "./$CLI" cfg "$(cat examples/cfg/examples/example.cfg)"

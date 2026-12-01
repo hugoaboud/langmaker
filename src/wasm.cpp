@@ -192,7 +192,7 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "#include <string>" << std::endl;
     ss << "#include <variant>" << std::endl;
     ss << "#include <vector>" << std::endl;
-    ss << "#include \"" << langname << ".h\"" << std::endl;
+    ss << "#include \"" << (config.header_path.size() > 0 ? config.header_path : langname + ".h") << '\"' << std::endl;
     ss << std::endl;
     ss << "using namespace emscripten;" << std::endl;
     ss << std::endl;
@@ -671,10 +671,10 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
     };
 }
 
-const wasm::res_t wasm::write_cst_module(const std::string& langname) {
+const wasm::res_t wasm::write_cst_module(const std::string& langname, const Config& config) {
     return {
         .code = wasm::res_t::Code::OK,
-        .cpp = write_bindings(langname, nullptr, {}, "", {}),
+        .cpp = write_bindings(langname, nullptr, config, "", {}),
         .ts = write_ts(langname, nullptr)
     };
 }

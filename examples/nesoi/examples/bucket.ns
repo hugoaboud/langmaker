@@ -1,0 +1,28 @@
+/*
+    Bucket
+*/
+
+namespace nesoi::store {
+    
+    namespace model {
+
+        type FieldType = {
+            %choice: unknown | boolean | date | datetime | duration | decimal | enum | int | float | string | literal | file | obj | dict | list | choice
+            #as (alias: %literal) + {
+                alias: alias
+            }
+            #default (value: %self) + {
+                default: value
+            }
+            #encrypt: (key: %literal) + {
+                encrypt: key
+            }
+        }
+
+    }
+}
+
+schema nesoi::store = {
+    alias: %literal
+    model: dict(FieldType)
+}

@@ -16,3 +16,4 @@ cd ..
 mv vscode extension
 zip -r langmaker.vsix extension
 rm -rf extension
+codium --install langmaker.vsix

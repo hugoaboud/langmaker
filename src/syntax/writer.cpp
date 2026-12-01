@@ -269,7 +269,15 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
                     term.modifier != syntax::Term::Modifier::NONE
                     && term.modifier != syntax::Term::Modifier::ONE_OR_N
                 ) continue;
-                ss << (tc > 0 ? "  else if" : "  if") << " (ti <= " << +t << ") { _STX__FAIL(\"" << write_term_name(term, name) << "\") }" << std::endl;
+                // a `+` that already matched needs no more, whatever `ti` says:
+                // it only advances when the repetition ends, which at the end of
+                // the input it never does
+                if (term.modifier == syntax::Term::Modifier::ONE_OR_N) {
+                    ss << (tc > 0 ? "  else if" : "  if") << " (ti <= " << +t << " && (seen & ((uint64_t) 1 << " << +t << ")) == 0) { _STX__FAIL(\"" << write_term_name(term, name) << "\") }" << std::endl;
+                }
+                else {
+                    ss << (tc > 0 ? "  else if" : "  if") << " (ti <= " << +t << ") { _STX__FAIL(\"" << write_term_name(term, name) << "\") }" << std::endl;
+                }
                 tc++;
             }
             ss << "}" << std::endl;

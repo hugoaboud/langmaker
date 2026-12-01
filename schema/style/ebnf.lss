@@ -13,7 +13,7 @@
   color: #98c379
 }
 
-#charmap {
+#regexp {
   color: #79c3a3
 }
 
@@ -21,7 +21,7 @@
   color: #4296b5
 }
 
-#identifier {
+#enum {
   color: #d19a66
 }
 
@@ -30,10 +30,10 @@
 }
 
 regex {
-  "/\*[^*]*\*+(?:[^/*][^*]*\*+)*/": comment
+  "//.*": comment
   "'[^'\n]*'": string
-  "\[[^\]\n]*\]": charmap
-  "#x[0-9A-Fa-f]+": identifier
+  "\[[^\]\n]*\]": regexp
+  "#x[0-9A-Fa-f]+": enum
   "[0-9]+": number
   "::=|[|?*+]": operator
 }

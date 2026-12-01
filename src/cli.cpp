@@ -1,11 +1,14 @@
 #include <iostream>
 #include <algorithm>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "bundler.h"
+#include "manifest/parser.h"
 #include "syntax/writer.h"
 #include "semantics/writer.h"
 #include "styling/writer.h"
@@ -18,18 +21,20 @@
 #define OS_SEP '/'
 #endif
 
+static const std::string MANIFEST_FILE = ".langmaker";
+
 void print_syntax() {
-    std::cout << "Syntax: langmaker LANGUAGE_NAME SYNTAX_DEF_PATH SEMANTICS_DEF_PATH [--lss=PATH] [--on-error=fail|stop|continue]" << std::endl;
-    std::cout << "  --lss       style sheet used to generate the style and vscode folders" << std::endl;
-    std::cout << "  --on-error  what the generated parser does when a prop does not resolve" << std::endl;
-    std::cout << "              fail: build nothing, stop: stop at the failing prop (default)," << std::endl;
-    std::cout << "              continue: keep every prop that resolves" << std::endl;
+    std::cout << "Syntax: langmaker [PROJECT_DIR] [--on-error=fail|stop|continue]" << std::endl;
+    std::cout << "  PROJECT_DIR  directory holding a '" << MANIFEST_FILE << "' file (default: .)" << std::endl;
+    std::cout << "  --on-error   what a generated parser does when a prop does not resolve" << std::endl;
+    std::cout << "               fail: build nothing, stop: stop at the failing prop," << std::endl;
+    std::cout << "               continue: keep every prop that resolves (default)" << std::endl;
 }
 
-const semantics::writer::Config parse_config(const std::string& on_error) {
+static const semantics::writer::Config parse_config(const std::string& on_error) {
     if (on_error == "fail") return { .on_error = semantics::writer::Config::OnError::FAIL };
-    if (on_error == "continue") return { .on_error = semantics::writer::Config::OnError::CONTINUE };
-    return { .on_error = semantics::writer::Config::OnError::STOP };
+    if (on_error == "stop") return { .on_error = semantics::writer::Config::OnError::STOP };
+    return { .on_error = semantics::writer::Config::OnError::CONTINUE };
 }
 
 /*
@@ -71,368 +76,683 @@ void print_errors(const std::string& path, const std::string& input, const diag:
 }
 
 /*
-    Generated CLI
-
-    Prints the AST of the input, as a string or as JSON, and exits with a
-    non-zero code when the input has errors.
+    Files
 */
 
-void write_cli(const std::string& langname, const semantics::writer::Config& config) {
-    std::ostringstream path;
-    path << langname << OS_SEP << "src" << OS_SEP << "cli.cpp";
-    std::cout << " - Writing language CLI at '" << path.str() << "'" << std::endl;
-    std::ofstream file(path.str());
+static const std::string read_file(const std::string& path) {
+    std::ifstream file(path);
+    std::ostringstream buf;
+    buf << file.rdbuf();
+    return buf.str();
+}
 
-    file << "#include <iostream>\n";
-    file << "#include <string>\n";
-    file << "#include \"" << langname << ".h\"\n";
-    file << "\n";
-    file << "void print_usage() {\n";
-    file << "  std::cout << \"Usage: " << langname << "-cli [--json|--str] INPUT\" << std::endl;\n";
-    file << "  std::cout << \"  --json  print the AST as JSON\" << std::endl;\n";
-    file << "  std::cout << \"  --str   print the AST as a string (default)\" << std::endl;\n";
-    file << "  std::cout << \"  INPUT   the text to parse\" << std::endl;\n";
-    file << "}\n";
-    file << "\n";
-    file << "int main(int argc, char* argv[]) {\n";
-    file << "  bool json = false;\n";
-    file << "  std::string input = \"\";\n";
-    file << "\n";
-    file << "  for (int i = 1; i < argc; i++) {\n";
-    file << "    const std::string arg = argv[i];\n";
-    file << "    if (arg == \"--json\") { json = true; continue; }\n";
-    file << "    if (arg == \"--str\") { json = false; continue; }\n";
-    file << "    if (arg == \"-h\" || arg == \"--help\") { print_usage(); return 0; }\n";
-    file << "    input = arg;\n";
-    file << "  }\n";
-    file << "\n";
-    file << "  if (input.size() == 0) {\n";
-    file << "    print_usage();\n";
-    file << "    return 2;\n";
-    file << "  }\n";
-    file << "\n";
-    file << "  const auto ast = " << langname << "::build(input);\n";
-    file << "  const auto errors = ast.all_errors();\n";
-    file << "\n";
-    file << "  for (const auto& it : errors) std::cerr << it.to_str() << std::endl;\n";
-    file << "\n";
-    // errors are never copied up the ast, so the cst errors are read where they are
-    file << "  std::vector<CSTError> cst_errors;\n";
-    file << "  if (ast.cst != nullptr) ast.cst->collect_errors(cst_errors);\n";
-    file << "\n";
-    file << "  for (const auto& it : cst_errors) {\n";
-    file << "    std::cerr << \"error at \" << it.pos << \" (SYNTAX): \" << it.message << std::endl;\n";
-    file << "  }\n";
-    file << "\n";
-    if (config.on_error == semantics::writer::Config::OnError::FAIL) {
-        file << "  // OnError::FAIL builds nothing on error\n";
-        file << "  if (errors.size() > 0) return 1;\n";
+static const std::string join(const std::string& dir, const std::string& path) {
+    if (dir.size() == 0) return path;
+    return dir + OS_SEP + path;
+}
+
+static void write_file(const std::string& path, const std::string& content) {
+    const std::filesystem::path file_path(path);
+    if (file_path.has_parent_path()) std::filesystem::create_directories(file_path.parent_path());
+    std::ofstream file(path);
+    file << content;
+}
+
+/*
+    Built languages
+
+    A language of the manifest that was read: its parsers, its style, and the
+    files they generate.
+*/
+
+struct BuiltLanguage {
+    const manifest::Language* info;
+    const std::string id;
+    const std::string ns;
+    /** No EBNF: the language is styled by regular expressions only. */
+    const std::optional<syntax::writer::res_t> syntax;
+    const std::optional<semantics::writer::res_t> semantics;
+    const std::optional<lss::res_t> style;
+    const std::string style_json;
+    const std::string grammar;
+
+    bool has_syntax() const { return this->syntax.has_value(); }
+    bool has_semantics() const { return this->semantics.has_value(); }
+    bool has_style() const { return this->style.has_value(); }
+};
+
+// A language without an EBNF is highlighted by the patterns of its style sheet
+static bool build_style(const std::string& dir, const manifest::Language& info, std::vector<BuiltLanguage>& out) {
+    const std::string id = info.id();
+
+    std::cout << "Language '" << info.name << "' (" << id << ")" << std::endl;
+    std::cout << " - No EBNF, the language is styled without being parsed" << std::endl;
+
+    const std::string lss_path = join(dir, info.style);
+    const std::string lss_def = read_file(lss_path);
+    std::cout << " - Reading LSS file from '" << lss_path << "' (" << lss_def.size() << " bytes)" << std::endl;
+
+    if (lss_def.size() == 0) {
+        std::cout << "ERROR: Empty or Not Found LSS file." << std::endl;
+        return false;
+    }
+
+    auto style = lss::build(lss_def);
+    if (style.code != lss::res_t::Code::OK) {
+        std::cout << "ERROR: Failed parsing LSS." << std::endl;
+        std::cout << " - LSS error code:" << +style.code << std::endl;
+        print_errors(lss_path, lss_def, style.errors);
+        delete style.schema;
+        return false;
+    }
+
+    auto written = lss::write_regex_style(id, *style.schema);
+    for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message << std::endl;
+
+    if (written.code != lss::writer::res_t::Code::OK) {
+        std::cout << "ERROR: Failed generating the style files." << std::endl;
+        std::cout << " - Style error code:" << +written.code << std::endl;
+        print_errors(lss_path, lss_def, written.errors);
+        delete style.schema;
+        return false;
+    }
+
+    out.push_back(BuiltLanguage{
+        .info = &info,
+        .id = id,
+        .ns = info.ns(),
+        .syntax = std::nullopt,
+        .semantics = std::nullopt,
+        .style = style,
+        .style_json = written.json,
+        .grammar = written.grammar
+    });
+
+    return true;
+}
+
+static bool build_language(const std::string& dir, const manifest::Language& info, const semantics::writer::Config& config, std::vector<BuiltLanguage>& out) {
+    const std::string id = info.id();
+    const std::string ns = info.ns();
+
+    std::cout << "Language '" << info.name << "' (" << id << ")" << std::endl;
+
+    // Syntax
+
+    const std::string syntax_path = join(dir, info.syntax);
+    const std::string ebnf = read_file(syntax_path);
+    std::cout << " - Reading EBNF file from '" << syntax_path << "' (" << ebnf.size() << " bytes)" << std::endl;
+
+    if (ebnf.size() == 0) {
+        std::cout << "ERROR: Empty or Not Found EBNF file." << std::endl;
+        return false;
+    }
+
+    std::cout << " - Generating syntax parser from EBNF" << std::endl;
+    auto syntax = syntax::write_parser(ns, ebnf, { .header_path = id + ".h" });
+
+    if (syntax.code != syntax::writer::res_t::Code::OK) {
+        std::cout << "ERROR: Failed parsing EBNF." << std::endl;
+        std::cout << " - Parser error code:" << +syntax.code << std::endl;
+        std::cout << " - EBNF error code:" << +syntax.syntax_error_code << std::endl;
+        print_errors(syntax_path, ebnf, syntax.errors);
+        delete syntax.schema;
+        return false;
+    }
+
+    // Semantics
+
+    std::optional<semantics::writer::res_t> semantics;
+
+    if (info.has_semantics()) {
+        const std::string gsf_path = join(dir, info.semantics);
+        const std::string gsf = read_file(gsf_path);
+        std::cout << " - Reading GSF file from '" << gsf_path << "' (" << gsf.size() << " bytes)" << std::endl;
+
+        if (gsf.size() == 0) {
+            std::cout << "ERROR: Empty or Not Found GSF file." << std::endl;
+            delete syntax.schema;
+            return false;
+        }
+
+        std::cout << " - Generating semantics parser from GSF" << std::endl;
+        semantics.emplace(semantics::write_parser(ns, *syntax.schema, gsf, {
+            .on_error = config.on_error,
+            .header_path = id + ".h"
+        }));
+
+        if (semantics->code != semantics::writer::res_t::Code::OK) {
+            std::cout << "ERROR: Failed parsing GSF." << std::endl;
+            std::cout << " - Parser error code:" << +semantics->code << std::endl;
+            std::cout << " - GSF error code:" << +semantics->semantics_error_code << std::endl;
+            print_errors(gsf_path, gsf, semantics->errors);
+            delete semantics->schema;
+            delete syntax.schema;
+            return false;
+        }
+    }
+
+    // Style
+
+    std::optional<lss::res_t> style;
+    std::string style_json = "";
+    std::string grammar = "";
+
+    if (info.has_style()) {
+        const std::string lss_path = join(dir, info.style);
+        const std::string lss_def = read_file(lss_path);
+        std::cout << " - Reading LSS file from '" << lss_path << "' (" << lss_def.size() << " bytes)" << std::endl;
+
+        if (lss_def.size() == 0) {
+            std::cout << "ERROR: Empty or Not Found LSS file." << std::endl;
+            if (semantics.has_value()) delete semantics->schema;
+            delete syntax.schema;
+            return false;
+        }
+
+        std::cout << " - Generating style parsers from LSS" << std::endl;
+        style.emplace(semantics.has_value()
+            ? lss::build(*syntax.schema, *semantics->schema, lss_def)
+            : lss::build(lss_def));
+
+        if (style->code != lss::res_t::Code::OK) {
+            std::cout << "ERROR: Failed parsing LSS." << std::endl;
+            std::cout << " - LSS error code:" << +style->code << std::endl;
+            print_errors(lss_path, lss_def, style->errors);
+            delete style->schema;
+            if (semantics.has_value()) delete semantics->schema;
+            delete syntax.schema;
+            return false;
+        }
+
+        // a parsed language derives its patterns from the EBNF
+        auto written = lss::write_style(id, *style->schema, *syntax.schema);
+
+        for (const auto& it : written.warnings) std::cout << "WARNING: " << it.message << std::endl;
+
+        if (written.code != lss::writer::res_t::Code::OK) {
+            std::cout << "ERROR: Failed generating the style files." << std::endl;
+            std::cout << " - Style error code:" << +written.code << std::endl;
+            print_errors(lss_path, lss_def, written.errors);
+            delete style->schema;
+            if (semantics.has_value()) delete semantics->schema;
+            delete syntax.schema;
+            return false;
+        }
+
+        style_json = written.json;
+        grammar = written.grammar;
+    }
+
+    out.push_back(BuiltLanguage{
+        .info = &info,
+        .id = id,
+        .ns = ns,
+        .syntax = syntax,
+        .semantics = semantics,
+        .style = style,
+        .style_json = style_json,
+        .grammar = grammar
+    });
+
+    return true;
+}
+
+/*
+    Project files
+*/
+
+static void write_language_files(const std::string& dir, const BuiltLanguage& language) {
+    if (!language.has_syntax()) return;
+
+    const std::string include_dir = join(dir, "include");
+    const std::string src_dir = join(dir, "src");
+    std::filesystem::create_directories(include_dir);
+    std::filesystem::create_directories(src_dir);
+
+    // header and parser of the language
+
+    std::cout << " - Writing language header at '" << join(include_dir, language.id + ".h") << "'" << std::endl;
+    std::cout << " - Writing language parser at '" << join(src_dir, language.id + ".cpp") << "'" << std::endl;
+    bundle(language.id, *language.syntax, language.has_semantics() ? &*language.semantics : nullptr, include_dir + OS_SEP, src_dir + OS_SEP);
+
+    // wasm module and typings
+
+    if (!language.has_semantics()) return;
+
+    auto module = wasm::write_module(language.ns, *language.semantics->schema, { .header_path = language.id + ".h" });
+
+    if (module.code != wasm::res_t::Code::OK) {
+        std::cout << "WARNING: Failed generating the wasm module of '" << language.id << "'" << std::endl;
+        return;
+    }
+
+    std::cout << " - Writing wasm bindings at '" << join(src_dir, "wasm_" + language.id + ".cpp") << "'" << std::endl;
+    write_file(join(src_dir, "wasm_" + language.id + ".cpp"), module.cpp);
+
+    std::cout << " - Writing wasm typings at '" << join(dir, language.id + ".ts") << "'" << std::endl;
+    write_file(join(dir, language.id + ".ts"), module.ts);
+}
+
+static void write_style_files(const std::string& dir, const BuiltLanguage& language) {
+    if (!language.has_style()) return;
+
+    const std::string style_dir = join(dir, "style");
+    std::filesystem::create_directories(style_dir);
+
+    std::cout << " - Writing textmate grammar at '" << join(style_dir, language.id + ".tmLanguage.json") << "'" << std::endl;
+    write_file(join(style_dir, language.id + ".tmLanguage.json"), language.grammar);
+
+    std::cout << " - Writing style JSON at '" << join(style_dir, language.id + ".lss.json") << "'" << std::endl;
+    write_file(join(style_dir, language.id + ".lss.json"), language.style_json);
+}
+
+/*
+    Generated CLI
+
+    One binary for every language of the project: it asks for the language to
+    parse, by id, name or file extension, and prints its tree.
+*/
+
+static void write_cli_body(std::ostream& file, const BuiltLanguage& language) {
+    const std::string fn = "parse_" + language.ns;
+
+    file << "static int " << fn << "(bool json, const std::string& input) {" << std::endl;
+
+    if (language.has_semantics()) {
+        file << "  const auto ast = " << language.ns << "::build(input);" << std::endl;
+        file << "  const auto errors = ast.all_errors();" << std::endl;
+        file << "  for (const auto& it : errors) std::cerr << it.to_str() << std::endl;" << std::endl;
+        file << std::endl;
+        file << "  // errors are never copied up the ast, so the cst errors are read where they are" << std::endl;
+        file << "  std::vector<CSTError> cst_errors;" << std::endl;
+        file << "  if (ast.cst != nullptr) ast.cst->collect_errors(cst_errors);" << std::endl;
+        file << "  for (const auto& it : cst_errors) std::cerr << \"error at \" << it.pos << \" (SYNTAX): \" << it.message << std::endl;" << std::endl;
+        file << std::endl;
+        file << "  std::cout << (json ? ast.to_json() : ast.to_str()) << std::endl;" << std::endl;
+        file << "  return (errors.size() + cst_errors.size()) > 0 ? 1 : 0;" << std::endl;
     }
     else {
-        file << "  std::cout << (json ? ast.to_json() : ast.to_str()) << std::endl;\n";
-        file << "  if (errors.size() > 0) return 1;\n";
+        file << "  const CSTNode cst = " << language.ns << "::parse(input);" << std::endl;
+        file << "  std::vector<CSTError> errors;" << std::endl;
+        file << "  cst.collect_errors(errors);" << std::endl;
+        file << "  for (const auto& it : errors) std::cerr << \"error at \" << it.pos << " << "\" (SYNTAX): \" << it.message << std::endl;" << std::endl;
+        file << std::endl;
+        file << "  std::cout << (json ? cst.to_json(input) : cst.to_str(input)) << std::endl;" << std::endl;
+        file << "  return errors.size() > 0 ? 1 : 0;" << std::endl;
     }
-    file << "  return 0;\n";
-    file << "}\n";
 
-    file.close();
+    file << "}" << std::endl;
+    file << std::endl;
+}
+
+static void write_cli(const std::string& dir, const std::string& project, const std::vector<BuiltLanguage>& languages) {
+    const std::string path = join(join(dir, "src"), "cli.cpp");
+    std::cout << " - Writing language CLI at '" << path << "'" << std::endl;
+
+    std::ostringstream file;
+    file << "#include <iostream>" << std::endl;
+    file << "#include <string>" << std::endl;
+    file << "#include <vector>" << std::endl;
+    for (const auto& it : languages) {
+        file << "#include \"" << it.id << ".h\"" << std::endl;
+    }
+    file << std::endl;
+
+    file << "void print_usage() {" << std::endl;
+    file << "  std::cout << \"Usage: " << project << "-cli [--json|--str] LANGUAGE INPUT\" << std::endl;" << std::endl;
+    file << "  std::cout << \"  --json    print the tree as JSON\" << std::endl;" << std::endl;
+    file << "  std::cout << \"  --str     print the tree as a string (default)\" << std::endl;" << std::endl;
+    file << "  std::cout << \"  LANGUAGE  the language to parse, one of:\" << std::endl;" << std::endl;
+    for (const auto& it : languages) {
+        file << "  std::cout << \"            " << it.id << " (" << it.info->name << ", ." << it.info->file_ext << ")\" << std::endl;" << std::endl;
+    }
+    file << "  std::cout << \"  INPUT     the text to parse\" << std::endl;" << std::endl;
+    file << "}" << std::endl;
+    file << std::endl;
+
+    // a language is named by its id, by its manifest name, or by its extension
+    file << "int parse_language(const std::string& name) {" << std::endl;
+    for (size_t i = 0; i < languages.size(); i++) {
+        const auto& it = languages[i];
+        file << "  if (name == \"" << it.id << "\" || name == \"" << it.info->name << "\" || name == \"" << it.info->file_ext << "\") return " << i << ";" << std::endl;
+    }
+    file << "  return -1;" << std::endl;
+    file << "}" << std::endl;
+    file << std::endl;
+
+    for (const auto& it : languages) write_cli_body(file, it);
+
+    file << "int main(int argc, char* argv[]) {" << std::endl;
+    file << "  bool json = false;" << std::endl;
+    file << "  std::vector<std::string> args;" << std::endl;
+    file << std::endl;
+    file << "  for (int i = 1; i < argc; i++) {" << std::endl;
+    file << "    const std::string arg = argv[i];" << std::endl;
+    file << "    if (arg == \"--json\") { json = true; continue; }" << std::endl;
+    file << "    if (arg == \"--str\") { json = false; continue; }" << std::endl;
+    file << "    if (arg == \"-h\" || arg == \"--help\") { print_usage(); return 0; }" << std::endl;
+    file << "    args.push_back(arg);" << std::endl;
+    file << "  }" << std::endl;
+    file << std::endl;
+    file << "  if (args.size() < 2) {" << std::endl;
+    file << "    print_usage();" << std::endl;
+    file << "    return 2;" << std::endl;
+    file << "  }" << std::endl;
+    file << std::endl;
+    file << "  const int language = parse_language(args[0]);" << std::endl;
+    file << "  if (language < 0) {" << std::endl;
+    file << "    std::cerr << \"ERROR: Unknown language '\" << args[0] << \"'.\" << std::endl;" << std::endl;
+    file << "    print_usage();" << std::endl;
+    file << "    return 2;" << std::endl;
+    file << "  }" << std::endl;
+    file << std::endl;
+    file << "  switch (language) {" << std::endl;
+    for (size_t i = 0; i < languages.size(); i++) {
+        file << "    case " << i << ": return parse_" << languages[i].ns << "(json, args[1]);" << std::endl;
+    }
+    file << "  }" << std::endl;
+    file << std::endl;
+    file << "  return 2;" << std::endl;
+    file << "}" << std::endl;
+
+    write_file(path, file.str());
 }
 
 /*
     Generated CMake
 */
 
-void write_cmake(const std::string& langname, const bool extension) {
-    std::ostringstream path;
-    path << langname << OS_SEP << "CMakeLists.txt";
-    std::cout << " - Writing CMake file at '" << path.str() << "'" << std::endl;
-    std::ofstream file(path.str());
+static void write_cmake(const std::string& dir, const std::string& project, const std::vector<BuiltLanguage>& languages, const bool extension) {
+    const std::string path = join(dir, "CMakeLists.txt");
+    std::cout << " - Writing CMake file at '" << path << "'" << std::endl;
 
-    file << "cmake_minimum_required(VERSION 3.22.1)\n";
-    file << "set (CMAKE_CXX_STANDARD 20)\n";
-    file << "set (CMAKE_CXX_STANDARD_REQUIRED ON)\n";
-    file << "set (CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS}\")\n";
-    file << "\n";
-    file << "set(CMAKE_BUILD_TYPE Release)\n";
-    file << "project (" << langname << ")\n";
-    file << "\n";
-    file << "set(SOURCES\n";
-    file << "    src/" << langname << ".cpp\n";
-    file << ")\n";
-    file << "set(CLI_SOURCES\n";
-    file << "    src/cli.cpp\n";
-    file << ")\n";
-    file << "set(WASM_SOURCES\n";
-    file << "    ${PROJECT_SOURCE_DIR}/src/" << langname << ".cpp\n";
-    file << "    ${PROJECT_SOURCE_DIR}/src/wasm.cpp\n";
-    file << ")\n";
-    file << "\n";
-    file << "# Static Lib (include/" << langname << ".h + lib" << langname << ".a)\n";
-    file << "\n";
-    file << "add_library(" << langname << " STATIC ${SOURCES})\n";
-    file << "\n";
-    file << "target_include_directories(" << langname << "\n";
-    file << "    PUBLIC ${PROJECT_SOURCE_DIR}/include\n";
-    file << ")\n";
-    file << "\n";
-    file << "set_target_properties(" << langname << " PROPERTIES\n";
-    file << "    POSITION_INDEPENDENT_CODE ON\n";
-    file << ")\n";
-    file << "\n";
-    file << "# Dynamic Lib (include/" << langname << ".h + lib" << langname << ".so)\n";
-    file << "\n";
-    file << "add_library(" << langname << "-shared SHARED ${SOURCES})\n";
-    file << "\n";
-    file << "target_include_directories(" << langname << "-shared\n";
-    file << "    PUBLIC ${PROJECT_SOURCE_DIR}/include\n";
-    file << ")\n";
-    file << "\n";
-    file << "set_target_properties(" << langname << "-shared PROPERTIES\n";
-    file << "    OUTPUT_NAME " << langname << "\n";
-    file << ")\n";
-    file << "\n";
-    file << "# CLI (" << langname << "-cli)\n";
-    file << "\n";
-    file << "add_executable(" << langname << "-cli ${CLI_SOURCES})\n";
-    file << "\n";
-    file << "target_link_libraries(" << langname << "-cli\n";
-    file << "    PUBLIC " << langname << "\n";
-    file << ")\n";
-    file << "\n";
-    file << "# WASM (" << langname << ".wasm + " << langname << ".mjs + " << langname << ".ts)\n";
-    file << "\n";
-    file << "find_program(EMXX em++)\n";
-    file << "\n";
-    file << "if(EMXX)\n";
-    file << "add_custom_command(\n";
-    file << "    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".mjs ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".wasm\n";
-    file << "    COMMAND ${EMXX} ${WASM_SOURCES}\n";
-    file << "        -I${PROJECT_SOURCE_DIR}/include\n";
-    file << "        -std=c++20 -O2 --bind\n";
-    file << "        -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1\n";
-    file << "        -o ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".mjs\n";
-    file << "    DEPENDS ${WASM_SOURCES} ${PROJECT_SOURCE_DIR}/include/" << langname << ".h\n";
-    file << "    COMMENT \"Building " << langname << ".wasm\"\n";
-    file << ")\n";
-    file << "\n";
-    file << "add_custom_target(" << langname << "-wasm\n";
-    file << "    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".mjs ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".wasm\n";
-    file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/" << langname << ".ts ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".ts\n";
-    file << ")\n";
-    file << "else()\n";
-    file << "add_custom_target(" << langname << "-wasm\n";
-    file << "    COMMAND ${CMAKE_COMMAND} -E echo \"[langmaker] em++ not found, install Emscripten to build " << langname << ".wasm\"\n";
-    file << "    COMMAND ${CMAKE_COMMAND} -E false\n";
-    file << ")\n";
-    file << "endif()\n";
+    std::ostringstream file;
+    file << "cmake_minimum_required(VERSION 3.22.1)" << std::endl;
+    file << "set (CMAKE_CXX_STANDARD 20)" << std::endl;
+    file << "set (CMAKE_CXX_STANDARD_REQUIRED ON)" << std::endl;
+    file << "set (CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS}\" )" << std::endl;
+    file << std::endl;
+    file << "set(CMAKE_BUILD_TYPE Release)" << std::endl;
+    file << "project (" << project << ")" << std::endl;
+    file << std::endl;
+    file << "set(SOURCES" << std::endl;
+    file << "    src/runtime.cpp" << std::endl;
+    for (const auto& it : languages) file << "    src/" << it.id << ".cpp" << std::endl;
+    file << ")" << std::endl;
+    file << "set(CLI_SOURCES" << std::endl;
+    file << "    src/cli.cpp" << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
 
-    if (extension) {
-        file << "\n";
-        file << "# VSCode Extension (vscode/)\n";
-        file << "\n";
-        file << "add_custom_target(" << langname << "-vscode\n";
-        file << "    DEPENDS " << langname << "-wasm\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/syntaxes\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/style\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/wasm\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/style/" << langname << ".tmLanguage.json ${PROJECT_SOURCE_DIR}/vscode/syntaxes/\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/style/" << langname << ".lss.json ${PROJECT_SOURCE_DIR}/vscode/style/\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".mjs ${PROJECT_SOURCE_DIR}/vscode/wasm/\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << langname << ".wasm ${PROJECT_SOURCE_DIR}/vscode/wasm/\n";
-        file << "    COMMAND ${CMAKE_COMMAND} -E echo \"[langmaker] VSCode extension built at vscode/\"\n";
-        file << ")\n";
+    file << "# Static Lib (include/*.h + lib" << project << ".a)" << std::endl;
+    file << std::endl;
+    file << "add_library(" << project << " STATIC ${SOURCES})" << std::endl;
+    file << std::endl;
+    file << "target_include_directories(" << project << std::endl;
+    file << "    PUBLIC ${PROJECT_SOURCE_DIR}/include" << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
+    file << "set_target_properties(" << project << " PROPERTIES" << std::endl;
+    file << "    POSITION_INDEPENDENT_CODE ON" << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
+    file << "# Dynamic Lib (include/*.h + lib" << project << ".so)" << std::endl;
+    file << std::endl;
+    file << "add_library(" << project << "-shared SHARED ${SOURCES})" << std::endl;
+    file << std::endl;
+    file << "target_include_directories(" << project << "-shared" << std::endl;
+    file << "    PUBLIC ${PROJECT_SOURCE_DIR}/include" << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
+    file << "set_target_properties(" << project << "-shared PROPERTIES" << std::endl;
+    file << "    OUTPUT_NAME " << project << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
+    file << "# CLI (" << project << "-cli)" << std::endl;
+    file << std::endl;
+    file << "add_executable(" << project << "-cli ${CLI_SOURCES})" << std::endl;
+    file << std::endl;
+    file << "target_link_libraries(" << project << "-cli" << std::endl;
+    file << "    PUBLIC " << project << std::endl;
+    file << ")" << std::endl;
+    file << std::endl;
+
+    // one wasm module per language that has an AST
+    file << "# WASM (wasm/<language>.wasm + .mjs + .ts)" << std::endl;
+    file << std::endl;
+    file << "find_program(EMXX em++)" << std::endl;
+    file << std::endl;
+
+    std::vector<const BuiltLanguage*> wasm_languages;
+    for (const auto& it : languages) {
+        if (it.has_semantics()) wasm_languages.push_back(&it);
     }
 
-    file.close();
+    file << "set(WASM_OUTPUTS)" << std::endl;
+    file << std::endl;
+
+    for (const auto* it : wasm_languages) {
+        file << "set(WASM_SOURCES_" << it->ns << std::endl;
+        file << "    ${PROJECT_SOURCE_DIR}/src/runtime.cpp" << std::endl;
+        file << "    ${PROJECT_SOURCE_DIR}/src/" << it->id << ".cpp" << std::endl;
+        file << "    ${PROJECT_SOURCE_DIR}/src/wasm_" << it->id << ".cpp" << std::endl;
+        file << ")" << std::endl;
+        file << std::endl;
+    }
+
+    file << "if(EMXX)" << std::endl;
+    for (const auto* it : wasm_languages) {
+        file << "add_custom_command(" << std::endl;
+        file << "    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".mjs ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".wasm" << std::endl;
+        file << "    COMMAND ${EMXX} ${WASM_SOURCES_" << it->ns << "}" << std::endl;
+        file << "        -I${PROJECT_SOURCE_DIR}/include" << std::endl;
+        file << "        -std=c++20 -O2 --bind" << std::endl;
+        file << "        -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1" << std::endl;
+        file << "        -o ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".mjs" << std::endl;
+        file << "    DEPENDS ${WASM_SOURCES_" << it->ns << "} ${PROJECT_SOURCE_DIR}/include/" << it->id << ".h" << std::endl;
+        file << "    COMMENT \"Building " << it->id << ".wasm\"" << std::endl;
+        file << ")" << std::endl;
+        file << std::endl;
+        file << "list(APPEND WASM_OUTPUTS ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".mjs ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".wasm)" << std::endl;
+        file << std::endl;
+    }
+    file << "add_custom_target(" << project << "-wasm" << std::endl;
+    file << "    DEPENDS ${WASM_OUTPUTS}" << std::endl;
+    for (const auto* it : wasm_languages) {
+        file << "    COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/" << it->id << ".ts ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".ts" << std::endl;
+    }
+    file << ")" << std::endl;
+    file << "else()" << std::endl;
+    file << "add_custom_target(" << project << "-wasm" << std::endl;
+    file << "    COMMAND ${CMAKE_COMMAND} -E echo \"[langmaker] em++ not found, install Emscripten to build the wasm modules\"" << std::endl;
+    file << "    COMMAND ${CMAKE_COMMAND} -E false" << std::endl;
+    file << ")" << std::endl;
+    file << "endif()" << std::endl;
+
+    if (extension) {
+        file << std::endl;
+        file << "# VSCode Extension (vscode/)" << std::endl;
+        file << std::endl;
+        file << "add_custom_target(" << project << "-vscode" << std::endl;
+        file << "    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/vscode/wasm" << std::endl;
+        for (const auto* it : wasm_languages) {
+            file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".mjs ${PROJECT_SOURCE_DIR}/vscode/wasm/" << std::endl;
+            file << "    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/" << it->id << ".wasm ${PROJECT_SOURCE_DIR}/vscode/wasm/" << std::endl;
+        }
+        file << "    COMMAND ${CMAKE_COMMAND} -E echo \"[langmaker] VSCode extension built at vscode/\"" << std::endl;
+        if (wasm_languages.size() > 0) file << "    DEPENDS ${WASM_OUTPUTS}" << std::endl;
+        file << ")" << std::endl;
+    }
+
+    write_file(path, file.str());
 }
 
 /*
     Generated Build Script
 */
 
-void write_build_sh(const std::string& langname, const bool extension) {
-    std::ostringstream path;
-    path << langname << OS_SEP << "build.sh";
-    std::cout << " - Writing build script at '" << path.str() << "'" << std::endl;
-    std::ofstream file(path.str());
+static void write_build_sh(const std::string& dir, const std::string& project, const std::vector<BuiltLanguage>& languages, const bool extension) {
+    const std::string path = join(dir, "build.sh");
+    std::cout << " - Writing build script at '" << path << "'" << std::endl;
 
-    file << "set -e\n";
-    file << "\n";
-    file << "TARGET=\"$1\"\n";
-    file << "\n";
-    file << "if [ -z \"$TARGET\" ]; then\n";
-    file << "    echo \"What do you want to build?\"\n";
-    file << "    echo \"  1) Static library    include/" << langname << ".h + lib" << langname << ".a\"\n";
-    file << "    echo \"  2) Dynamic library   include/" << langname << ".h + lib" << langname << ".so\"\n";
-    file << "    echo \"  3) Binary            " << langname << "-cli\"\n";
-    file << "    echo \"  4) WASM + TypeScript " << langname << ".wasm + " << langname << ".ts\"\n";
+    bool any_wasm = false;
+    for (const auto& it : languages) {
+        if (it.has_semantics()) any_wasm = true;
+    }
+
+    std::ostringstream file;
+    file << "set -e" << std::endl;
+    file << std::endl;
+    file << "TARGET=\"$1\"" << std::endl;
+    file << std::endl;
+    file << "if [ -z \"$TARGET\" ]; then" << std::endl;
+    file << "    echo \"What do you want to build?\"" << std::endl;
+    file << "    echo \"  1) Static library    include/*.h + lib" << project << ".a\"" << std::endl;
+    file << "    echo \"  2) Dynamic library   include/*.h + lib" << project << ".so\"" << std::endl;
+    file << "    echo \"  3) Binary            " << project << "-cli\"" << std::endl;
+    if (any_wasm) {
+        file << "    echo \"  4) WASM + TypeScript wasm/*.wasm + *.ts\"" << std::endl;
+    }
     if (extension) {
-        file << "    echo \"  5) VSCode extension  " << langname << ".vsix\"\n";
-        file << "    printf \"Choice [1-5]: \"\n";
+        file << "    echo \"  5) VSCode extension  " << project << ".vsix\"" << std::endl;
+        file << "    printf \"Choice [1-5]: \"" << std::endl;
     }
     else {
-        file << "    printf \"Choice [1-4]: \"\n";
+        file << "    printf \"Choice [1-4]: \"" << std::endl;
     }
-    file << "    read TARGET || TARGET=\"\"\n";
-    file << "fi\n";
-    file << "\n";
-    file << "case \"$TARGET\" in\n";
-    file << "    1|static)\n";
-    file << "        MAKE_TARGET=" << langname << "\n";
-    file << "        ARTIFACTS=\"build/lib" << langname << ".a\"\n";
-    file << "        ;;\n";
-    file << "    2|dynamic)\n";
-    file << "        MAKE_TARGET=" << langname << "-shared\n";
-    file << "        ARTIFACTS=\"build/lib" << langname << ".so\"\n";
-    file << "        ;;\n";
-    file << "    3|binary)\n";
-    file << "        MAKE_TARGET=" << langname << "-cli\n";
-    file << "        ARTIFACTS=\"build/" << langname << "-cli\"\n";
-    file << "        ;;\n";
-    file << "    4|wasm)\n";
-    file << "        if ! command -v em++ >/dev/null 2>&1; then\n";
-    file << "            echo \"ERROR: em++ not found.\"\n";
-    file << "            echo \" - Install and activate Emscripten to build " << langname << ".wasm\"\n";
-    file << "            echo \" - See https://emscripten.org/docs/getting_started/downloads.html\"\n";
-    file << "            exit 1\n";
-    file << "        fi\n";
-    file << "        MAKE_TARGET=" << langname << "-wasm\n";
-    file << "        ARTIFACTS=\"build/" << langname << ".wasm build/" << langname << ".ts build/" << langname << ".mjs\"\n";
-    file << "        ;;\n";
-    if (extension) {
-        file << "    5|vscode)\n";
-        file << "        if ! command -v em++ >/dev/null 2>&1; then\n";
-        file << "            echo \"ERROR: em++ not found.\"\n";
-        file << "            echo \" - Install and activate Emscripten to build the " << langname << " VSCode extension\"\n";
-        file << "            echo \" - See https://emscripten.org/docs/getting_started/downloads.html\"\n";
-        file << "            exit 1\n";
-        file << "        fi\n";
-        file << "        MAKE_TARGET=" << langname << "-vscode\n";
-        file << "        ARTIFACTS=\"build/" << langname << ".vsix\"\n";
-        file << "        ;;\n";
+    file << "    read TARGET || TARGET=\"\"" << std::endl;
+    file << "fi" << std::endl;
+    file << std::endl;
+    file << "case \"$TARGET\" in" << std::endl;
+    file << "    1|static)" << std::endl;
+    file << "        MAKE_TARGET=" << project << std::endl;
+    file << "        ARTIFACTS=\"build/lib" << project << ".a\"" << std::endl;
+    file << "        ;;" << std::endl;
+    file << "    2|dynamic)" << std::endl;
+    file << "        MAKE_TARGET=" << project << "-shared" << std::endl;
+    file << "        ARTIFACTS=\"build/lib" << project << ".so\"" << std::endl;
+    file << "        ;;" << std::endl;
+    file << "    3|binary)" << std::endl;
+    file << "        MAKE_TARGET=" << project << "-cli" << std::endl;
+    file << "        ARTIFACTS=\"build/" << project << "-cli\"" << std::endl;
+    file << "        ;;" << std::endl;
+    file << "    4|wasm)" << std::endl;
+    file << "        if ! command -v em++ >/dev/null 2>&1; then" << std::endl;
+    file << "            echo \"ERROR: em++ not found.\"" << std::endl;
+    file << "            echo \" - Install and activate Emscripten to build the wasm modules\"" << std::endl;
+    file << "            echo \" - See https://emscripten.org/docs/getting_started/downloads.html\"" << std::endl;
+    file << "            exit 1" << std::endl;
+    file << "        fi" << std::endl;
+    file << "        MAKE_TARGET=" << project << "-wasm" << std::endl;
+    std::ostringstream artifacts;
+    for (const auto& it : languages) {
+        if (!it.has_semantics()) continue;
+        artifacts << " build/" << it.id << ".wasm build/" << it.id << ".mjs build/" << it.id << ".ts";
     }
-    file << "    *)\n";
-    file << "        echo \"ERROR: invalid choice '$TARGET', expected 1-" << (extension ? 5 : 4) << "\"\n";
-    file << "        exit 1\n";
-    file << "        ;;\n";
-    file << "esac\n";
-    file << "\n";
-    file << "rm -rf build\n";
-    file << "mkdir build\n";
-    file << "cd build\n";
-    file << "cmake ..\n";
-    file << "make \"$MAKE_TARGET\"\n";
-    file << "cd ..\n";
-    file << "\n";
+    file << "        ARTIFACTS=\"" << artifacts.str().substr(1) << "\"" << std::endl;
+    file << "        ;;" << std::endl;
     if (extension) {
-        file << "\n";
-        file << "if [ \"$MAKE_TARGET\" = \"" << langname << "-vscode\" ]; then\n";
-        file << "    STAGE=\"build/vsix\"\n";
-        file << "    VSIX=\"build/" << langname << ".vsix\"\n";
-        file << "    rm -rf \"$STAGE\" \"$VSIX\"\n";
-        file << "    mkdir -p \"$STAGE/extension\"\n";
-        file << "    cp -R vscode/. \"$STAGE/extension/\"\n";
-        file << "    rm -f \"$STAGE/extension/extension.vsixmanifest\" \"$STAGE/extension/[Content_Types].xml\"\n";
-        file << "    cp vscode/extension.vsixmanifest vscode/\"[Content_Types].xml\" \"$STAGE/\"\n";
-        file << "\n";
-        file << "    if command -v python3 >/dev/null 2>&1; then\n";
-        file << "        python3 - \"$VSIX\" <<'PY'\n";
-        file << "import os\n";
-        file << "import sys\n";
-        file << "import zipfile\n";
-        file << "\n";
-        file << "with zipfile.ZipFile(sys.argv[1], \"w\", zipfile.ZIP_DEFLATED) as zf:\n";
-        file << "    for name in [\"[Content_Types].xml\", \"extension.vsixmanifest\"]:\n";
-        file << "        zf.write(\"build/vsix/\" + name, name)\n";
-        file << "    for root, dirs, files in os.walk(\"build/vsix/extension\"):\n";
-        file << "        dirs.sort()\n";
-        file << "        for name in sorted(files):\n";
-        file << "            path = os.path.join(root, name)\n";
-        file << "            zf.write(path, os.path.relpath(path, \"build/vsix\").replace(os.sep, \"/\"))\n";
-        file << "PY\n";
-        file << "    elif command -v zip >/dev/null 2>&1; then\n";
-        file << "        (cd \"$STAGE\" && zip -q -X -r \"../../$VSIX\" \"[Content_Types].xml\" extension.vsixmanifest extension)\n";
-        file << "    else\n";
-        file << "        echo \"ERROR: both python3 and zip are missing, cannot package " << langname << ".vsix\"\n";
-        file << "        exit 1\n";
-        file << "    fi\n";
-        file << "\n";
-        file << "    rm -rf \"$STAGE\"\n";
-        file << "fi\n";
+        file << "    5|vscode)" << std::endl;
+        file << "        if ! command -v em++ >/dev/null 2>&1; then" << std::endl;
+        file << "            echo \"ERROR: em++ not found.\"" << std::endl;
+        file << "            echo \" - Install and activate Emscripten to build the " << project << " VSCode extension\"" << std::endl;
+        file << "            echo \" - See https://emscripten.org/docs/getting_started/downloads.html\"" << std::endl;
+        file << "            exit 1" << std::endl;
+        file << "        fi" << std::endl;
+        file << "        MAKE_TARGET=" << project << "-vscode" << std::endl;
+        file << "        ARTIFACTS=\"build/" << project << ".vsix\"" << std::endl;
+        file << "        ;;" << std::endl;
     }
-    file << "\n";
-    file << "echo \"Built: $ARTIFACTS\"\n";
+    file << "    *)" << std::endl;
+    file << "        echo \"ERROR: invalid choice '$TARGET', expected 1-" << (extension ? 5 : 4) << "\"" << std::endl;
+    file << "        exit 1" << std::endl;
+    file << "        ;;" << std::endl;
+    file << "esac" << std::endl;
+    file << std::endl;
+    file << "rm -rf build" << std::endl;
+    file << "mkdir build" << std::endl;
+    file << "cd build" << std::endl;
+    file << "cmake .." << std::endl;
+    file << "make \"$MAKE_TARGET\"" << std::endl;
+    file << "cd .." << std::endl;
+    file << std::endl;
+
     if (extension) {
-        file << "if [ \"$MAKE_TARGET\" = \"" << langname << "-vscode\" ]; then\n";
-        file << "    echo \" - Install it with: code --install-extension $ARTIFACTS\"\n";
-        file << "    echo \" - Or run it in place with: code --extensionDevelopmentPath=vscode\"\n";
-        file << "fi\n";
+        file << "if [ \"$MAKE_TARGET\" = \"" << project << "-vscode\" ]; then" << std::endl;
+        file << "    STAGE=\"build/vsix\"" << std::endl;
+        file << "    VSIX=\"build/" << project << ".vsix\"" << std::endl;
+        file << "    rm -rf \"$STAGE\" \"$VSIX\"" << std::endl;
+        file << "    mkdir -p \"$STAGE/extension\"" << std::endl;
+        file << "    cp -R vscode/. \"$STAGE/extension/\"" << std::endl;
+        file << "    rm -f \"$STAGE/extension/extension.vsixmanifest\" \"$STAGE/extension/[Content_Types].xml\"" << std::endl;
+        file << "    cp vscode/extension.vsixmanifest vscode/\"[Content_Types].xml\" \"$STAGE/\"" << std::endl;
+        file << std::endl;
+        file << "    if command -v python3 >/dev/null 2>&1; then" << std::endl;
+        file << "        python3 - \"$VSIX\" <<'PY'" << std::endl;
+        file << "import os" << std::endl;
+        file << "import sys" << std::endl;
+        file << "import zipfile" << std::endl;
+        file << std::endl;
+        file << "with zipfile.ZipFile(sys.argv[1], \"w\", zipfile.ZIP_DEFLATED) as zf:" << std::endl;
+        file << "    for name in [\"[Content_Types].xml\", \"extension.vsixmanifest\"]:" << std::endl;
+        file << "        zf.write(\"build/vsix/\" + name, name)" << std::endl;
+        file << "    for root, dirs, files in os.walk(\"build/vsix/extension\"):" << std::endl;
+        file << "        dirs.sort()" << std::endl;
+        file << "        for name in sorted(files):" << std::endl;
+        file << "            path = os.path.join(root, name)" << std::endl;
+        file << "            zf.write(path, os.path.relpath(path, \"build/vsix\").replace(os.sep, \"/\"))" << std::endl;
+        file << "PY" << std::endl;
+        file << "    elif command -v zip >/dev/null 2>&1; then" << std::endl;
+        file << "        (cd \"$STAGE\" && zip -q -X -r \"../../$VSIX\" \"[Content_Types].xml\" extension.vsixmanifest extension)" << std::endl;
+        file << "    else" << std::endl;
+        file << "        echo \"ERROR: both python3 and zip are missing, cannot package " << project << ".vsix\"" << std::endl;
+        file << "        exit 1" << std::endl;
+        file << "    fi" << std::endl;
+        file << std::endl;
+        file << "    rm -rf \"$STAGE\"" << std::endl;
+        file << "fi" << std::endl;
+        file << std::endl;
     }
 
-    file.close();
+    file << "echo \"Built: $ARTIFACTS\"" << std::endl;
+    if (extension) {
+        file << "if [ \"$MAKE_TARGET\" = \"" << project << "-vscode\" ]; then" << std::endl;
+        file << "    echo \" - Install it with: code --install-extension $ARTIFACTS\"" << std::endl;
+        file << "    echo \" - Or run it in place with: code --extensionDevelopmentPath=vscode\"" << std::endl;
+        file << "fi" << std::endl;
+    }
+
+    write_file(path, file.str());
 }
 
 /*
-    Generated Wasm Module (bindings + typescript)
+    Generated VSCode Extension
 */
 
-void write_wasm(const std::string& langname, const semantics::Schema& schema) {
-    auto module = wasm::write_module(langname, schema);
-
-    if (module.code != wasm::res_t::Code::OK) {
-        std::cout << "ERROR: Failed generating the wasm module." << std::endl;
-        std::cout << " - Module error code:" << +module.code << std::endl;
-        return;
+static void write_extension(const std::string& dir, const manifest::Schema& schema, const std::vector<BuiltLanguage>& languages, const std::string& readme) {
+    std::vector<vscode::Language> entries;
+    for (const auto& it : languages) {
+        entries.push_back({
+            .name = it.id,
+            .display = it.info->name,
+            .extensions = {"." + it.info->file_ext},
+            .parser = it.has_syntax(),
+            .ast = it.has_semantics(),
+            .style = it.has_style() ? *it.style->schema : lss::Schema{},
+            .style_json = it.style_json,
+            .grammar = it.grammar
+        });
     }
 
-    std::ostringstream cpp_path;
-    cpp_path << langname << OS_SEP << "src" << OS_SEP << "wasm.cpp";
-    std::cout << " - Writing wasm bindings at '" << cpp_path.str() << "'" << std::endl;
-    std::ofstream cpp_file(cpp_path.str());
-    cpp_file << module.cpp;
-    cpp_file.close();
-
-    std::ostringstream ts_path;
-    ts_path << langname << OS_SEP << langname << ".ts";
-    std::cout << " - Writing wasm typings at '" << ts_path.str() << "'" << std::endl;
-    std::ofstream ts_file(ts_path.str());
-    ts_file << module.ts;
-    ts_file.close();
-}
-
-/*
-    Generated Style and VSCode Extension
-*/
-
-void write_style_files(const std::string& langname, const std::string& path, const std::string& input, const lss::Schema& style, const syntax::Schema& syntax) {
-    auto res = lss::write_style(langname, style, syntax);
-
-    if (res.code != lss::writer::res_t::Code::OK) {
-        std::cout << "ERROR: Failed generating the style files." << std::endl;
-        std::cout << " - Style error code:" << +res.code << std::endl;
-        print_errors(path, input, res.errors);
-        return;
-    }
-
-    for (const auto& it : res.warnings) {
-        std::cout << "WARNING: " << it.message << std::endl;
-    }
-
-    std::ostringstream grammar_path;
-    grammar_path << langname << OS_SEP << "style" << OS_SEP << langname << ".tmLanguage.json";
-    std::cout << " - Writing textmate grammar at '" << grammar_path.str() << "'" << std::endl;
-    std::ofstream grammar_file(grammar_path.str());
-    grammar_file << res.grammar;
-    grammar_file.close();
-
-    std::ostringstream json_path;
-    json_path << langname << OS_SEP << "style" << OS_SEP << langname << ".lss.json";
-    std::cout << " - Writing style JSON at '" << json_path.str() << "'" << std::endl;
-    std::ofstream json_file(json_path.str());
-    json_file << res.json;
-    json_file.close();
-
-    auto extension = vscode::write_extension(langname, style, res.grammar);
+    auto extension = vscode::write_extension(vscode::Extension{
+        .name = schema.name,
+        .display = schema.name,
+        .publisher = schema.author,
+        .version = schema.version,
+        .readme = readme,
+        .languages = entries
+    });
 
     if (extension.code != vscode::res_t::Code::OK) {
         std::cout << "ERROR: Failed generating the VSCode extension." << std::endl;
@@ -441,37 +761,29 @@ void write_style_files(const std::string& langname, const std::string& path, con
     }
 
     for (const auto& it : extension.files) {
-        std::ostringstream path;
-        path << langname << OS_SEP << "vscode" << OS_SEP << it.path;
-        std::cout << " - Writing VSCode extension file at '" << path.str() << "'" << std::endl;
-        std::ofstream file(path.str());
-        file << it.content;
-        file.close();
+        const std::string path = join(join(dir, "vscode"), it.path);
+        std::cout << " - Writing VSCode extension file at '" << path << "'" << std::endl;
+        write_file(path, it.content);
     }
 }
 
+/*
+    Main
+*/
+
 int main(int argc, char* argv[]) {
-
-    if (argc < 4) {
-        std::cout << "ERROR: Missing required arguments." << std::endl;
-        print_syntax();
-        return -1;
-    }
-
-    std::string langname = argv[1];
-    std::cout << "Building language '" << langname << "'" << std::endl;
-
+    std::string project_dir = ".";
     std::string on_error = "continue";
-    std::string lss_path = "";
-    std::string lss_def = "";
 
-    for (int i = 4; i < argc; i++) {
+    for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg.rfind("--on-error=", 0) == 0) { on_error = arg.substr(11); continue; }
-        if (arg.rfind("--lss=", 0) == 0) { lss_path = arg.substr(6); continue; }
-        std::cout << "ERROR: Unknown argument '" << arg << "'." << std::endl;
-        print_syntax();
-        return -1;
+        if (arg.rfind("--", 0) == 0) {
+            std::cout << "ERROR: Unknown argument '" << arg << "'." << std::endl;
+            print_syntax();
+            return -1;
+        }
+        project_dir = arg;
     }
 
     if (on_error != "fail" && on_error != "stop" && on_error != "continue") {
@@ -479,148 +791,97 @@ int main(int argc, char* argv[]) {
         print_syntax();
         return -1;
     }
-    
-    // EBNF
 
-    std::string ebnf_path = argv[2];
-    std::cout << " - Reading EBNF file from '" << ebnf_path << "'" << std::endl;
+    // Manifest
 
-    std::ifstream ebnf_file(argv[2]);
-    std::ostringstream ebnf_file_str;
-    ebnf_file_str << ebnf_file.rdbuf();
-    std::string ebnf = ebnf_file_str.str();
-    ebnf_file.close();
-    std::cout << " - EBNF file has " << ebnf.size() << " bytes" << std::endl;
-    
-    if (ebnf.size() == 0) {
-        std::cout << "ERROR: Empty or Not Found EBNF file." << std::endl;
-        return 1;
-    }
-    
-    // GSF
+    const std::string manifest_path = join(project_dir, MANIFEST_FILE);
+    std::cout << "Reading manifest from '" << manifest_path << "'" << std::endl;
 
-    std::string gsf_path = argv[3];
-    std::cout << " - Reading GSF file from '" << gsf_path << "'" << std::endl;
-
-    std::ifstream gsf_file(argv[3]);
-    std::ostringstream gsf_file_str;
-    gsf_file_str << gsf_file.rdbuf();
-    std::string gsf = gsf_file_str.str();
-    gsf_file.close();
-    std::cout << " - GSF file has " << gsf.size() << " bytes" << std::endl;
-    
-    if (gsf.size() == 0) {
-        std::cout << "ERROR: Empty or Not Found GSF file." << std::endl;
+    const std::string manifest_def = read_file(manifest_path);
+    if (manifest_def.size() == 0) {
+        std::cout << "ERROR: Empty or Not Found manifest file '" << manifest_path << "'." << std::endl;
+        print_syntax();
         return 1;
     }
 
-    // Syntax
+    auto manifest = manifest::build(manifest_def);
 
-    std::cout << " - Generating syntax parser from EBNF" << std::endl;
-    auto syntax = syntax::write_parser(langname, ebnf);
-
-    if (syntax.code != syntax::writer::res_t::Code::OK) {
-        std::cout << "ERROR: Failed parsing EBNF." << std::endl;
-        std::cout << " - Parser error code:" << +syntax.code << std::endl;
-        std::cout << " - EBNF error code:" << +syntax.syntax_error_code << std::endl;
-        print_errors(ebnf_path, ebnf, syntax.errors);
+    if (manifest.code != manifest::res_t::Code::OK) {
+        std::cout << "ERROR: Failed parsing the manifest." << std::endl;
+        std::cout << " - Manifest error code:" << +manifest.code << std::endl;
+        print_errors(manifest_path, manifest_def, manifest.errors);
+        delete manifest.schema;
         return -1;
     }
-    
-    // Semantics
 
-    std::cout << " - Generating semantics parser from GSF" << std::endl;
+    const std::string project = vscode::extension_id(manifest.schema->name);
+    std::cout << "Building project '" << manifest.schema->name << "' " << manifest.schema->version << " (" << project << ")" << std::endl;
+
+    // Languages
+
     const auto config = parse_config(on_error);
-    auto semantics = semantics::write_parser(langname, *syntax.schema, gsf, config);
+    std::vector<BuiltLanguage> languages;
 
-    if (semantics.code != semantics::writer::res_t::Code::OK) {
-        std::cout << "ERROR: Failed parsing GSF." << std::endl;
-        std::cout << " - Parser error code:" << +semantics.code << std::endl;
-        std::cout << " - GSF error code:" << +semantics.semantics_error_code << std::endl;
-        print_errors(gsf_path, gsf, semantics.errors);
+    for (const auto& it : manifest.schema->languages) {
+        const bool ok = it.has_syntax()
+            ? build_language(project_dir, it, config, languages)
+            : build_style(project_dir, it, languages);
+
+        if (ok) continue;
+
+        for (const auto& built : languages) {
+            if (built.has_syntax()) delete built.syntax->schema;
+            if (built.has_semantics()) delete built.semantics->schema;
+            if (built.has_style()) delete built.style->schema;
+        }
+        delete manifest.schema;
         return -1;
     }
 
-    // Style
-
-    std::optional<lss::res_t> style;
-    if (lss_path.size() > 0) {
-        std::cout << " - Reading LSS file from '" << lss_path << "'" << std::endl;
-
-        std::ifstream lss_file(lss_path);
-        std::ostringstream lss_file_str;
-        lss_file_str << lss_file.rdbuf();
-        lss_def = lss_file_str.str();
-        lss_file.close();
-        std::cout << " - LSS file has " << lss_def.size() << " bytes" << std::endl;
-
-        if (lss_def.size() == 0) {
-            std::cout << "ERROR: Empty or Not Found LSS file." << std::endl;
-            return 1;
-        }
-
-        std::cout << " - Generating style parsers from LSS" << std::endl;
-        style.emplace(lss::build(*syntax.schema, *semantics.schema, lss_def));
-
-        if (style->code != lss::res_t::Code::OK) {
-            std::cout << "ERROR: Failed parsing LSS." << std::endl;
-            std::cout << " - LSS error code:" << +style->code << std::endl;
-            print_errors(lss_path, lss_def, style->errors);
-            delete syntax.schema;
-            delete semantics.schema;
-            return -1;
-        }
+    // the CLI and the wasm modules are built for the languages that are parsed
+    std::vector<BuiltLanguage> parsed;
+    for (const auto& it : languages) {
+        if (!it.has_syntax()) continue;
+        parsed.push_back(it);
     }
 
-    // Project structure
+    // Files
 
-    std::filesystem::create_directories(langname);
+    const std::string include_dir = join(project_dir, "include");
+    const std::string src_dir = join(project_dir, "src");
+    std::filesystem::create_directories(include_dir);
+    std::filesystem::create_directories(join(include_dir, "util"));
+    std::filesystem::create_directories(join(include_dir, "syntax"));
+    std::filesystem::create_directories(join(include_dir, "semantics"));
+    std::filesystem::create_directories(src_dir);
 
-    if (style.has_value()) {
-        std::ostringstream style_folder;
-        style_folder << langname << OS_SEP << "style" << OS_SEP;
-        std::filesystem::create_directories(style_folder.str());
+    std::cout << " - Writing the shared runtime at '" << include_dir << "'" << std::endl;
+    bundle_runtime(include_dir + OS_SEP, src_dir + OS_SEP);
 
-        std::ostringstream vscode_folder;
-        vscode_folder << langname << OS_SEP << "vscode" << OS_SEP << "syntaxes" << OS_SEP;
-        std::filesystem::create_directories(vscode_folder.str());
-    }
-    
-    std::ostringstream include_folder;
-    include_folder << langname << OS_SEP << "include" << OS_SEP;
-    std::filesystem::create_directories(include_folder.str());
-
-    std::ostringstream src_folder;
-    src_folder << langname << OS_SEP << "src" << OS_SEP;
-    std::filesystem::create_directories(src_folder.str());
-    
-    // Project Bundle (Header and CPP)
-
-    bundle(langname, syntax, &semantics, include_folder.str(), src_folder.str());
-
-    // Project CLI
-
-    write_cli(langname, config);
-
-    // Project WASM Module
-
-    write_wasm(langname, *semantics.schema);
-
-    // Project Style and VSCode Extension
-
-    if (style.has_value()) {
-        write_style_files(langname, lss_path, lss_def, *style->schema, *syntax.schema);
-        delete style->schema;
+    for (const auto& it : languages) {
+        write_language_files(project_dir, it);
+        write_style_files(project_dir, it);
     }
 
-    // Project CMake
+    write_cli(project_dir, project, parsed);
+    write_cmake(project_dir, project, parsed, true);
 
-    write_cmake(langname, style.has_value());
+    const std::string readme_path = join(project_dir, "README.md");
+    const std::string readme = read_file(readme_path);
+    if (readme.size() > 0) std::cout << " - Including '" << readme_path << "' in the extension" << std::endl;
 
-    // Project Build Script
+    write_extension(project_dir, *manifest.schema, languages, readme);
+    write_build_sh(project_dir, project, parsed, true);
 
-    write_build_sh(langname, style.has_value());
+    // Cleanup
 
-    delete syntax.schema;
-    delete semantics.schema;
+    for (const auto& it : languages) {
+        if (it.has_syntax()) delete it.syntax->schema;
+        if (it.has_semantics()) delete it.semantics->schema;
+        if (it.has_style()) delete it.style->schema;
+    }
+    delete manifest.schema;
+
+    std::cout << "Done: " << languages.size() << " language(s) generated in '" << project_dir << "'" << std::endl;
+    return 0;
 }

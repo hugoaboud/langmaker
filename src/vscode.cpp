@@ -27,7 +27,7 @@ const std::string vscode::extension_id(const std::string& langname) {
     Extension
 */
 
-const std::string VERSION = "0.0.1";
+const std::string DEFAULT_VERSION = "0.0.1";
 const std::string ENGINE = "^1.75.0";
 
 static const std::string display_of(const vscode::Language& language) {
@@ -37,14 +37,16 @@ static const std::string display_of(const vscode::Language& language) {
 static const std::string write_package(const vscode::Extension& extension) {
     const std::string id = vscode::extension_id(extension.name);
     const std::string display = extension.display.size() > 0 ? extension.display : capitalize(extension.name);
+    const std::string version = extension.version.size() > 0 ? extension.version : DEFAULT_VERSION;
+    const std::string publisher = extension.publisher.size() > 0 ? vscode::extension_id(extension.publisher) : id;
 
     std::ostringstream ss;
     ss << "{" << std::endl;
     ss << "  \"name\": \"" << id << "\"," << std::endl;
     ss << "  \"displayName\": \"" << json_escape(display) << "\"," << std::endl;
     ss << "  \"description\": \"" << json_escape(display) << " language support\"," << std::endl;
-    ss << "  \"version\": \"" << VERSION << "\"," << std::endl;
-    ss << "  \"publisher\": \"" << id << "\"," << std::endl;
+    ss << "  \"version\": \"" << version << "\"," << std::endl;
+    ss << "  \"publisher\": \"" << publisher << "\"," << std::endl;
     ss << "  \"engines\": {" << std::endl;
     ss << "    \"vscode\": \"" << ENGINE << "\"" << std::endl;
     ss << "  }," << std::endl;
@@ -129,12 +131,14 @@ static const std::string write_package(const vscode::Extension& extension) {
 static const std::string write_manifest(const vscode::Extension& extension) {
     const std::string id = vscode::extension_id(extension.name);
     const std::string display = extension.display.size() > 0 ? extension.display : capitalize(extension.name);
+    const std::string version = extension.version.size() > 0 ? extension.version : DEFAULT_VERSION;
+    const std::string publisher = extension.publisher.size() > 0 ? vscode::extension_id(extension.publisher) : id;
 
     std::ostringstream ss;
     ss << "<?xml version=\"1.0\" encoding=\"utf-8\"?>" << std::endl;
     ss << "<PackageManifest Version=\"2.0.0\" xmlns=\"http://schemas.microsoft.com/developer/vsx-schema/2011\">" << std::endl;
     ss << "  <Metadata>" << std::endl;
-    ss << "    <Identity Language=\"en-US\" Id=\"" << id << "\" Version=\"" << VERSION << "\" Publisher=\"" << id << "\" />" << std::endl;
+    ss << "    <Identity Language=\"en-US\" Id=\"" << id << "\" Version=\"" << version << "\" Publisher=\"" << publisher << "\" />" << std::endl;
     ss << "    <DisplayName>" << display << "</DisplayName>" << std::endl;
     ss << "    <Description xml:space=\"preserve\">" << display << " language support</Description>" << std::endl;
     ss << "    <Tags>langmaker";
@@ -957,10 +961,21 @@ vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     };
 
     for (const auto& language : extension.languages) {
-        if (language.grammar.size() == 0) continue;
-        std::ostringstream grammar_path;
-        grammar_path << "syntaxes" << '/' << language.name << ".tmLanguage.json";
-        files.push_back({ .path = grammar_path.str(), .content = language.grammar });
+        if (language.grammar.size() > 0) {
+            std::ostringstream grammar_path;
+            grammar_path << "syntaxes" << '/' << language.name << ".tmLanguage.json";
+            files.push_back({ .path = grammar_path.str(), .content = language.grammar });
+        }
+
+        if (language.style_json.size() > 0) {
+            std::ostringstream style_path;
+            style_path << "style" << '/' << language.name << ".lss.json";
+            files.push_back({ .path = style_path.str(), .content = language.style_json });
+        }
+    }
+
+    if (extension.readme.size() > 0) {
+        files.push_back({ .path = "README.md", .content = extension.readme });
     }
 
     files.push_back({ .path = "extension.vsixmanifest", .content = write_manifest(extension) });
@@ -972,7 +987,7 @@ vscode::res_t vscode::write_extension(const vscode::Extension& extension) {
     };
 }
 
-vscode::res_t vscode::write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar) {
+vscode::res_t vscode::write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar, const std::string& style_json) {
     return vscode::write_extension(vscode::Extension{
         .name = langname,
         .languages = {
@@ -981,6 +996,7 @@ vscode::res_t vscode::write_extension(const std::string& langname, const lss::Sc
                 .extensions = {"." + langname},
                 .ast = true,
                 .style = style,
+                .style_json = style_json,
                 .grammar = grammar
             }
         }

@@ -302,6 +302,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             stub << EMSCRIPTEN_BIND_STUB;
             stub.close();
 
+            bundle_runtime("tmp/", "tmp/");
             bundle("wlang", syntax, &semantics, "tmp/", "tmp/");
             std::ofstream cpp("tmp/wasm.cpp");
             cpp << module.cpp;

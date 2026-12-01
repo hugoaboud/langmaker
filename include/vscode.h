@@ -27,6 +27,8 @@ namespace vscode {
         const bool ast = true;
         /** Style sheet of the language. */
         const lss::Schema style = {};
+        /** JSON form of the style sheet, shipped with the extension; empty for none. */
+        const std::string style_json = "";
         /**
             TextMate grammar of the language, derived from the `regex` assignments
             of its style sheet. Empty means the language has no patterns.
@@ -39,6 +41,12 @@ namespace vscode {
         const std::string name;
         /** Extension display name; the capitalized id when empty. */
         const std::string display = "";
+        /** Publisher, e.g. the author of the project; the extension id when empty. */
+        const std::string publisher = "";
+        /** Version of the extension, e.g. "1.0.0". */
+        const std::string version = "";
+        /** Contents of the README shipped with the extension; nothing when empty. */
+        const std::string readme = "";
         /** Languages the extension supports. */
         const std::vector<Language> languages = {};
     };
@@ -58,6 +66,6 @@ namespace vscode {
     res_t write_extension(const Extension& extension);
 
     /** Single-language extension, as written by the language bundler. */
-    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar);
+    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar, const std::string& style_json = "");
 
 }

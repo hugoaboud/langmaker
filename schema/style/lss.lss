@@ -17,8 +17,8 @@
   color: #4296b5
 }
 
-@declaration {
-  bold: true
+@modifier {
+  italic: true
 }
 
 #identifier {
@@ -42,8 +42,8 @@ regex {
 }
 
 semantics {
-  TypeDecl: identifier [declaration]
-  ModifierDecl: identifier [declaration]
+  TypeDecl: identifier
+  ModifierDecl: identifier [modifier]
   AssignDecl: operator
   Param: property
   AssignParam: property

@@ -11,6 +11,8 @@
 #include "../styling/parser.test.h"
 #include "../styling/writer.test.h"
 
+#include "../manifest/parser.test.h"
+
 #include "../vscode/writer.test.h"
 
 #include "../wasm/writer.test.h"
@@ -26,6 +28,7 @@ int main(int argc, char* argv[]) {
     test_semantics_writer();
     test_lss_parser();
     test_lss_writer();
+    test_manifest_parser();
     test_vscode_writer();
     test_wasm_writer();
     

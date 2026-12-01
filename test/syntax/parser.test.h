@@ -13,32 +13,38 @@
 qb_suite(test_syntax_parser, "syntax > parser", {
 
     qb_describe("Comment", {
-    
-        qb_test("[UNEXPECTED_EOF] /*", {
-            auto res = syntax::parse("/*");
-            qb_assert(res.code == syntax::res_t::Code::UNEXPECTED_EOF);
-            delete res.schema;
-        })
-    
-        qb_test("/* comment */'", {
-            auto res = syntax::parse("/* comment */");
+
+        qb_test("a comment runs to the end of its line", {
+            auto res = syntax::parse("// comment\ngrammar ::= 'a'\n");
             qb_assert(res.code == syntax::res_t::Code::OK);
-            qb_assert(res.schema->size() == 0);
+            qb_assert(res.schema->size() == 1);
+            qb_assert(res.schema->begin()->first == "grammar");
             delete res.schema;
         })
 
-        qb_test("  /* comment */  '", {
-            auto res = syntax::parse("  /* comment */  ");
+        qb_test("a comment after a rule", {
+            auto res = syntax::parse("grammar ::= 'a' // trailing\n");
             qb_assert(res.code == syntax::res_t::Code::OK);
-            qb_assert(res.schema->size() == 0);
+            qb_assert(res.schema->size() == 1);
             delete res.schema;
         })
 
-        qb_test("  /* co\\nmm  \\nent */  '", {
-            auto res = syntax::parse("  /* co\nmm  \nent */  ");
-            std::cout << +res.code << std::endl;
+        qb_test("  // indented comment", {
+            auto res = syntax::parse("  // indented\ngrammar ::= 'a'\n");
             qb_assert(res.code == syntax::res_t::Code::OK);
-            qb_assert(res.schema->size() == 0);
+            qb_assert(res.schema->size() == 1);
+            delete res.schema;
+        })
+
+        qb_test("a lone slash is not a comment", {
+            auto res = syntax::parse("grammar ::= '/' '/' 'x'\n");
+            qb_assert(res.code == syntax::res_t::Code::OK);
+            delete res.schema;
+        })
+
+        qb_test("a block comment is not a comment any more", {
+            auto res = syntax::parse("/* comment */\n");
+            qb_assert(res.code != syntax::res_t::Code::OK);
             delete res.schema;
         })
     })

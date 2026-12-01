@@ -67,6 +67,7 @@ static const semantics::writer::res_t write_semantics(const std::string& langnam
 
 static int compile(const std::string& langname, const syntax::writer::res_t& syntax, const semantics::writer::res_t& semantics) {
 
+    bundle_runtime("tmp/", "tmp/");
     bundle(langname, syntax, &semantics, "tmp/", "tmp/");
 
     std::ofstream main_file("tmp/main.cpp");
@@ -80,7 +81,7 @@ static int compile(const std::string& langname, const syntax::writer::res_t& syn
     main_file.close();
 
     std::ostringstream ss;
-    ss << "g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/" << langname << ".cpp -o tmp/lang";
+    ss << "g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/" << langname << ".cpp tmp/runtime.cpp -o tmp/lang";
 
     auto res = raymii::Command::exec(ss.str());
     std::cout << res.output << std::endl;
@@ -580,6 +581,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
+            bundle_runtime("tmp/", "tmp/");
             bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");
@@ -594,7 +596,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             main_file << "}" << std::endl;
             main_file.close();
 
-            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp -o tmp/lang");
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp tmp/runtime.cpp -o tmp/lang");
             qb_assert(compiled.exitstatus == 0)
 
             auto out = run("age : 42\n");
@@ -622,6 +624,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
+            bundle_runtime("tmp/", "tmp/");
             bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");
@@ -634,7 +637,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             main_file << "}" << std::endl;
             main_file.close();
 
-            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp -o tmp/lang");
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp tmp/runtime.cpp -o tmp/lang");
             qb_assert(compiled.exitstatus == 0)
 
             auto out = run("age : 42\n");
