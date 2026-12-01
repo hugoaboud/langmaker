@@ -116,6 +116,14 @@ qb_suite(test_lss_parser, "lss > parser", {
         })
 
         // errors stay on the node that failed, they are not copied to parents
+        // end of input matches the null every rule ends its line with
+        qb_test("no trailing newline", {
+            auto res = lss::build("#keyword {\n  color: #c678dd\n}");
+            qb_assert(res.code == lss::res_t::Code::OK)
+            qb_assert(res.schema->types.size() == 1)
+            delete res.schema;
+        })
+
         qb_test("missing closing brace, must fail", {
             auto root = lss::parse("#keyword {\n  color: #c678dd\n");
             qb_assert(root.has_errors())

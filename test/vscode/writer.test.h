@@ -163,14 +163,13 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             const auto& code = res.files[1].content;
             qb_assert(vscode_contains(code, "registerHoverProvider"))
             qb_assert(vscode_contains(code, "new vscode.Hover("))
-            qb_assert(vscode_contains(code, "**AST node**: `\" + escape(rule) + \"`"))
-            qb_assert(vscode_contains(code, "**CST node**: `\" + escape(kind) + \"`"))
-            // the tooltip describes the hovered node only, never its subtree
-            qb_assert(!vscode_contains(code, "appendCodeblock"))
-            qb_assert(!vscode_contains(code, "toStr()"))
-            // it is built once, when the document is parsed, and read from memory
-            qb_assert(vscode_contains(code, "tooltip: \"**AST node**: `\" + escape(rule) + \"`\""))
-            qb_assert(vscode_contains(code, "new vscode.Hover(new vscode.MarkdownString(best.tooltip), state.offsets.range(best.start, best.end))"))
+            // the tooltip shows the cst and the ast of the hovered node
+            qb_assert(vscode_contains(code, "**AST node**: `\" + escape(name) + \"`"))
+            qb_assert(vscode_contains(code, "**CST node**: `\" + escape(node.kind) + \"`"))
+            qb_assert(vscode_contains(code, "CST of `\" + escape(name) + \"`:\\n```\\n\" + trim(node.cst.toStr(state.text))"))
+            qb_assert(vscode_contains(code, "AST of `\" + escape(name) + \"`:\\n```\\n\" + trim(node.ast.toStr())"))
+            // it is built once per node, from the trees kept in memory
+            qb_assert(vscode_contains(code, "if (best.tooltip === undefined) best.tooltip = tooltip(state, best);"))
             qb_assert(vscode_contains(code, "let state = this.states.get(uri);"))
         })
 

@@ -13,12 +13,12 @@ namespace syntax {
                 NO_GRAMMAR_RULE,
                 INVALID_CST_RULE
             } code;
-            const uint8_t syntax_error_code;
+            const uint8_t syntax_error_code = 0;
             
-            const syntax::Schema* schema;
-            const std::string header;
-            const std::string cpp;
-            const diag::Errors errors;
+            const syntax::Schema* schema = nullptr;
+            const std::string header = {};
+            const std::string cpp = {};
+            const diag::Errors errors = {};
         };
     
         struct Config {

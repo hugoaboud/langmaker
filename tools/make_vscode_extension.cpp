@@ -182,8 +182,10 @@ int main() {
         if (!read_file(it.ebnf, ebnf)) return 1;
 
         std::cout << " - Generating " << it.name << " syntax parser from '" << it.ebnf << "'" << std::endl;
+        // the extension reports the first error of a document that it cannot read
+        // as a whole: recovery is what the generated language CLIs are for
         auto syntax = syntax::write_parser(it.name, ebnf, {
-            .on_error = syntax::writer::Config::OnError::CONTINUE,
+            .on_error = syntax::writer::Config::OnError::STOP,
             .header_path = it.name + ".h"
         });
         if (syntax.code != syntax::writer::res_t::Code::OK) {

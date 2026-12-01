@@ -70,14 +70,17 @@ struct CSTNode {
         GROUP,
         RULE
     } kind;
-    std::string rule;
-    
-    uint8_t term;
-    uint32_t start;
-    uint32_t end;
-    
-    std::vector<CSTNode> children;
-    std::vector<CSTError> errors;
+    std::string rule = {};
+
+    uint8_t term = 0;
+    uint32_t start = 0;
+    uint32_t end = 0;
+
+    std::vector<CSTNode> children = {};
+    std::vector<CSTError> errors = {};
+    // A rule that could not match: `end` is then how far it got, and the node is
+    // dropped by the rule that required it, which recovers from that position.
+    bool failed = false;
     // Set by cst_set_parents() once the tree is complete, so a GSF selector can
     // step up with `^`. Copies of a node do not carry it.
     const CSTNode* parent = nullptr;
@@ -184,4 +187,15 @@ struct CSTNode {
 inline void cst_set_parents(CSTNode& node, const CSTNode* parent = nullptr) {
     node.parent = parent;
     for (auto& it : node.children) cst_set_parents(it, &node);
+}
+
+/**
+    Keeps every range inside the input. The parser reads one virtual null past the
+    end, which is how a rule can accept end of input with `[#x00]`: the character
+    that matched it is not part of the text.
+*/
+inline void cst_clamp(CSTNode& node, uint32_t size) {
+    if (node.start > size) node.start = size;
+    if (node.end > size) node.end = size;
+    for (auto& it : node.children) cst_clamp(it, size);
 }

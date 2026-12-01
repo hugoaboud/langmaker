@@ -4,12 +4,20 @@
 
 #define PARSE_RULE(INPUT, FN, GUARD) \
     std::string input = INPUT; \
-    uint16_t n = input.size(); \
-    uint16_t i = 0; \
+    const uint32_t n = input.size(); \
+    uint32_t i = 0; \
     std::vector<CSTNode> children; \
     std::vector<CSTError> errors; \
-    uint16_t ti = 0; \
-    while (i < n) { \
+    bool errors_below = false; \
+    bool matched = false; \
+    bool failed = false; \
+    const uint32_t start = 0; \
+    uint32_t fail_end = 0; \
+    uint8_t ti = 0; \
+    [[maybe_unused]] uint64_t seen = 0; \
+    [[maybe_unused]] std::vector<CSTError> alternative_errors; \
+    [[maybe_unused]] uint32_t alternative_end = 0; \
+    while (!failed && i < n) { \
         FN \
     } \
     GUARD \
@@ -35,7 +43,7 @@ _STX_RULE(rule0_stop, RULE,
 _STX_RULE(rule0_continue, RULE,
     if (ti == 0) _STX_TERM_LITERAL(0, "abc", 3,
         _STX__AFTER_REQUIRED,
-        _STX__ELSE_REQUIRED_CONTINUE
+        _STX__ELSE_REQUIRED_CONTINUE("term")
     )
     else break;,
     if (ti <= 0) _STX__ERROR_REQUIRED("'abc'")
@@ -79,7 +87,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "test",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -98,7 +106,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "te",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -118,7 +126,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("[abc]")
@@ -135,7 +143,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("[abc]")
@@ -155,7 +163,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("[abc]")
@@ -200,7 +208,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 if (ti == 0) _STX_TERM_RULE(rule0_continue, 0,
                     ,
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("rule0")
@@ -215,7 +223,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 if (ti == 0) _STX_TERM_RULE(rule0_continue, 0,
                     ,
                     _STX__AFTER_REQUIRED,
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("rule0")
@@ -283,7 +291,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "test",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -301,7 +309,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "te",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -314,7 +322,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "testtest",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -337,9 +345,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "test",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -357,9 +365,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "te",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -374,9 +382,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
             PARSE_RULE(
                 "testtest",
                 if (ti == 0) _STX_TERM_LITERAL(0, "test", 4,
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -456,7 +464,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "x",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -470,7 +478,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "a",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -488,7 +496,7 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "aaa",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ZERO_OR_N,
+                    _STX__AFTER_ZERO_OR_N_CONTINUE,
                     _STX__ELSE_OPTIONAL()
                 )
                 else break;,
@@ -514,9 +522,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "x",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -532,9 +540,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "a",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")
@@ -553,9 +561,9 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
                 "aaa",
                 if (ti == 0) _STX_TERM_CHARMAP(0,
                     ch == 'a' || ch == 'b' || ch == 'c', 
-                    _STX__AFTER_ONE_OR_N,
+                    _STX__AFTER_ONE_OR_N(0),
                     _STX__ELSE_MANY(0)
-                    _STX__ELSE_REQUIRED_CONTINUE
+                    _STX__ELSE_REQUIRED_CONTINUE("term")
                 )
                 else break;,
                 if (ti <= 0) _STX__ERROR_REQUIRED("'test'")

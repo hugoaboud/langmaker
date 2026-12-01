@@ -7,7 +7,7 @@ type_def ::= literal | object
 
 /* types: objects */
 
-object ::= '{' eol object_prop* '}'
+object ::= '{' eol object_prop* ws* '}'
 object_key ::= name | ('[' name ']')
 object_prop ::= ws* object_key opt_sym? ws* declare_sym ws* type_def eol
 

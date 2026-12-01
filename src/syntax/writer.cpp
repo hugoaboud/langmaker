@@ -10,16 +10,54 @@ std::string write_term_name(const syntax::Term& term, const std::string& rule) {
         case syntax::Term::Type::IDENTIFIER: return term.content;
         case syntax::Term::Type::CHARMAP:
         case syntax::Term::Type::GROUP: return rule;
+        case syntax::Term::Type::OR: break;
     }
     return rule;
 }
 
-std::string write_on_error(const syntax::writer::Config& config, const std::string& kind, const std::string& rule, const syntax::Term& term, uint8_t t) {
+// Continue mode recovery lands on the next literal of the rule: the writer turns
+// the literals and charmaps that follow a failing term into a predicate, and the
+// parser skips input until one of them matches.
+std::string write_sync(const std::vector<syntax::Term>& terms, const size_t from) {
+    std::ostringstream tests;
+    size_t count = 0;
+
+    for (size_t t = from + 1; t < terms.size(); t++) {
+        const auto& term = terms[t];
+        if (term.type == syntax::Term::Type::OR) continue;
+        if (term.type == syntax::Term::Type::LITERAL && term.content.size() == 1) {
+            if (count++ > 0) tests << " || ";
+            tests << "input[at] == '" << term.content << "'";
+        }
+        else if (term.type == syntax::Term::Type::CHARMAP) {
+            if (count++ > 0) tests << " || ";
+            tests << "syntax::in_charmap(input[at], { ";
+            for (size_t i = 0; i < term.charmap.size(); i++) {
+                if (i > 0) tests << ", ";
+                tests << "{" << +term.charmap[i].first << ", " << +term.charmap[i].second << "}";
+            }
+            tests << " })";
+        }
+    }
+
+    // nothing to sync on: the rule simply goes on with its next term
+    if (count == 0) return "[&](uint32_t) { return true; }";
+    return "[&](uint32_t at) { return " + tests.str() + "; }";
+}
+
+std::string write_on_error(const syntax::writer::Config& config, const std::vector<syntax::Term>& terms, const std::string& kind, const std::string& rule, uint8_t t) {
+    const syntax::Term& term = terms[t];
     std::ostringstream ss;
     switch (config.on_error) {
         case syntax::writer::Config::OnError::FAIL: ss << "    _STX___ON_ERROR_FAIL," << std::endl; break;
-        case syntax::writer::Config::OnError::STOP:
         case syntax::writer::Config::OnError::CONTINUE: {
+            // the root reads documents that are still being written, so it keeps
+            // going whatever it finds; any other rule fails and its parent decides
+            if (rule == "grammar") ss << "    _STX__ON_ERROR_GRAMMAR," << std::endl;
+            else ss << "    _STX__ON_ERROR_RAISE," << std::endl;
+            break;
+        }
+        case syntax::writer::Config::OnError::STOP: {
             auto term_name = write_term_name(term, rule);
             ss << "    _STX__ON_ERROR_NONFAIL(" << kind << ",";
             switch (term.modifier) {
@@ -35,35 +73,57 @@ std::string write_on_error(const syntax::writer::Config& config, const std::stri
     return ss.str();
 }
 
-std::string write_after(const syntax::Term::Modifier modifier) {
+std::string write_after(const syntax::writer::Config& config, const syntax::Term::Modifier modifier, const uint8_t t) {
     std::ostringstream ss;
+    const bool continues = config.on_error == syntax::writer::Config::OnError::CONTINUE;
+    const char* suffix = continues ? "_CONTINUE" : "";
     switch (modifier) {
         case syntax::Term::Modifier::NONE: ss << "    _STX__AFTER_REQUIRED," << std::endl; break;
         case syntax::Term::Modifier::OPTIONAL: ss << "    _STX__AFTER_OPTIONAL," << std::endl; break;
-        case syntax::Term::Modifier::ZERO_OR_N: ss << "    _STX__AFTER_ZERO_OR_N," << std::endl; break;
-        case syntax::Term::Modifier::ONE_OR_N: ss << "    _STX__AFTER_ONE_OR_N," << std::endl; break;
+        case syntax::Term::Modifier::ZERO_OR_N: ss << "    _STX__AFTER_ZERO_OR_N" << suffix << "," << std::endl; break;
+        case syntax::Term::Modifier::ONE_OR_N:
+            if (continues) ss << "    _STX__AFTER_ONE_OR_N" << suffix << "(" << +t << ")," << std::endl;
+            else ss << "    _STX__AFTER_ONE_OR_N(" << +t << ")," << std::endl;
+            break;
     }
     return ss.str();
 }
 
-std::string write_else(const syntax::writer::Config& config, const syntax::Term term, uint8_t t, const std::string& rule) {
+std::string write_else(const syntax::writer::Config& config, const std::vector<syntax::Term>& terms, uint8_t t, const std::string& rule) {
+    const syntax::Term term = terms[t];
     std::ostringstream ss;
-    switch (term.modifier) {
-        case syntax::Term::Modifier::OPTIONAL: ss << "    _STX__ELSE_OPTIONAL()" << std::endl; break;
-        case syntax::Term::Modifier::ZERO_OR_N: ss << "    _STX__ELSE_OPTIONAL()" << std::endl; break;
-        case syntax::Term::Modifier::ONE_OR_N: ss << "    _STX__ELSE_MANY(" << +t << ")" << std::endl; break;
+    const bool continues = config.on_error == syntax::writer::Config::OnError::CONTINUE;
+
+    // the root is the loop that reads the document: it drops what it cannot read
+    // and goes on, so a mistake only costs what it covers
+    if (continues && rule == "grammar") {
+        ss << "    ti++;" << std::endl;
+        ss << "    continue;" << std::endl;
+        return ss.str();
     }
-    if (
-        term.modifier == syntax::Term::Modifier::NONE
-     || term.modifier == syntax::Term::Modifier::ONE_OR_N
-    ) {
-        switch (config.on_error) {
-            case syntax::writer::Config::OnError::FAIL: ss << "    _STX__ELSE_REQUIRED_FAIL()"; break;
-            case syntax::writer::Config::OnError::STOP: {
-                ss << "    _STX__ELSE_REQUIRED_STOP" << "(\"" << write_term_name(term, rule) << "\", \"" << rule << "\")" << std::endl; break;
-            }
-            case syntax::writer::Config::OnError::CONTINUE:
-                ss << "    _STX__ELSE_REQUIRED_CONTINUE"; break;
+
+    switch (term.modifier) {
+        case syntax::Term::Modifier::OPTIONAL:
+        case syntax::Term::Modifier::ZERO_OR_N:
+            if (continues) ss << "    _STX__ELSE_OPTIONAL_CONTINUE(" << write_sync(terms, t) << ")" << std::endl;
+            else ss << "    _STX__ELSE_OPTIONAL()" << std::endl;
+            break;
+        case syntax::Term::Modifier::ONE_OR_N:
+            if (continues) ss << "    _STX__ELSE_MANY_CONTINUE(" << +t << ", \"" << write_term_name(term, rule) << "\", " << write_sync(terms, t) << ")" << std::endl;
+            else ss << "    _STX__ELSE_MANY(" << +t << ")" << std::endl;
+            break;
+        case syntax::Term::Modifier::NONE: break;
+    }
+    if (term.modifier != syntax::Term::Modifier::NONE) return ss.str();
+
+    switch (config.on_error) {
+        case syntax::writer::Config::OnError::FAIL: ss << "    _STX__ELSE_REQUIRED_FAIL()"; break;
+        case syntax::writer::Config::OnError::STOP: {
+            ss << "    _STX__ELSE_REQUIRED_STOP" << "(\"" << write_term_name(term, rule) << "\", \"" << rule << "\")" << std::endl; break;
+        }
+        case syntax::writer::Config::OnError::CONTINUE: {
+            ss << "    _STX__ELSE_REQUIRED_CONTINUE(\"" << write_term_name(term, rule) << "\")" << std::endl;
+            break;
         }
     }
     return ss.str();
@@ -77,15 +137,25 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
 
     bool double_loop = name == "grammar"
         && config.on_error == syntax::writer::Config::OnError::CONTINUE;
+
+    // a rule that can fail hands its failure to the parent, which is the rule that
+    // knows whether it can go on without it
+    const char* rule_term = config.on_error == syntax::writer::Config::OnError::CONTINUE
+        ? "_STX_TERM_RULE"
+        : "_STX_TERM_RULE_STRICT";
     
     if (double_loop) {
         ss << "while(i < n) {" << std::endl;
+        ss << "  const uint32_t from = i;" << std::endl;
     }
 
     for (uint8_t t = 0; t < terms.size(); t++) {
         auto term = terms[t];
         bool next_is_or = t < terms.size()-1 && terms[t+1].type == syntax::Term::Type::OR;
         switch (term.type) {
+            case syntax::Term::Type::OR:
+                // `|` is an index the alternatives jump over, it has no term
+                break;
             case syntax::Term::Type::LITERAL:
                 ss << "  if (ti == " << +t << ") _STX_TERM_LITERAL(" << +t << ", \"" << term.content << "\", " << term.content.size() << "," << std::endl;
                 if (next_is_or) {
@@ -94,8 +164,8 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
                     ss << "ti += 2; continue;" << std::endl;
                 }
                 else {
-                    ss << write_after(term.modifier);
-                    ss << write_else(config, term, t, name);
+                    ss << write_after(config, term.modifier, t);
+                    ss << write_else(config, terms, t, name);
                 }
                 ss << "  )" << std::endl;
                 break;
@@ -115,46 +185,50 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
                     ss << "ti += 2; continue;";
                 }
                 else {
-                    ss << write_after(term.modifier);
-                    ss << write_else(config, term, t, name);
+                    ss << write_after(config, term.modifier, t);
+                    ss << write_else(config, terms, t, name);
                 }
                 ss << "  )" << std::endl;
                 break;
             case syntax::Term::Type::IDENTIFIER:
-                ss << "  if (ti == " << +t << ") _STX_TERM_RULE(" << term.content << "," << +t << "," << std::endl;
+                ss << "  if (ti == " << +t << ") " << rule_term << "(" << term.content << "," << +t << "," << std::endl;
                 if (next_is_or) {
-                    ss << "_STX__ON_ERROR_OR," << std::endl;
+                    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
+                    else ss << "_STX__ON_ERROR_OR," << std::endl;
                     ss << "_STX__AFTER_OR," << std::endl;
                     ss << "_STX__ELSE_OR";
                 }
                 else {
-                    ss << write_on_error(config, kind, name, term, t);
-                    ss << write_after(term.modifier);
-                    ss << write_else(config, term, t, name);
+                    ss << write_on_error(config, terms, kind, name, t);
+                    ss << write_after(config, term.modifier, t);
+                    ss << write_else(config, terms, t, name);
                 }
                 ss << "  )" << std::endl;
                 break;
             case syntax::Term::Type::GROUP:
-                ss << "  if (ti == " << +t << ") _STX_TERM_RULE(" << name << "_" << +t << "," << +t << "," << std::endl;
+                ss << "  if (ti == " << +t << ") " << rule_term << "(" << name << "_" << +t << "," << +t << "," << std::endl;
                 if (next_is_or) {
-                    ss << "_STX__ON_ERROR_OR," << std::endl;
+                    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
+                    else ss << "_STX__ON_ERROR_OR," << std::endl;
                     ss << "_STX__AFTER_OR," << std::endl;
                     ss << "_STX__ELSE_OR";
                 }
                 else {
-                    ss << write_on_error(config, kind, name, term, t);
-                    ss << write_after(term.modifier);
-                    ss << write_else(config, term, t, name);
+                    ss << write_on_error(config, terms, kind, name, t);
+                    ss << write_after(config, term.modifier, t);
+                    ss << write_else(config, terms, t, name);
                 }
                 ss << "  )" << std::endl;
                 break;
         }
     }
     if (double_loop) {
+        // nothing matched here: skip a character and try again, so the document
+        // after a mistake still becomes a tree
         ss << "  else {" << std::endl;
-        ss << "    i++;" << std::endl;
-        ss << "    if (i < n) ti = 0;" << std::endl;
-        ss << "    break;" << std::endl;
+        ss << "    ti = 0;" << std::endl;
+        ss << "    if (i == from) i++;" << std::endl;
+        ss << "    continue;" << std::endl;
         ss << "  }" << std::endl;
         ss << "}" << std::endl;
     }
@@ -171,7 +245,44 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             break;
         }
     }
-    if (has_or_term) {
+
+    if (config.on_error == syntax::writer::Config::OnError::CONTINUE) {
+        // nothing matched: the rule fails, and what its alternatives found is the
+        // only explanation it has to offer
+        ss << "if (i == start) {" << std::endl;
+        ss << "  if (alternative_errors.size() > 0) {" << std::endl;
+        ss << "    for (const auto& it : alternative_errors) { errors.push_back(it); }" << std::endl;
+        ss << "    if (alternative_end > fail_end) { fail_end = alternative_end; }" << std::endl;
+        ss << "  }" << std::endl;
+        ss << "  failed = true;" << std::endl;
+        ss << "}" << std::endl;
+
+        // A rule written as alternatives is complete as soon as one of them
+        // matched. Every other rule fails when the input ends before each of its
+        // terms could match, and the term it stopped at is what it reports.
+        if (!has_or_term && name != "grammar") {
+            ss << "if (!failed) {" << std::endl;
+            uint8_t tc = 0;
+            for (uint8_t t = 0; t < terms.size(); t++) {
+                auto term = terms[t];
+                if (
+                    term.modifier != syntax::Term::Modifier::NONE
+                    && term.modifier != syntax::Term::Modifier::ONE_OR_N
+                ) continue;
+                ss << (tc > 0 ? "  else if" : "  if") << " (ti <= " << +t << ") { _STX__FAIL(\"" << write_term_name(term, name) << "\") }" << std::endl;
+                tc++;
+            }
+            ss << "}" << std::endl;
+        }
+
+        if (name == "grammar") {
+            // a document nothing could be read from still has to say so
+            ss << "if (children.size() == 0 && errors.size() == 0) {" << std::endl;
+            ss << "  errors.push_back({ .code = CSTError::Code::REQUIRED_TERM, .pos = start, .pi = 0, .ti = 0, .message = \"grammar is required\" });" << std::endl;
+            ss << "}" << std::endl;
+        }
+    }
+    else if (has_or_term) {
         ss << "if (i == start) _STX__ERROR_REQUIRED(\"" << name << "\")" << std::endl;
     }
     else {
@@ -184,23 +295,9 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             ) continue;
             if (tc > 0) ss << " else";
             tc++;
-            switch (term.type) {
-                case syntax::Term::Type::LITERAL:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
-                    break;
-                case syntax::Term::Type::CHARMAP:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
-                    break;
-                case syntax::Term::Type::IDENTIFIER:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
-                    break;
-                case syntax::Term::Type::GROUP:
-                    ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
-                    break;
-            }
+            ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
         }
     }
-
     ss << ")\n" << std::endl;
 
     
@@ -335,7 +432,11 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     }   
 
     cpp << "const CSTNode parse(std::string def) {" << std::endl;
-    cpp << "  auto node_ptr = parse_grammar(def, def.size(), 0, 0);" << std::endl;
+    // a document is a sequence of lines: the last one ends at end of input too,
+    // so a grammar that ends rules with `eol` also accepts a missing final eol
+    cpp << "  const uint32_t size = (uint32_t) def.size();" << std::endl;
+    cpp << "  if (def.size() == 0 || (def.back() != '\\n' && def.back() != '\\r')) def += '\\n';" << std::endl;
+    cpp << "  const CSTNode* node_ptr = parse_grammar(def, def.size(), 0, 0);" << std::endl;
     if (config.on_error == syntax::writer::Config::OnError::FAIL) {
         cpp << "  if (node_ptr == nullptr) return {" << std::endl;
         cpp << "    .kind = CSTNode::Kind::GRAMMAR," << std::endl;
@@ -348,6 +449,7 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     }
     cpp << "  auto node = *node_ptr;" << std::endl;
     cpp << "  delete node_ptr;" << std::endl;
+    cpp << "  cst_clamp(node, size);" << std::endl;
     cpp << "  return node;" << std::endl;
     cpp << "}" << std::endl;
     cpp << std::endl;

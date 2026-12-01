@@ -116,6 +116,14 @@ void write_cli(const std::string& langname, const semantics::writer::Config& con
     file << "\n";
     file << "  for (const auto& it : errors) std::cerr << it.to_str() << std::endl;\n";
     file << "\n";
+    // errors are never copied up the ast, so the cst errors are read where they are
+    file << "  std::vector<CSTError> cst_errors;\n";
+    file << "  if (ast.cst != nullptr) ast.cst->collect_errors(cst_errors);\n";
+    file << "\n";
+    file << "  for (const auto& it : cst_errors) {\n";
+    file << "    std::cerr << \"error at \" << it.pos << \" (SYNTAX): \" << it.message << std::endl;\n";
+    file << "  }\n";
+    file << "\n";
     if (config.on_error == semantics::writer::Config::OnError::FAIL) {
         file << "  // OnError::FAIL builds nothing on error\n";
         file << "  if (errors.size() > 0) return 1;\n";
@@ -449,7 +457,7 @@ int main(int argc, char* argv[]) {
     std::string langname = argv[1];
     std::cout << "Building language '" << langname << "'" << std::endl;
 
-    std::string on_error = "stop";
+    std::string on_error = "continue";
     std::string lss_path = "";
     std::string lss_def = "";
 

@@ -415,13 +415,13 @@ class Language {
             for (let i = 0; i < items.size(); i++) {
                 const node = items.get(i);
                 const cst = node.cst();
-                const rule = node.rule();
                 nodes.push({
-                    rule: rule,
+                    rule: node.rule(),
                     kind: "AST",
                     start: cst === null ? -1 : cst.start,
                     end: cst === null ? -1 : cst.end,
-                    tooltip: "**AST node**: `" + escape(rule) + "`"
+                    ast: node,
+                    cst: cst
                 });
             }
         }
@@ -467,19 +467,14 @@ class Language {
     }
 
     collectCstNodes(node, depth, nodes, errors) {
-        const kind = name_of(node.kind, CST_KINDS) || "CST";
-        let tooltip = "**CST node**: `" + escape(kind) + "`";
-        if (node.rule.length > 0) tooltip += "\n\nrule: `" + escape(node.rule) + "`";
-        if (node.term !== undefined) tooltip += ", term: `" + node.term + "`";
-
         nodes.push({
             rule: node.rule,
-            kind: kind,
+            kind: name_of(node.kind, CST_KINDS) || "CST",
             term: node.term,
             start: node.start,
             end: node.end,
             depth: depth,
-            tooltip: tooltip
+            cst: node
         });
 
         const children = node.children();
@@ -697,6 +692,7 @@ class Language {
             }
             if (best === null || best.start >= best.end) return undefined;
 
+            if (best.tooltip === undefined) best.tooltip = tooltip(state, best);
             return new vscode.Hover(new vscode.MarkdownString(best.tooltip), state.offsets.range(best.start, best.end));
         }
         catch (error) {
@@ -704,6 +700,37 @@ class Language {
             return undefined;
         }
     }
+}
+
+const TOOLTIP_LIMIT = 1200;
+
+function trim(text) {
+    const value = String(text).replace(/\u001b\[[0-9;]*m/g, "");
+    return value.length > TOOLTIP_LIMIT ? value.substring(0, TOOLTIP_LIMIT) + "..." : value;
+}
+
+// A node is described by the two trees it belongs to: the cst it was read from and
+// the ast node built from it. Both are kept in memory, and the text is built once
+// per node, on its first hover.
+function tooltip(state, node) {
+    const lines = [];
+    const name = node.rule !== undefined && node.rule.length > 0 ? node.rule : node.kind;
+
+    if (state.kind === "ast") lines.push("**AST node**: `" + escape(name) + "`");
+    else {
+        let title = "**CST node**: `" + escape(node.kind) + "`";
+        if (node.rule !== undefined && node.rule.length > 0) title += ", rule `" + escape(node.rule) + "`";
+        if (node.term !== undefined) title += ", term `" + node.term + "`";
+        lines.push(title);
+    }
+
+    if (node.cst !== undefined && node.cst !== null) {
+        lines.push("CST of `" + escape(name) + "`:\n```\n" + trim(node.cst.toStr(state.text)) + "\n```");
+    }
+    if (node.ast !== undefined && node.ast !== null) {
+        lines.push("AST of `" + escape(name) + "`:\n```\n" + trim(node.ast.toStr()) + "\n```");
+    }
+    return lines.join("\n\n");
 }
 
 function escape(text) {

@@ -39,12 +39,12 @@ _STX_RULE(ws,RULE,
 )
 
 _STX_RULE(eol,RULE,
-  if (ti == 0) _STX_TERM_RULE(ws,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "eol", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 1) _STX_TERM_RULE(comment,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(comment,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "eol", "comment"),
     _STX__AFTER_OPTIONAL,
     _STX__ELSE_OPTIONAL()
@@ -65,7 +65,7 @@ _STX_RULE(quoted,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("quoted", "quoted")
   )
-  if (ti == 1) _STX_TERM_RULE(qtext,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(qtext,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "quoted", "qtext"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -90,7 +90,7 @@ _STX_RULE(comment,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'/'", "comment")
   )
-  if (ti == 2) _STX_TERM_RULE(text,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(text,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "comment", "text"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -113,11 +113,11 @@ _STX_RULE(qtext,RULE,
 )
 
 _STX_RULE(pvalue,RULE,
-  if (ti == 0) _STX_TERM_RULE(quoted,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(quoted,0,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_RULE(term,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(term,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "pvalue", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "pvalue")
@@ -128,15 +128,15 @@ if (i == start) _STX__ERROR_REQUIRED("pvalue")
 )
 
 _STX_RULE(declaration,RULE,
-  if (ti == 0) _STX_TERM_RULE(type_decl,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(type_decl,0,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_RULE(modifier_decl,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(modifier_decl,2,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 4) _STX_TERM_RULE(assign_decl,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(assign_decl,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "declaration", "assign_decl"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("assign_decl", "declaration")
@@ -151,12 +151,12 @@ _STX_RULE(type_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'#'", "type_decl")
   )
-  if (ti == 1) _STX_TERM_RULE(term,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(term,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "type_decl", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "type_decl")
   )
-  if (ti == 2) _STX_TERM_RULE(ws,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(ws,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "type_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -165,22 +165,22 @@ _STX_RULE(type_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'{'", "type_decl")
   )
-  if (ti == 4) _STX_TERM_RULE(eol,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(eol,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "type_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "type_decl")
   )
-  if (ti == 5) _STX_TERM_RULE(ws,5,
+  if (ti == 5) _STX_TERM_RULE_STRICT(ws,5,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "type_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 6) _STX_TERM_RULE(param,6,
+  if (ti == 6) _STX_TERM_RULE_STRICT(param,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "type_decl", "param"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 7) _STX_TERM_RULE(ws,7,
+  if (ti == 7) _STX_TERM_RULE_STRICT(ws,7,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "type_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -189,7 +189,7 @@ _STX_RULE(type_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'}'", "type_decl")
   )
-  if (ti == 9) _STX_TERM_RULE(eol,9,
+  if (ti == 9) _STX_TERM_RULE_STRICT(eol,9,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "type_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "type_decl")
@@ -207,9 +207,8 @@ _STX_RULE(type_decl,RULE,
 _STX_RULE(number,RULE,
   if (ti == 0) _STX_TERM_CHARMAP(0,
     (ch >= 48 && ch <= 57),
-    _STX__AFTER_ONE_OR_N,
+    _STX__AFTER_ONE_OR_N(0),
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("number", "number")
   )
   else break;
 ,
@@ -221,12 +220,12 @@ _STX_RULE(modifier_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'@'", "modifier_decl")
   )
-  if (ti == 1) _STX_TERM_RULE(term,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(term,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "modifier_decl", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "modifier_decl")
   )
-  if (ti == 2) _STX_TERM_RULE(ws,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(ws,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -235,22 +234,22 @@ _STX_RULE(modifier_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'{'", "modifier_decl")
   )
-  if (ti == 4) _STX_TERM_RULE(eol,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(eol,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "modifier_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "modifier_decl")
   )
-  if (ti == 5) _STX_TERM_RULE(ws,5,
+  if (ti == 5) _STX_TERM_RULE_STRICT(ws,5,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 6) _STX_TERM_RULE(param,6,
+  if (ti == 6) _STX_TERM_RULE_STRICT(param,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier_decl", "param"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 7) _STX_TERM_RULE(ws,7,
+  if (ti == 7) _STX_TERM_RULE_STRICT(ws,7,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -259,7 +258,7 @@ _STX_RULE(modifier_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'}'", "modifier_decl")
   )
-  if (ti == 9) _STX_TERM_RULE(eol,9,
+  if (ti == 9) _STX_TERM_RULE_STRICT(eol,9,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "modifier_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "modifier_decl")
@@ -301,17 +300,17 @@ _STX_RULE(text,RULE,
 )
 
 _STX_RULE(param,RULE,
-  if (ti == 0) _STX_TERM_RULE(ws,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 1) _STX_TERM_RULE(term,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(term,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "param")
   )
-  if (ti == 2) _STX_TERM_RULE(ws,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(ws,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -320,17 +319,17 @@ _STX_RULE(param,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("':'", "param")
   )
-  if (ti == 4) _STX_TERM_RULE(ws,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(ws,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 5) _STX_TERM_RULE(pvalue,5,
+  if (ti == 5) _STX_TERM_RULE_STRICT(pvalue,5,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "pvalue"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("pvalue", "param")
   )
-  if (ti == 6) _STX_TERM_RULE(eol,6,
+  if (ti == 6) _STX_TERM_RULE_STRICT(eol,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "param", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "param")
@@ -344,17 +343,17 @@ _STX_RULE(param,RULE,
 )
 
 _STX_RULE(assign_param,RULE,
-  if (ti == 0) _STX_TERM_RULE(ws,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 1) _STX_TERM_RULE(term,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(term,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_param", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "assign_param")
   )
-  if (ti == 2) _STX_TERM_RULE(ws,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(ws,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -363,22 +362,22 @@ _STX_RULE(assign_param,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("':'", "assign_param")
   )
-  if (ti == 4) _STX_TERM_RULE(ws,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(ws,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 5) _STX_TERM_RULE(term,5,
+  if (ti == 5) _STX_TERM_RULE_STRICT(term,5,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "term"),
     _STX__AFTER_OPTIONAL,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 6) _STX_TERM_RULE(modifier,6,
+  if (ti == 6) _STX_TERM_RULE_STRICT(modifier,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_param", "modifier"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 7) _STX_TERM_RULE(eol,7,
+  if (ti == 7) _STX_TERM_RULE_STRICT(eol,7,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_param", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "assign_param")
@@ -391,11 +390,10 @@ _STX_RULE(assign_param,RULE,
 )
 
 _STX_RULE(grammar,GRAMMAR,
-  if (ti == 0) _STX_TERM_RULE(grammar_0,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(grammar_0,0,
     _STX__ON_ERROR_NONFAIL(GRAMMAR,_STX__ON_ERROR_MOD_MANY(0, "grammar", true), "grammar", "grammar"),
-    _STX__AFTER_ONE_OR_N,
+    _STX__AFTER_ONE_OR_N(0),
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("grammar", "grammar")
   )
   else break;
 ,
@@ -403,11 +401,11 @@ _STX_RULE(grammar,GRAMMAR,
 )
 
 _STX_RULE(grammar_0,GROUP,
-  if (ti == 0) _STX_TERM_RULE(declaration,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(declaration,0,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_RULE(eol,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(eol,2,
     _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "grammar_0", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "grammar_0")
@@ -418,7 +416,7 @@ if (i == start) _STX__ERROR_REQUIRED("grammar_0")
 )
 
 _STX_RULE(modifier,RULE,
-  if (ti == 0) _STX_TERM_RULE(ws,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(ws,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -427,17 +425,17 @@ _STX_RULE(modifier,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'['", "modifier")
   )
-  if (ti == 2) _STX_TERM_RULE(ws,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(ws,2,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 3) _STX_TERM_RULE(term,3,
+  if (ti == 3) _STX_TERM_RULE_STRICT(term,3,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "modifier", "term"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("term", "modifier")
   )
-  if (ti == 4) _STX_TERM_RULE(ws,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(ws,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "modifier", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -454,12 +452,12 @@ _STX_RULE(modifier,RULE,
 )
 
 _STX_RULE(assign_decl,RULE,
-  if (ti == 0) _STX_TERM_RULE(scope,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(scope,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_decl", "scope"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("scope", "assign_decl")
   )
-  if (ti == 1) _STX_TERM_RULE(ws,1,
+  if (ti == 1) _STX_TERM_RULE_STRICT(ws,1,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -468,22 +466,22 @@ _STX_RULE(assign_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'{'", "assign_decl")
   )
-  if (ti == 3) _STX_TERM_RULE(eol,3,
+  if (ti == 3) _STX_TERM_RULE_STRICT(eol,3,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "assign_decl")
   )
-  if (ti == 4) _STX_TERM_RULE(ws,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(ws,4,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 5) _STX_TERM_RULE(assign_param,5,
+  if (ti == 5) _STX_TERM_RULE_STRICT(assign_param,5,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_decl", "assign_param"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
   )
-  if (ti == 6) _STX_TERM_RULE(ws,6,
+  if (ti == 6) _STX_TERM_RULE_STRICT(ws,6,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_OPTIONAL, "assign_decl", "ws"),
     _STX__AFTER_ZERO_OR_N,
     _STX__ELSE_OPTIONAL()
@@ -492,7 +490,7 @@ _STX_RULE(assign_decl,RULE,
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("'}'", "assign_decl")
   )
-  if (ti == 8) _STX_TERM_RULE(eol,8,
+  if (ti == 8) _STX_TERM_RULE_STRICT(eol,8,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_REQUIRED, "assign_decl", "eol"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("eol", "assign_decl")
@@ -518,11 +516,10 @@ _STX_RULE(letter,RULE,
 )
 
 _STX_RULE(term,RULE,
-  if (ti == 0) _STX_TERM_RULE(term_0,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(term_0,0,
     _STX__ON_ERROR_NONFAIL(RULE,_STX__ON_ERROR_MOD_MANY(0, "term", false), "term", "term"),
-    _STX__AFTER_ONE_OR_N,
+    _STX__AFTER_ONE_OR_N(0),
     _STX__ELSE_MANY(0)
-    _STX__ELSE_REQUIRED_STOP("term", "term")
   )
   else break;
 ,
@@ -530,15 +527,15 @@ _STX_RULE(term,RULE,
 )
 
 _STX_RULE(term_0,GROUP,
-  if (ti == 0) _STX_TERM_RULE(letter,0,
+  if (ti == 0) _STX_TERM_RULE_STRICT(letter,0,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 2) _STX_TERM_RULE(number,2,
+  if (ti == 2) _STX_TERM_RULE_STRICT(number,2,
 _STX__ON_ERROR_OR,
 _STX__AFTER_OR,
 _STX__ELSE_OR  )
-  if (ti == 4) _STX_TERM_RULE(spchar,4,
+  if (ti == 4) _STX_TERM_RULE_STRICT(spchar,4,
     _STX__ON_ERROR_NONFAIL(GROUP,_STX__ON_ERROR_MOD_REQUIRED, "term_0", "spchar"),
     _STX__AFTER_REQUIRED,
     _STX__ELSE_REQUIRED_STOP("spchar", "term_0")
@@ -569,9 +566,12 @@ if (i == start) _STX__ERROR_REQUIRED("spchar")
 )
 
 const CSTNode parse(std::string def) {
-  auto node_ptr = parse_grammar(def, def.size(), 0, 0);
+  const uint32_t size = (uint32_t) def.size();
+  if (def.size() == 0 || (def.back() != '\n' && def.back() != '\r')) def += '\n';
+  const CSTNode* node_ptr = parse_grammar(def, def.size(), 0, 0);
   auto node = *node_ptr;
   delete node_ptr;
+  cst_clamp(node, size);
   return node;
 }
 

@@ -58,25 +58,32 @@ namespace smt {
         return node;
     }
 
-    inline std::vector<const CSTNode*> select_all(const CSTNode& cst, std::initializer_list<Term> path) {
-        std::vector<const CSTNode*> res;
-        if (path.size() == 0) return res;
-        const CSTNode* node = &cst;
-        for (size_t i = 0; i < path.size()-1; i++) {
-            node = select(*node, *(path.begin()+i));
-            if (node == nullptr) return res;
-        }
-        const Term& last = *(path.end()-1);
-        uint16_t index = last.index;
-        for (const auto& it : node->children) {
-            if (!matches(it, last)) continue;
-            if (last.rule != nullptr && index > 0) {
+    // every match of a term, `index > 0` picks that single occurrence instead
+    inline void select_matches(const CSTNode& node, const Term& term, std::vector<const CSTNode*>& out) {
+        uint16_t index = term.index;
+        for (const auto& it : node.children) {
+            if (!matches(it, term)) continue;
+            if (term.rule != nullptr && index > 0) {
                 index--;
                 continue;
             }
-            res.push_back(&it);
+            out.push_back(&it);
+            if (term.rule != nullptr && term.index > 0) return;
         }
-        return res;
+    }
+
+    inline std::vector<const CSTNode*> select_all(const CSTNode& cst, std::initializer_list<Term> path) {
+        if (path.size() == 0) return {};
+        std::vector<const CSTNode*> nodes = { &cst };
+        // every term of the path expands to all of its matches: `a.b` collects the
+        // `b` of every `a`, not only the ones of the first `a`
+        for (const auto& term : path) {
+            std::vector<const CSTNode*> next;
+            for (const auto* node : nodes) select_matches(*node, term, next);
+            if (next.size() == 0) return next;
+            nodes = next;
+        }
+        return nodes;
     }
 
     /*
@@ -215,24 +222,15 @@ namespace smt {
     }
 
     inline std::vector<const CSTNode*> select_all(const CSTNode& cst, const Path& path) {
-        std::vector<const CSTNode*> res;
-        if (path.size == 0) return res;
-        const CSTNode* node = &cst;
-        for (uint8_t i = 0; i < path.size-1; i++) {
-            node = select(*node, path.terms[i]);
-            if (node == nullptr) return res;
+        if (path.size == 0) return {};
+        std::vector<const CSTNode*> nodes = { &cst };
+        for (uint8_t i = 0; i < path.size; i++) {
+            std::vector<const CSTNode*> next;
+            for (const auto* node : nodes) select_matches(*node, path.terms[i], next);
+            if (next.size() == 0) return next;
+            nodes = next;
         }
-        const Term& last = path.terms[path.size-1];
-        uint16_t index = last.index;
-        for (const auto& it : node->children) {
-            if (!matches(it, last)) continue;
-            if (last.rule != nullptr && index > 0) {
-                index--;
-                continue;
-            }
-            res.push_back(&it);
-        }
-        return res;
+        return nodes;
     }
 
     /*

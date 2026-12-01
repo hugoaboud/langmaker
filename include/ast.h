@@ -87,7 +87,7 @@ struct ASTNode {
   virtual const std::string to_json() const = 0;
 
   // The nodes this node holds directly, implemented by every generated node.
-  virtual void collect_children(std::vector<const ASTNode*>& out) const {}
+  virtual void collect_children([[maybe_unused]] std::vector<const ASTNode*>& out) const {}
 
   /** This node and its descendants, breadth first. */
   const std::vector<const ASTNode*> all_nodes() const {

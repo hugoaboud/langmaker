@@ -4,26 +4,35 @@
 #include <string>
 #include <vector>
 
+// A rule that matched reports where it ended; a rule that failed reports how far
+// it got, so the rule that required it knows where to resume from.
 #define _STX__RETURN(KIND, NAME) \
     return new CSTNode({ \
         .kind = CSTNode::Kind::KIND, \
         .rule = NAME, \
         .term = term, \
         .start = start, \
-        .end = i, \
+        .end = failed ? fail_end : i, \
         .children = children, \
         .errors = errors, \
+        .failed = failed, \
         .errors_below = errors_below, \
     }); \
 
 #define _STX_RULE(NAME, KIND, FN, GUARD) \
-    const CSTNode* parse_##NAME(const std::string& input, uint32_t n, uint32_t i, uint8_t term) { \
+    const CSTNode* parse_##NAME([[maybe_unused]] const std::string& input, [[maybe_unused]] const uint32_t n, uint32_t i, uint8_t term) { \
         std::vector<CSTNode> children; \
         std::vector<CSTError> errors; \
         bool errors_below = false; \
+        [[maybe_unused]] bool matched = false; \
+        bool failed = false; \
         uint32_t start = i; \
+        uint32_t fail_end = i; \
         uint8_t ti = 0; \
-        while (i < n) { \
+        [[maybe_unused]] uint64_t seen = 0; \
+        [[maybe_unused]] std::vector<CSTError> alternative_errors; \
+        [[maybe_unused]] uint32_t alternative_end = 0; \
+        while (!failed && i < n) { \
             FN \
         } \
         GUARD \
@@ -33,7 +42,8 @@
 // Terms
 
 #define _STX_TERM_LITERAL(TERM, CONTENT, CONTENT_LEN, AFTER, ELSE) { \
-    bool match = syntax::check_literal(input, n, i, CONTENT); \
+    [[maybe_unused]] const uint32_t at = i; \
+    const bool match = syntax::check_literal(input, n, i, CONTENT); \
     if (match) { \
         children.push_back({ \
             .kind = CSTNode::Kind::LITERAL, \
@@ -50,6 +60,7 @@
 }
 
 #define _STX_TERM_CHARMAP(TERM, MATCH, AFTER, ELSE) { \
+    [[maybe_unused]] const uint32_t at = i; \
     const char ch = input[i]; \
     if (MATCH) { \
         children.push_back({ \
@@ -67,6 +78,25 @@
 }
 
 #define _STX_TERM_RULE(RULE, TERM, ON_ERROR, AFTER, ELSE) { \
+    [[maybe_unused]] const uint32_t at = i; \
+    const CSTNode* node = parse_##RULE(input, n, i, TERM); \
+    ON_ERROR \
+    if (!node->failed) { \
+        children.push_back(*node); \
+        i = node->end; \
+        delete node; \
+        AFTER \
+    } \
+    else { \
+        delete node; \
+        ELSE \
+    } \
+}
+
+// A child that matched nothing is simply absent: the terms that follow still get
+// their chance, which is how the rule that required it decides to recover.
+#define _STX_TERM_RULE_STRICT(RULE, TERM, ON_ERROR, AFTER, ELSE) { \
+    [[maybe_unused]] const uint32_t at = i; \
     const CSTNode* node = parse_##RULE(input, n, i, TERM); \
     ON_ERROR \
     if (node->end > i) { \
@@ -98,6 +128,28 @@
         _STX__RETURN(CPPKIND, RULE) \
     }
 
+// Continue mode: a failed child hands its errors to this rule, so the reason a
+// document cannot be read is reported once, where it happened, and not once per
+// rule that noticed it. What happens next is the business of the term position:
+// `_STX__ELSE_*_CONTINUE` either stops the rule or recovers and goes on.
+#define _STX__ON_ERROR_RAISE \
+    if (node->failed) { \
+        for (const auto& it : node->errors) errors.push_back(it); \
+        errors_below = true; \
+        if (node->end > fail_end) fail_end = node->end; \
+    }
+
+// Continue mode: the root never gives up. A failed item is dropped, keeping its
+// errors, and the loop goes on with what follows it.
+#define _STX__ON_ERROR_GRAMMAR \
+    if (node->failed) { \
+        for (const auto& it : node->errors) errors.push_back(it); \
+        errors_below = true; \
+        if (node->end > i) i = node->end; \
+        ti++; \
+        continue; \
+    }
+
 #define _STX__ON_ERROR_MOD_REQUIRED \
     i = node->end;
     
@@ -118,6 +170,21 @@
         continue; \
     }
 
+// Continue mode: an alternative is a guess. Its errors are only worth reporting
+// when no other alternative matches, so they wait here until the rule is sure.
+#define _STX__ON_ERROR_OR_CONTINUE \
+    if (node->failed) { \
+        if (node->errors.size() > 0 && node->end >= alternative_end) { \
+            alternative_errors = node->errors; \
+            alternative_end = node->end; \
+        } \
+        delete node; \
+        ti += 2; \
+        continue; \
+    }
+
+// An alternative is a guess: when it fails, its errors are dropped and the next
+// alternative is tried, so only the failures of the shape that was chosen remain.
 #define _STX__ON_ERROR_OR \
     if (node == nullptr || node->has_errors()) { \
         delete node; \
@@ -127,14 +194,46 @@
 
 // After
 
-#define _STX__AFTER_REQUIRED ti++; continue;
-#define _STX__AFTER_OPTIONAL ti++; continue;
-#define _STX__AFTER_ZERO_OR_N continue;
-#define _STX__AFTER_ONE_OR_N if (i>=n) ti++; continue;
+#define _STX__AFTER_REQUIRED \
+    matched = true; \
+    fail_end = i; \
+    ti++; \
+    continue;
+
+#define _STX__AFTER_OPTIONAL \
+    fail_end = i; \
+    ti++; \
+    continue;
+
+#define _STX__AFTER_ZERO_OR_N \
+    fail_end = i; \
+    continue;
+
+#define _STX__AFTER_ONE_OR_N(T) \
+    matched = true; \
+    seen |= (uint64_t) 1 << T; \
+    fail_end = i; \
+    if (i >= n) { ti++; } \
+    continue;
+
+// Continue mode: recovery can leave a repeated term matched without consuming
+// anything, and repeating it would spin, so the rule moves on instead
+#define _STX__AFTER_ZERO_OR_N_CONTINUE \
+    fail_end = i; \
+    if (i == at) { ti++; } \
+    continue;
+
+#define _STX__AFTER_ONE_OR_N_CONTINUE(T) \
+    matched = true; \
+    seen |= (uint64_t) 1 << T; \
+    fail_end = i; \
+    if (i == at) { ti++; } \
+    continue;
 
 #define _STX__AFTER_OR \
+    fail_end = i; \
     ti++; \
-    break;
+    continue;
 
 // Else
 
@@ -146,10 +245,45 @@
     _STX__ERROR_REQUIRED(TERM) \
     _STX__RETURN(RULE, RULE_NAME)
 
-#define _STX__ELSE_REQUIRED_CONTINUE \
-    break;
-    
-    // ?/*
+// Continue mode: the rule cannot go on without this term, so it fails. It says
+// why only when it was already committed to this shape and nothing deeper gave a
+// reason, so a rule that was only a guess stays quiet and its parent reports.
+#define _STX__FAIL(TERM) \
+    if (matched && errors.size() == 0) { \
+        _STX__ERROR_REQUIRED(TERM) \
+    } \
+    if (fail_end < i) fail_end = i; \
+    failed = true;
+
+// Continue mode, required term: the rule fails here.
+#define _STX__ELSE_REQUIRED_CONTINUE(TERM) \
+    _STX__FAIL(TERM)
+
+// Continue mode, repeated term: one more item did not match, so the repetition is
+// over and the rule goes on with the terms that follow it.
+#define _STX__ELSE_OPTIONAL_CONTINUE(SYNC) \
+    if (fail_end > i) { \
+        i = fail_end; \
+        syntax::resync(i, n, input, SYNC); \
+    } \
+    ti++; \
+    continue;
+
+// Continue mode, one-or-more: the same, but the rule needed at least one item.
+#define _STX__ELSE_MANY_CONTINUE(T, TERM, SYNC) \
+    if ((seen & ((uint64_t) 1 << T)) == 0) { \
+        _STX__FAIL(TERM) \
+    } \
+    else { \
+        if (fail_end > i) { \
+            i = fail_end; \
+            syntax::resync(i, n, input, SYNC); \
+        } \
+        ti++; \
+        continue; \
+    }
+
+// Continue mode, optional term: an absent optional is not a failure.
 #define _STX__ELSE_OPTIONAL() \
     ti++; \
     continue;
@@ -160,6 +294,7 @@
         ti++; \
         continue; \
     } \
+    break;
 
 #define _STX__ELSE_OR \
     ti += 2; \
@@ -171,11 +306,29 @@
     errors.push_back({ \
         .code = CSTError::Code::REQUIRED_TERM, \
         .pos = i, \
-        .pi = (uint16_t)(children.size()-1), \
+        .pi = (uint16_t) (children.empty() ? 0 : children.size()-1), \
         .ti = (uint8_t) ti, \
         .message = TERM " is required" \
     });
 
 namespace syntax {
     bool check_literal(std::string input, uint32_t n, uint32_t i, std::string literal);
+
+    /**
+        Error recovery: moves `i` forward to the next position the rule can go on
+        from, that is where `sync` returns true. `sync` is built by the writer from
+        the literals the rule expects after the failing term, so recovery follows
+        the grammar instead of guessing where a mistake ends.
+    */
+    template <typename F>
+    inline void resync(uint32_t& i, const uint32_t n, [[maybe_unused]] const std::string& input, F sync) {
+        while (i < n && !sync(i)) i++;
+    }
+
+    inline bool in_charmap(const char ch, std::initializer_list<std::pair<uint8_t, uint8_t>> charmap) {
+        for (const auto& it : charmap) {
+            if ((uint8_t) ch >= it.first && (uint8_t) ch <= it.second) return true;
+        }
+        return false;
+    }
 }
