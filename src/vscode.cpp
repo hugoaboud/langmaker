@@ -107,6 +107,45 @@ static const std::string write_package(const vscode::Extension& extension) {
     if (extension.languages.size() > 0) ss << std::endl << "    ";
     ss << "]," << std::endl;
 
+    // The commands of the extension: one opens the inspector on the active file,
+    // the other starts the languages over. Both are in the palette; the inspector
+    // is offered only for a file of a language the extension supports.
+    std::string supported;
+    for (const auto& language : extension.languages) {
+        if (supported.size() > 0) supported += "|";
+        supported += language.name;
+    }
+    const std::string inspect_when = "editorLangId =~ /^(" + supported + ")$/";
+
+    ss << "    \"commands\": [" << std::endl;
+    ss << "      {" << std::endl;
+    ss << "        \"command\": \"" << id << ".inspect\"," << std::endl;
+    ss << "        \"title\": \"Inspect Grammar\"," << std::endl;
+    ss << "        \"category\": \"" << json_escape(display) << "\"" << std::endl;
+    ss << "      }," << std::endl;
+    ss << "      {" << std::endl;
+    ss << "        \"command\": \"" << id << ".restart\"," << std::endl;
+    ss << "        \"title\": \"Restart Language Support\"," << std::endl;
+    ss << "        \"category\": \"" << json_escape(display) << "\"" << std::endl;
+    ss << "      }" << std::endl;
+    ss << "    ]," << std::endl;
+
+    ss << "    \"menus\": {" << std::endl;
+    ss << "      \"editor/context\": [" << std::endl;
+    ss << "        {" << std::endl;
+    ss << "          \"command\": \"" << id << ".inspect\"," << std::endl;
+    ss << "          \"when\": \"" << inspect_when << "\"," << std::endl;
+    ss << "          \"group\": \"navigation@9\"" << std::endl;
+    ss << "        }" << std::endl;
+    ss << "      ]," << std::endl;
+    ss << "      \"commandPalette\": [" << std::endl;
+    ss << "        {" << std::endl;
+    ss << "          \"command\": \"" << id << ".inspect\"," << std::endl;
+    ss << "          \"when\": \"" << inspect_when << "\"" << std::endl;
+    ss << "        }" << std::endl;
+    ss << "      ]" << std::endl;
+    ss << "    }," << std::endl;
+
     ss << "    \"grammars\": [";
     bool first_grammar = true;
     for (const auto& language : extension.languages) {
@@ -238,6 +277,8 @@ static const std::string write_config(const vscode::Extension& extension) {
     std::ostringstream ss;
     ss << "{";
     ss << "\"name\": \"" << json_escape(extension.name) << "\",";
+    // the id the commands are registered under, the same one `package.json` has
+    ss << "\"id\": \"" << vscode::extension_id(extension.name) << "\",";
     ss << "\"languages\": [";
     for (size_t i = 0; i < extension.languages.size(); i++) {
         const auto& language = extension.languages[i];
@@ -597,6 +638,7 @@ class Language {
         this.states.set(uri, state);
         this.publish(document.uri, state);
         log(this.config.id + ": parsed '" + uri + "', " + state.nodes.length + " nodes, " + state.errors.length + " errors, " + (Date.now() - started) + " ms");
+        refresh_inspector(document);
     }
 
     change(document, changes) {
@@ -648,6 +690,7 @@ class Language {
         this.states.set(uri, parsed);
         this.publish(document.uri, parsed);
         this.changed.fire();
+        refresh_inspector(document);
         log(this.config.id + ": re-parsed '" + uri + "', " + parsed.nodes.length + " nodes, " + parsed.errors.length + " errors, " + (Date.now() - started) + " ms");
     }
 
@@ -664,6 +707,19 @@ class Language {
         if (state !== undefined) state.dispose();
         this.states.delete(uri);
         this.diagnostics.delete(document.uri);
+
+        if (inspector !== null && inspector.uri === uri) inspector.close();
+    }
+
+    // Stops the language: no document is kept and nothing is reported, so starting
+    // it again reads the module and the style sheet once more.
+    dispose() {
+        for (const timer of this.timers.values()) clearTimeout(timer);
+        this.timers.clear();
+        for (const state of this.states.values()) state.dispose();
+        this.states.clear();
+        this.changed.dispose();
+        this.diagnostics.dispose();
     }
 
     // > diagnostics
@@ -935,6 +991,649 @@ class Language {
             return undefined;
         }
     }
+
+    // > inspection
+
+    /*
+        Both trees of a document, as the inspector shows them: the cst always, since
+        it is the whole of what a language without an ast is parsed into, and the
+        ast when the language declares one. Only the inspector asks for the cst of a
+        language that has an ast, so it is parsed here and freed once it is read.
+    */
+    inspect_data(document) {
+        const state = this.stateFor(document);
+        if (state === null || state.root === null) return null;
+
+        const errors = [];
+        for (const it of state.errors) {
+            errors.push({
+                code: it.code,
+                message: it.message,
+                pos: it.pos >= 0 ? it.pos : state.offsets.byteAt(it.line, it.column)
+            });
+        }
+
+        let cst = null;
+        let ast = null;
+        let owned = null;
+        try {
+            if (this.config.ast) {
+                owned = this.module.parseCst(state.text);
+                ast = ast_item(state, this.module, state.root, "");
+            }
+            cst = cst_of(owned === null ? state.root : owned, state);
+        }
+        catch (error) {
+            log("ERROR while reading the trees of '" + document.uri.toString() + "': " + error);
+        }
+        finally {
+            if (owned !== null) owned.delete();
+        }
+
+        return {
+            file: path.basename(document.uri.fsPath),
+            path: document.uri.fsPath,
+            language: this.config.id,
+            version: state.version,
+            kind: state.kind,
+            bytes: state.offsets.bytes,
+            ast: ast,
+            cst: cst,
+            errors: errors
+        };
+    }
+}
+
+// > inspector
+
+const SAMPLE_LIMIT = 160;
+
+// The text a node holds, cut to one line, so a row of the tree stays a row
+function sample_of(state, start, end) {
+    if (start === undefined || end === undefined || end <= start) return "";
+    const from = state.offsets.toChar(start);
+    const to = state.offsets.toChar(end);
+    const value = state.text.substring(from, Math.min(to, from + SAMPLE_LIMIT)).replace(/\s+/g, " ").trim();
+    return to - from > SAMPLE_LIMIT ? value + "..." : value;
+}
+
+// The cst as the inspector shows it: a group node carries the rule of its parent,
+// and the errors of a node are its own
+function cst_of(node, state) {
+    const item = {
+        kind: name_of(node.kind, CST_KINDS) || "CST",
+        rule: node.rule,
+        term: node.term,
+        start: node.start,
+        end: node.end,
+        sample: sample_of(state, node.start, node.end),
+        errors: [],
+        children: []
+    };
+
+    const list = node.errors();
+    const children = node.children();
+    try {
+        for (let i = 0; i < list.size(); i++) {
+            const error = list.get(i);
+            item.errors.push({ code: error.code, message: error.message });
+        }
+        for (let i = 0; i < children.size(); i++) item.children.push(cst_of(children.get(i), state));
+    }
+    finally {
+        list.delete();
+        children.delete();
+    }
+    return item;
+}
+
+/*
+    The ast of a document as a tree. Every child of a node is held by a prop of it,
+    so a row carries the name the gsf gives it: `name`, `body`, `type`... A prop that
+    holds a text is a leaf of its own, and a node no prop names keeps its own name.
+*/
+function ast_item(state, module, node, prop) {
+    const item = {
+        kind: node.rule(),
+        rule: node.rule(),
+        prop: prop,
+        start: node.start(),
+        end: node.end(),
+        sample: sample_of(state, node.start(), node.end()),
+        errors: [],
+        children: []
+    };
+
+    // a reference is read by what it names, not by the text it was written with
+    if (node.isRef()) {
+        const target = node.refTarget();
+        item.sample = node.refValue() + (target === null || target === undefined ? "" : " -> " + target.rule());
+    }
+
+    const errors = node.errors();
+    try {
+        for (let i = 0; i < errors.size(); i++) {
+            const error = errors.get(i);
+            item.errors.push({ code: error.code, message: error.message });
+        }
+    }
+    finally {
+        errors.delete();
+    }
+
+    const props = node.props();
+    const labels = [];
+    try {
+        for (let i = 0; i < props.size(); i++) {
+            const it = props.get(i);
+            if (it.node) labels.push({ key: it.key, start: it.start, end: it.end });
+            else if (it.end > it.start) item.children.push(text_item(state, it.key, it.start, it.end));
+        }
+    }
+    finally {
+        props.delete();
+    }
+
+    const children = node.children();
+    try {
+        for (let i = 0; i < children.size(); i++) {
+            const child = children.get(i);
+            const start = child.start();
+            const end = child.end();
+
+            // the child takes the name of the prop that holds it, when one does
+            let key = "";
+            for (let j = 0; j < labels.length; j++) {
+                if (labels[j].start !== start || labels[j].end !== end) continue;
+                key = labels[j].key;
+                labels.splice(j, 1);
+                break;
+            }
+            item.children.push(ast_item(state, module, child, key));
+        }
+    }
+    finally {
+        children.delete();
+    }
+
+    return item;
+}
+
+// A prop that holds a text, e.g. the `name` of a declaration
+function text_item(state, prop, start, end) {
+    return {
+        kind: "text",
+        rule: "",
+        prop: prop,
+        start: start,
+        end: end,
+        sample: sample_of(state, start, end),
+        errors: [],
+        children: []
+    };
+}
+
+function language_of(document) {
+    if (document === undefined || document === null) return null;
+    for (const language of languages) {
+        if (language.config.id === document.languageId) return language;
+    }
+    return null;
+}
+
+// The panel that shows the trees of one document, kept beside the editor
+class Inspector {
+    constructor(document) {
+        this.uri = document.uri.toString();
+        this.document = document;
+        this.panel = null;
+        this.disposables = [];
+        this.closed = false;
+    }
+
+    open() {
+        this.panel = vscode.window.createWebviewPanel("langmaker.inspect", this.title(), vscode.ViewColumn.Beside, {
+            enableScripts: true,
+            retainContextWhenHidden: true
+        });
+
+        this.disposables.push(this.panel.onDidDispose(() => this.close()));
+        this.disposables.push(this.panel.webview.onDidReceiveMessage((message) => this.message(message)));
+        this.disposables.push(this.panel.onDidChangeViewState(() => {
+            if (this.panel !== null && this.panel.visible) this.update(this.document);
+        }));
+
+        this.panel.webview.html = inspect_html(this.panel.webview);
+        this.update(this.document);
+        log("inspector opened for '" + this.uri + "'");
+    }
+
+    title() {
+        return "Inspect: " + path.basename(this.document.uri.fsPath);
+    }
+
+    // A new parse of the document is what the panel shows, so the trees are sent again
+    update(document) {
+        if (document !== undefined) this.document = document;
+        if (this.panel === null) return;
+
+        const language = language_of(this.document);
+        let data = null;
+        try {
+            data = language === null ? null : language.inspect_data(this.document);
+        }
+        catch (error) {
+            log("ERROR while inspecting '" + this.uri + "': " + error);
+        }
+        this.panel.webview.postMessage({ type: "tree", data: data }).then(undefined, () => {});
+    }
+
+    // A click on a row goes to the text its node holds
+    message(message) {
+        if (message === undefined || message === null) return;
+        if (message.type === "ready") return this.update(this.document);
+        if (message.type !== "reveal") return;
+        if (typeof message.start !== "number" || typeof message.end !== "number") return;
+
+        const language = language_of(this.document);
+        if (language === null) return;
+        const state = language.stateFor(this.document);
+        if (state === null) return;
+
+        const bytes = state.offsets.bytes;
+        const start = Math.max(0, Math.min(message.start, bytes));
+        const end = Math.max(start, Math.min(message.end, bytes));
+        vscode.window.showTextDocument(this.document, { viewColumn: vscode.ViewColumn.One, preserveFocus: true }).then((editor) => {
+            editor.selection = new vscode.Selection(state.offsets.position(start), state.offsets.position(end));
+            editor.revealRange(state.offsets.range(start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+        }, () => {});
+    }
+
+    // Closing the panel disposes the listeners of the panel, so closing twice is
+    // what the first close already did
+    close() {
+        if (this.closed) return;
+        this.closed = true;
+
+        for (const it of this.disposables) it.dispose();
+        this.disposables.length = 0;
+
+        const panel = this.panel;
+        this.panel = null;
+        if (inspector === this) inspector = null;
+        if (panel !== null) panel.dispose();
+        log("inspector closed for '" + this.uri + "'");
+    }
+}
+
+let inspector = null;
+
+function inspect() {
+    const editor = vscode.window.activeTextEditor;
+    if (editor === undefined || language_of(editor.document) === null) {
+        return warn("open a file of this language first");
+    }
+    if (inspector !== null) inspector.close();
+    inspector = new Inspector(editor.document);
+    inspector.open();
+}
+
+function refresh_inspector(document) {
+    if (inspector === null) return;
+    if (inspector.uri !== document.uri.toString()) return;
+    inspector.update(document);
+}
+
+function random_nonce() {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let out = "";
+    for (let i = 0; i < 32; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+    return out;
+}
+
+const INSPECT_STYLE = String.raw`
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    padding: 0 0 32px;
+    font-family: var(--vscode-font-family, sans-serif);
+    font-size: var(--vscode-font-size, 13px);
+    line-height: 1.45;
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+}
+header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    background: var(--vscode-editor-background);
+    border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+}
+.heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.file { font-weight: 600; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: var(--vscode-descriptionForeground); font-size: 11px; }
+#filter {
+    margin-left: auto;
+    width: 220px;
+    padding: 4px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, transparent);
+    border-radius: 4px;
+    outline: none;
+}
+#filter:focus { border-color: var(--vscode-focusBorder); }
+.tabs { display: flex; gap: 6px; padding: 10px 16px 0; }
+.tab {
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--vscode-foreground);
+    background: transparent;
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    border-radius: 4px 4px 0 0;
+    cursor: pointer;
+    opacity: 0.7;
+}
+.tab:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15)); opacity: 1; }
+.tab.active { color: var(--vscode-textLink-foreground); border-bottom-color: var(--vscode-textLink-foreground); opacity: 1; }
+main { padding: 8px 16px 0; }
+.empty { color: var(--vscode-descriptionForeground); }
+ul { margin: 0; padding-left: 14px; list-style: none; border-left: 1px solid var(--vscode-tree-indentGuidesStroke, rgba(128, 128, 128, 0.25)); }
+li > ul { margin-left: 6px; }
+li.collapsed > ul { display: none; }
+.row { display: flex; align-items: center; gap: 8px; padding: 1px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.row:hover { background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12)); }
+.caret {
+    flex: none;
+    width: 0;
+    height: 0;
+    margin-right: 2px;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid var(--vscode-descriptionForeground);
+    transform: rotate(90deg);
+    transition: transform 90ms ease-in-out;
+}
+li.collapsed > .row .caret { transform: rotate(0deg); }
+.caret.leaf { visibility: hidden; }
+.badge {
+    flex: none;
+    padding: 0 6px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border: 1px solid currentColor;
+    border-radius: 9px;
+    opacity: 0.85;
+}
+.prop {
+    flex: none;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+    color: var(--vscode-symbolIcon-propertyForeground, var(--vscode-charts-orange, #d18616));
+    opacity: 0.9;
+}
+.prop::after { content: ":"; opacity: 0.6; }
+.badge.rule { color: var(--vscode-charts-purple, #b180d7); }
+.badge.literal { color: var(--vscode-charts-green, #89d185); }
+.badge.group { color: var(--vscode-charts-blue, #4ea1df); }
+.badge.terminal { color: var(--vscode-charts-orange, #d18616); }
+.name { font-family: var(--vscode-editor-font-family, monospace); }
+.span { color: var(--vscode-descriptionForeground); font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); }
+.sample {
+    max-width: 62ch;
+    padding: 0 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+    color: var(--vscode-textPreformat-foreground, inherit);
+    background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
+    border-radius: 3px;
+}
+.error {
+    display: block;
+    margin: 2px 0 2px 18px;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: var(--vscode-errorForeground, #f14c4c);
+    background: var(--vscode-inputValidation-errorBackground, rgba(241, 76, 76, 0.1));
+    border-left: 2px solid var(--vscode-errorForeground, #f14c4c);
+    border-radius: 0 3px 3px 0;
+}
+.hidden { display: none !important; }
+`;
+
+const INSPECT_SCRIPT = String.raw`
+const api = acquireVsCodeApi();
+
+const file = document.getElementById("file");
+const meta = document.getElementById("meta");
+const tabs = document.getElementById("tabs");
+const tree = document.getElementById("tree");
+const filter = document.getElementById("filter");
+
+let data = null;
+let current = "cst";
+
+window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (message === null || message === undefined) return;
+    if (message.type !== "tree") return;
+    // a new parse keeps the tab the reader was on, when that tree still exists
+    const previous = current;
+    data = message.data;
+    const names = tab_names();
+    current = names.indexOf(previous) >= 0 ? previous : names[names.length - 1];
+    render();
+});
+
+filter.addEventListener("input", () => apply_filter());
+
+api.postMessage({ type: "ready" });
+
+function tab_names() {
+    const names = [];
+    if (data !== null && data !== undefined && data.ast !== null && data.ast !== undefined) names.push("ast");
+    names.push("cst");
+    return names;
+}
+
+function render() {
+    tabs.innerHTML = "";
+    tree.innerHTML = "";
+
+    if (data === null || data === undefined) {
+        file.textContent = "Inspect Grammar";
+        meta.textContent = "nothing parsed from this document yet";
+        return;
+    }
+
+    file.textContent = data.file;
+    const parts = [data.language, "version " + data.version, data.bytes + " bytes"];
+    parts.push(count(data.cst) + " cst nodes");
+    if (data.ast !== null && data.ast !== undefined) parts.push(count(data.ast) + " ast nodes");
+    parts.push(data.errors.length + (data.errors.length === 1 ? " error" : " errors"));
+    meta.textContent = parts.join("  ·  ");
+
+    for (const name of tab_names()) {
+        const tab = document.createElement("button");
+        tab.className = "tab" + (name === current ? " active" : "");
+        tab.textContent = name;
+        tab.addEventListener("click", () => {
+            current = name;
+            render();
+        });
+        tabs.appendChild(tab);
+    }
+
+    const root = current === "ast" ? data.ast : data.cst;
+    if (root === null || root === undefined) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "this language has no " + current + " tree";
+        tree.appendChild(empty);
+        return;
+    }
+
+    const list = document.createElement("ul");
+    list.appendChild(item_of(root, current));
+    tree.appendChild(list);
+    apply_filter();
+}
+
+function item_of(node, kind) {
+    const li = document.createElement("li");
+    const row = document.createElement("div");
+    row.className = "row";
+    row.dataset.text = (node.prop + " " + node.rule + " " + node.kind + " " + node.sample).toLowerCase();
+
+    const caret = document.createElement("span");
+    caret.className = "caret" + (node.children.length === 0 ? " leaf" : "");
+    row.appendChild(caret);
+
+    // a node of the ast is what its prop says it is, so the name of the prop comes
+    // first; a node of the cst has only the kind it was read as
+    if (node.prop !== undefined && node.prop.length > 0) {
+        const prop = document.createElement("span");
+        prop.className = "prop";
+        prop.textContent = node.prop;
+        row.appendChild(prop);
+    }
+
+    if (kind !== "ast") {
+        const badge = document.createElement("span");
+        badge.className = "badge " + badge_class(node);
+        badge.textContent = node.kind;
+        row.appendChild(badge);
+    }
+
+    if (node.rule.length > 0) {
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = node.rule;
+        row.appendChild(name);
+    }
+
+    if (node.rule.length > 0) {
+        const span = document.createElement("span");
+        span.className = "span";
+        span.textContent = node.start + ":" + node.end;
+        row.appendChild(span);
+    }
+
+    if (node.sample.length > 0) {
+        const sample = document.createElement("span");
+        sample.className = "sample";
+        sample.textContent = node.sample;
+        row.appendChild(sample);
+    }
+
+    row.addEventListener("click", () => api.postMessage({ type: "reveal", start: node.start, end: node.end }));
+    caret.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (node.children.length === 0) return;
+        li.classList.toggle("collapsed");
+    });
+    li.appendChild(row);
+
+    for (const error of node.errors) {
+        const line = document.createElement("span");
+        line.className = "error";
+        line.textContent = error.code + ": " + error.message;
+        li.appendChild(line);
+    }
+
+    if (node.children.length > 0) {
+        const list = document.createElement("ul");
+        for (const child of node.children) list.appendChild(item_of(child, kind));
+        li.appendChild(list);
+    }
+    return li;
+}
+
+// The kind a cst node was read as: a literal, a group or a rule
+function badge_class(node) {
+    if (node.kind === "LITERAL") return "literal";
+    if (node.kind === "GROUP") return "group";
+    if (node.kind === "RULE") return "rule";
+    return "terminal";
+}
+
+function count(node) {
+    if (node === null || node === undefined) return 0;
+    let total = 1;
+    for (const child of node.children) total += count(child);
+    return total;
+}
+
+// A filter hides what does not match, and keeps the parents of what does
+function apply_filter() {
+    const needle = filter.value.trim().toLowerCase();
+    const list = tree.querySelector("ul");
+    if (list === null) return;
+    for (const li of list.children) filter_of(li, needle);
+}
+
+function filter_of(li, needle) {
+    const row = li.firstElementChild;
+    let keep = needle.length === 0 || row.dataset.text.indexOf(needle) >= 0;
+
+    const list = li.querySelector("ul");
+    if (list !== null) {
+        for (const child of list.children) {
+            if (filter_of(child, needle)) keep = true;
+        }
+    }
+
+    li.classList.toggle("hidden", !keep);
+    return keep;
+}
+`;
+
+function inspect_html(webview) {
+    const nonce = random_nonce();
+    const lines = [
+        "<!DOCTYPE html>",
+        "<html lang=\"en\">",
+        "<head>",
+        "<meta charset=\"utf-8\">",
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src " + webview.cspSource + " 'unsafe-inline'; script-src 'nonce-" + nonce + "';\">",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+        "<title>Inspect Grammar</title>",
+        "<style>",
+        INSPECT_STYLE,
+        "</style>",
+        "</head>",
+        "<body>",
+        "<header>",
+        "<div class=\"heading\">",
+        "<span class=\"file\" id=\"file\">Inspect Grammar</span>",
+        "<span class=\"meta\" id=\"meta\"></span>",
+        "</div>",
+        "<input id=\"filter\" type=\"search\" placeholder=\"Filter rules, kinds and text\" spellcheck=\"false\" autocomplete=\"off\">",
+        "</header>",
+        "<div class=\"tabs\" id=\"tabs\"></div>",
+        "<main id=\"tree\"><p class=\"empty\">Run Inspect Grammar on a file of a supported language to see its trees.</p></main>",
+        "<script nonce=\"" + nonce + "\">",
+        INSPECT_SCRIPT,
+        "</script>",
+        "</body>",
+        "</html>"
+    ];
+    return lines.join("\n");
 }
 
 const TOOLTIP_LIMIT = 1200;
@@ -995,24 +1694,22 @@ function each(event, document, changes) {
     }
 }
 
-async function activate(context) {
-    channel = vscode.window.createOutputChannel(EXTENSION.name);
-    context.subscriptions.push(channel);
-    log(EXTENSION.name + " activating, " + EXTENSION.languages.length + " languages");
+// The providers and collections of the languages, so that they can be dropped and
+// registered again when the languages are restarted
+const registrations = [];
 
+async function start(context) {
     for (const config of EXTENSION.languages) {
         const language = new Language(config);
         if (await language.load(context) !== true) continue;
         languages.push(language);
-
-        context.subscriptions.push(language.diagnostics);
 
         if (!config.parser) {
             log(config.id + ": no diagnostics, no hover (regex styling only)");
             continue;
         }
 
-        context.subscriptions.push(
+        registrations.push(
             vscode.languages.registerHoverProvider(
                 { language: config.id },
                 { provideHover: (document, position) => language.provideHover(document, position) }
@@ -1022,7 +1719,7 @@ async function activate(context) {
         // a reference points at the node it resolved to, so the editor can jump
         // from it to the declaration it names
         if (config.ast) {
-            context.subscriptions.push(
+            registrations.push(
                 vscode.languages.registerDefinitionProvider(
                     { language: config.id },
                     { provideDefinition: (document, position) => language.provideDefinition(document, position) }
@@ -1033,7 +1730,7 @@ async function activate(context) {
         // the ast nodes are styled by the `semantics` assignments, and a language
         // without an ast is colored by the textmate patterns of `regex` only
         if (language.legend.types.length > 0) {
-            context.subscriptions.push(
+            registrations.push(
                 vscode.languages.registerDocumentSemanticTokensProvider(
                     { language: config.id },
                     {
@@ -1048,8 +1745,39 @@ async function activate(context) {
             log(config.id + ": no semantic tokens, the style sheet declares no type");
         }
     }
+}
+
+function stop() {
+    for (const it of registrations) it.dispose();
+    registrations.length = 0;
+    for (const language of languages) language.dispose();
+    languages.length = 0;
+}
+
+/*
+    The extension has no process of its own to restart: a language is a wasm module
+    and the trees the editor keeps, so restarting it means loading the modules again
+    and parsing every open document with what came back.
+*/
+async function restart(context) {
+    log(EXTENSION.name + " restarting");
+    stop();
+    await start(context);
+    for (const document of vscode.workspace.textDocuments) each("open", document);
+    if (inspector !== null) inspector.update(inspector.document);
+    log(EXTENSION.name + " restarted");
+}
+
+async function activate(context) {
+    channel = vscode.window.createOutputChannel(EXTENSION.name);
+    context.subscriptions.push(channel);
+    log(EXTENSION.name + " activating, " + EXTENSION.languages.length + " languages");
+
+    await start(context);
 
     context.subscriptions.push(
+        vscode.commands.registerCommand(EXTENSION.id + ".inspect", () => inspect()),
+        vscode.commands.registerCommand(EXTENSION.id + ".restart", () => restart(context)),
         vscode.workspace.onDidOpenTextDocument((document) => each("open", document)),
         vscode.workspace.onDidChangeTextDocument((event) => each("change", event.document, event.contentChanges)),
         vscode.workspace.onDidCloseTextDocument((document) => each("close", document))
@@ -1061,12 +1789,8 @@ async function activate(context) {
 }
 
 function deactivate() {
-    for (const language of languages) {
-        for (const state of language.states.values()) state.dispose();
-        language.states.clear();
-        language.diagnostics.dispose();
-    }
-    languages.length = 0;
+    if (inspector !== null) inspector.close();
+    stop();
     if (channel !== null) channel.dispose();
     channel = null;
 }

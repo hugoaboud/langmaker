@@ -6,6 +6,8 @@ set -e
 # make
 # cd ..
 
+rm -rf ~/git/lithos/lang
+
 valgrind -s --leak-check=full ./build/langmaker ~/git/lithos
 
 cd ~/git/lithos/lang

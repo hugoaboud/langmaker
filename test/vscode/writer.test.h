@@ -82,6 +82,25 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(pkg, "\"path\": \"./syntaxes/mylang.tmLanguage.json\""))
         })
 
+        // the commands are registered under the id of the extension, and the
+        // inspector is offered only for a file of a language it supports
+        qb_test("commands", {
+            auto res = vscode::write_extension(multi_language_extension());
+            const auto& pkg = res.files[0].content;
+            qb_assert(vscode_contains(pkg, "\"command\": \"langmaker.inspect\","))
+            qb_assert(vscode_contains(pkg, "\"title\": \"Inspect Grammar\","))
+            qb_assert(vscode_contains(pkg, "\"command\": \"langmaker.restart\","))
+            qb_assert(vscode_contains(pkg, "\"title\": \"Restart Language Support\","))
+            qb_assert(vscode_contains(pkg, "\"category\": \"Langmaker\""))
+            qb_assert(vscode_contains(pkg, "\"when\": \"editorLangId =~ /^(ebnf|gsf|lss)$/\""))
+            qb_assert(vscode_contains(pkg, "\"group\": \"navigation@9\""))
+            // the inspector is in the palette and in the editor menu, the restart
+            // is anywhere, so it carries no condition
+            qb_assert(vscode_contains(pkg, "\"editor/context\": ["))
+            qb_assert(vscode_contains(pkg, "\"commandPalette\": ["))
+            qb_assert(!vscode_contains(pkg, "\"command\": \"langmaker.restart\",\n          \"when\""))
+        })
+
         qb_test("no language is styled by a theme", {
             auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
             const auto& pkg = res.files[0].content;
@@ -266,6 +285,100 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(code, "setTimeout(() => {"))
             qb_assert(vscode_contains(code, "this.states.set(uri, state);"))
             qb_assert(vscode_contains(code, "state.dispose();"))
+        })
+
+        qb_test("commands", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            // the commands are registered under the id of the extension, which is
+            // the name `package.json` gives it
+            qb_assert(vscode_contains(code, "vscode.commands.registerCommand(EXTENSION.id + \".inspect\", () => inspect())"))
+            qb_assert(vscode_contains(code, "vscode.commands.registerCommand(EXTENSION.id + \".restart\", () => restart(context))"))
+            // a language is a wasm module and the trees of the documents it parsed,
+            // so restarting it loads the modules again and parses what is open
+            qb_assert(vscode_contains(code, "function stop() {"))
+            qb_assert(vscode_contains(code, "for (const it of registrations) it.dispose();"))
+            qb_assert(vscode_contains(code, "await start(context);"))
+            qb_assert(vscode_contains(code, "for (const document of vscode.workspace.textDocuments) each(\"open\", document);"))
+        })
+
+        qb_test("the inspector opens beside the editor", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "vscode.window.createWebviewPanel(\"langmaker.inspect\", this.title(), vscode.ViewColumn.Beside, {"))
+            qb_assert(vscode_contains(code, "enableScripts: true,"))
+            qb_assert(vscode_contains(code, "retainContextWhenHidden: true"))
+            // one panel at a time, closed by the command that opened it and with the document
+            qb_assert(vscode_contains(code, "if (inspector !== null) inspector.close();"))
+            qb_assert(vscode_contains(code, "if (inspector !== null && inspector.uri === uri) inspector.close();"))
+            // a file of a language the extension does not know has no trees to show
+            qb_assert(vscode_contains(code, "if (editor === undefined || language_of(editor.document) === null) {"))
+        })
+
+        qb_test("the inspector follows the document", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            // a new parse is what it shows, so it is posted again after every one
+            qb_assert(vscode_contains(code, "refresh_inspector(document);"))
+            qb_assert(vscode_contains(code, "postMessage({ type: \"tree\", data: data })"))
+            qb_assert(vscode_contains(code, "if (message.type === \"ready\") return this.update(this.document);"))
+            // a click on a row goes to the text its node holds
+            qb_assert(vscode_contains(code, "if (message.type !== \"reveal\") return;"))
+            qb_assert(vscode_contains(code, "api.postMessage({ type: \"reveal\", start: node.start, end: node.end })"))
+            qb_assert(vscode_contains(code, "editor.revealRange(state.offsets.range(start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);"))
+        })
+
+        qb_test("both trees of a document", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            // the cst is the whole of what a language without an ast is parsed into,
+            // and an ast language parses it on demand, since only the panel asks
+            qb_assert(vscode_contains(code, "owned = this.module.parseCst(state.text);"))
+            qb_assert(vscode_contains(code, "if (owned !== null) owned.delete();"))
+            qb_assert(vscode_contains(code, "ast = ast_item(state, this.module, state.root, \"\");"))
+            qb_assert(vscode_contains(code, "cst: cst,"))
+            qb_assert(vscode_contains(code, "function cst_of(node, state) {"))
+        })
+
+        // every child of an ast node is held by a prop, so its row says which one
+        qb_test("the props name the children", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "function ast_item(state, module, node, prop) {"))
+            // a prop that holds a node names it, a prop that holds a text is a leaf
+            qb_assert(vscode_contains(code, "if (it.node) labels.push({ key: it.key, start: it.start, end: it.end });"))
+            qb_assert(vscode_contains(code, "else if (it.end > it.start) item.children.push(text_item(state, it.key, it.start, it.end));"))
+            qb_assert(vscode_contains(code, "function text_item(state, prop, start, end) {"))
+            // the child keeps the name of the prop it was found in
+            qb_assert(vscode_contains(code, "if (labels[j].start !== start || labels[j].end !== end) continue;"))
+            qb_assert(vscode_contains(code, "item.children.push(ast_item(state, module, child, key));"))
+            // a reference reads by what it names
+            qb_assert(vscode_contains(code, "item.sample = node.refValue() + (target === null || target === undefined ? \"\" : \" -> \" + target.rule());"))
+        })
+
+        // the row of an ast node carries the prop, and no badge: the rule says what it is
+        qb_test("the rows of both trees", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "prop.className = \"prop\";"))
+            qb_assert(vscode_contains(code, "if (kind !== \"ast\") {"))
+            qb_assert(!vscode_contains(code, ".badge.ast"))
+            qb_assert(vscode_contains(code, ".prop::after { content: \":\"; opacity: 0.6; }"))
+        })
+
+        qb_test("the panel is a plain webview", {
+            auto res = vscode::write_extension("mylang", lss::Schema{}, "{}");
+            const auto& code = res.files[1].content;
+            qb_assert(vscode_contains(code, "function inspect_html(webview) {"))
+            qb_assert(vscode_contains(code, "Content-Security-Policy"))
+            qb_assert(vscode_contains(code, "script-src 'nonce-"))
+            qb_assert(vscode_contains(code, "const INSPECT_STYLE = String.raw`"))
+            qb_assert(vscode_contains(code, "const INSPECT_SCRIPT = String.raw`"))
+            // the colors are the ones of the editor the panel is in
+            qb_assert(vscode_contains(code, "var(--vscode-editor-background)"))
+            qb_assert(vscode_contains(code, "var(--vscode-foreground)"))
+            // the markup is written from javascript, so its quotes are escaped there
+            qb_assert(vscode_contains(code, "<div class=\\\"tabs\\\" id=\\\"tabs\\\"></div>\""))
         })
 
         qb_test("wasm parser and style json", {
