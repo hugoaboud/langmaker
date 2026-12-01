@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include "syntax/parser.h"
-#include "lss/parser.h"
+#include "styling/parser.h"
 
 namespace lss {
 

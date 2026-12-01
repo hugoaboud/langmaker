@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "bundler.h"
-#include "lss/parser.h"
-#include "lss/writer.h"
+#include "styling/parser.h"
+#include "styling/writer.h"
 #include "semantics/parser.h"
 #include "semantics/writer.h"
 #include "syntax/parser.h"

@@ -17,21 +17,21 @@
 }
 
 #charmap {
-  color: #98c379
+  color: #79c3a3
   match: "\[[^\]\n]*\]"
 }
 
-#keyword {
-  color: #c678dd
-  match: "::=|[|?*+]"
-}
-
-#property {
-  color: #e5c07b
-  match: "[A-Za-z_][A-Za-z0-9_]*"
-}
-
 #number {
+  color: #4296b5
+  match: "[0-9]+"
+}
+
+#identifier {
   color: #d19a66
   match: "#x[0-9A-Fa-f]+"
+}
+
+#operator {
+  color: #c678dd
+  match: "::=|[|?*+]"
 }

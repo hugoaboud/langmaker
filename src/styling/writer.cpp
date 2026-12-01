@@ -3,7 +3,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "lss/writer.h"
+#include "styling/writer.h"
 
 /*
     Regex

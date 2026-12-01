@@ -9,39 +9,40 @@
   italic: true
 }
 
-#keyword {
-  color: #c678dd
-}
-
-#type {
-  color: #e5c07b
-}
-
-#property {
-  color: #61afef
+#hexcode {
+  color: #79c3a3
+  match: "#[0-9A-F-a-f]+"
 }
 
 #number {
-  color: #d19a66
+  color: #4296b5
 }
 
 @declaration {
   bold: true
 }
 
+#identifier {
+  color: #d19a66
+}
+
+#operator {
+  color: #c678dd
+}
+
+#property {
+  color: #8599c2
+}
+
 syntax {
-  comment: comment
-  scope: keyword
-  modifier: type
   number: number
 }
 
 semantics {
-  Declaration: [declaration]
-  TypeDecl: type
-  ModifierDecl: type
-  AssignDecl: keyword
+  TypeDecl: identifier [declaration]
+  ModifierDecl: identifier [declaration]
+  AssignDecl: operator
   Param: property
   AssignParam: property
-  ModifierRef: type
+  ModifierRef: identifier
 }

@@ -24,7 +24,7 @@ int main() {
     std::cout << " - Generating LSS syntax parser from EBNF" << std::endl;
     auto parser = syntax::write_parser("lss", ebnf, {
         .on_error = syntax::writer::Config::OnError::STOP,
-        .header_path = "lss/parser.h"
+        .header_path = "styling/parser.h"
     });
     delete parser.schema;
 
@@ -37,8 +37,8 @@ int main() {
 
     // lss.cpp
 
-    std::cout << " - Writing LSS syntax parser at '" << "src/lss/impl.cpp" << "'" << std::endl;
-    std::ofstream syntax_cpp_file("src/lss/impl.cpp");
+    std::cout << " - Writing LSS syntax parser at '" << "src/styling/impl.cpp" << "'" << std::endl;
+    std::ofstream syntax_cpp_file("src/styling/impl.cpp");
     syntax_cpp_file << parser.cpp;
     syntax_cpp_file.close();
 

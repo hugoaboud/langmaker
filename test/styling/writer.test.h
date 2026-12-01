@@ -1,8 +1,8 @@
 #pragma once
 #include <string>
 #include "../lib/test.h"
-#include "lss/writer.h"
-#include "lss/parser.h"
+#include "styling/writer.h"
+#include "styling/parser.h"
 #include "semantics/parser.h"
 #include "syntax/parser.h"
 

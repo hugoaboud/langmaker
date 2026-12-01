@@ -8,7 +8,7 @@
 #include "bundler.h"
 #include "syntax/writer.h"
 #include "semantics/writer.h"
-#include "lss/writer.h"
+#include "styling/writer.h"
 #include "vscode.h"
 #include "wasm.h"
 

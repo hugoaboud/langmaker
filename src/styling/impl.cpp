@@ -1,4 +1,4 @@
-#include "lss/parser.h"
+#include "styling/parser.h"
 
 #include "syntax/impl.h"
 

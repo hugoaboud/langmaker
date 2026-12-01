@@ -615,7 +615,7 @@ Which can be output as a JSON:
 
 ### Styling: Langmaker Styling Sheet (LSS)
 
-LSS allows declaring how a given language is styled. Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/lss/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
+LSS allows declaring how a given language is styled. Like every other notation, langmaker parses it with generated parsers: [`schema/lss.ebnf`](schema/lss.ebnf) describes its concrete syntax and [`schema/lss.gsf`](schema/lss.gsf) its tree, both built by the `make-lss` and `make-lss-ast` CMake targets. `src/styling/parser.cpp` only validates the resulting tree and maps it onto `lss::Schema`.
 
 LSS references syntax and semantic terms, and controls their color.
 

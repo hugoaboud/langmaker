@@ -8,8 +8,8 @@
 #include "../semantics/impl.test.h"
 #include "../semantics/writer.test.h"
 
-#include "../lss/parser.test.h"
-#include "../lss/writer.test.h"
+#include "../styling/parser.test.h"
+#include "../styling/writer.test.h"
 
 #include "../vscode/writer.test.h"
 

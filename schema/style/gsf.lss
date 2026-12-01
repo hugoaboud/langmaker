@@ -10,22 +10,22 @@
   italic: true
 }
 
-#keyword {
+#operator {
   color: #c678dd
 }
 
-#property {
-  color: #e5c07b
+#identifier {
+  color: #d19a66
 }
 
 #number {
-  color: #d19a66
+  color: #4296b5
 }
 
 syntax {
   comment: comment
-  transformer: keyword
-  selector: property
-  word: property
+  ast: identifier
+  op_transformer: operator
+  rule_transformer: identifier
   number: number
 }

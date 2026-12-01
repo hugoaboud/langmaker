@@ -36,7 +36,7 @@ int main() {
 
     auto syntax = syntax::write_parser("lss", ebnf, {
         .on_error = syntax::writer::Config::OnError::STOP,
-        .header_path = "lss/parser.h"
+        .header_path = "styling/parser.h"
     });
 
     if (syntax.code != syntax::writer::res_t::Code::OK) {
@@ -49,7 +49,7 @@ int main() {
 
     auto parser = semantics::write_parser("lss_ast", *syntax.schema, gsf, {
         .on_error = semantics::writer::Config::OnError::STOP,
-        .header_path = "lss/nodes.h",
+        .header_path = "styling/nodes.h",
         .build_function = false
     });
     delete syntax.schema;
@@ -62,15 +62,15 @@ int main() {
         return -1;
     }
 
-    std::cout << " - Writing LSS AST header at '" << "include/lss/nodes.h" << "'" << std::endl;
-    std::ofstream header_file("include/lss/nodes.h");
+    std::cout << " - Writing LSS AST header at '" << "include/styling/nodes.h" << "'" << std::endl;
+    std::ofstream header_file("include/styling/nodes.h");
     header_file << "#pragma once" << std::endl;
     header_file << std::endl;
     header_file << parser.header;
     header_file.close();
 
-    std::cout << " - Writing LSS AST parser at '" << "src/lss/ast.cpp" << "'" << std::endl;
-    std::ofstream cpp_file("src/lss/ast.cpp");
+    std::cout << " - Writing LSS AST parser at '" << "src/styling/ast.cpp" << "'" << std::endl;
+    std::ofstream cpp_file("src/styling/ast.cpp");
     cpp_file << parser.cpp;
     cpp_file.close();
 

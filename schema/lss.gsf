@@ -2,7 +2,7 @@
 //
 // `lss.ebnf` describes how the input text becomes a CST, this file describes
 // how that CST becomes an AST (Abstract Syntax Tree). The styles are then
-// validated and mapped onto `lss::Schema` by `src/lss/parser.cpp`.
+// validated and mapped onto `lss::Schema` by `src/styling/parser.cpp`.
 
 // [Grammar] - the root rule, parses the root CST node.
 // The CST wraps every declaration in a `grammar_0` group node, so each
