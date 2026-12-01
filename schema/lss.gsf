@@ -11,9 +11,13 @@
   declarations[] = #Declaration(grammar_0)
 
 
-// A declaration is one of the three blocks, picked by the first rule that
-// finds its required selectors in the group node.
-Declaration<TypeDecl, ModifierDecl, AssignDecl>
+// A declaration is one of the three blocks, picked by the selector that names
+// it in the group node.
+Declaration<
+  TypeDecl: declaration.type_decl
+  ModifierDecl: declaration.modifier_decl
+  AssignDecl: declaration.assign_decl
+>
 
 
 TypeDecl:

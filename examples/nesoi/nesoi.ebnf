@@ -1,4 +1,9 @@
-grammar ::= (type_decl | eol)+
+grammar ::= decl+
+decl ::= ws* (namespace_decl | type_decl | eol)
+
+// namespaces
+
+namespace_decl ::= namespace_kw ws* name ws* '{' eol decl* '}' eol
 
 // types
 
@@ -13,6 +18,7 @@ object_prop ::= ws* object_key opt_sym? ws* declare_sym ws* type_def eol
 
 // keywords and symbols
 
+namespace_kw ::= 'namespace'
 type_kw ::= 'type'
 
 quote_sym ::= [#x27]

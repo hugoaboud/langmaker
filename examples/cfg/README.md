@@ -134,7 +134,7 @@ A file is a list of `[section]` headers, each followed by `key : value` entries.
 | `on`, `off` | `flag ::= 'on' \| 'off'` | `Flag` |
 | `bob, alice, carol` | `words ::= word (ws? ',' ws? word)*` | `Words` |
 
-Because `value ::= number | flag | words` has three alternatives, the GSF uses a [ruleset](../../README.md#rulesets) (`Value<Number, Flag, Words>`) to turn that union into a single AST type.
+Because `value ::= number | flag | words` has three alternatives, the GSF uses a [ruleset](../../README.md#rulesets) (`Value<Number: number, Flag: flag, Words: words>`, one per line) to turn that union into a single AST type.
 
 ## Walking through `semantics.gsf`
 

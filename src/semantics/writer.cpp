@@ -160,7 +160,7 @@ const std::string write_header_ruleset(const std::string& langname, const semant
     ss << "struct " << ruleset.name << " : public ASTNode {" << std::endl;
     ss << "  std::variant<";
     for (const auto& it : ruleset.rules) {
-        ss << it << '*';
+        ss << it.name << '*';
         if (&it != &ruleset.rules.back()) ss << ", ";
     }
     ss << "> node;" << std::endl;
@@ -309,7 +309,7 @@ const std::string write_union(const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
     ss << "_SMT_UNION(" << ruleset.name << ',';
     for (const auto& it : ruleset.rules) {
-        ss << std::endl << "  _SMT_CASE(" << it << ", _fields_" << it << ')';
+        ss << std::endl << "  _SMT_CASE(" << it.name << ", " << write_path(it.selector) << ", _fields_" << it.name << ')';
     }
     ss << std::endl << ')' << std::endl;
     return ss.str();

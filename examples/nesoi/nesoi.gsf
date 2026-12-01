@@ -1,14 +1,29 @@
-[File]:
-  types[] = #Type(0.type_decl)
-    
-Type:
-  name = text_of(name)
-  def? = #TypeDef(3.type_def)
+[Pack]:
+  declarations[] = #Declaration(decl)
 
-TypeDef<Literal, Object>
+Declaration<
+  Namespace: 1.namespace_decl
+  Type: 1.type_decl
+>
+
+Namespace:
+  name = #Identifier(name)
+  declarations[] = #Declaration(decl)
+
+Type:
+  name = #Identifier(name)
+  def? = #TypeDef(1.type_decl.3.type_def)
+
+TypeDef<
+  Literal: literal
+  Object: object
+>
 
 Literal:
-  value = text_of(literal.name)
+  value = text_of(name)
 
 Object:
-  props{} = {^.object_key} #TypeDef(object.object_prop.type_def)
+  props{} = {^.object_key} #TypeDef(object_prop.type_def)
+
+Identifier:
+  name = text_of()

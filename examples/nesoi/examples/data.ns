@@ -3,12 +3,16 @@
 */
 
 namespace nesoi {
-
     type unknown
     type boolean
     type date
     type datetime
     type duration
+}
+
+namespace nesoi {
+
+    
     type decimal (left: int, right: int)
     type enum (options: %literal)
     type int

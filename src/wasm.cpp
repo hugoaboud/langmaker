@@ -159,14 +159,14 @@ static const std::string write_ruleset_accessors(const std::string& ast_ns, cons
     ss << "std::string " << accessor_name(ast_ns, ruleset.name, "kind") << '(' << node << ") {" << std::endl;
     ss << "  switch (node.node.index()) {" << std::endl;
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
-        ss << "    case " << i << ": return \"" << ruleset.rules[i] << "\";" << std::endl;
+        ss << "    case " << i << ": return \"" << ruleset.rules[i].name << "\";" << std::endl;
     }
     ss << "  }" << std::endl;
     ss << "  return \"\";" << std::endl;
     ss << '}' << std::endl;
 
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
-        const std::string& rule = ruleset.rules[i];
+        const std::string& rule = ruleset.rules[i].name;
         ss << ast_ns << "::" << rule << "* " << accessor_name(ast_ns, ruleset.name, "as_" + lower(rule)) << '(' << node << ") {" << std::endl;
         ss << "  const auto* it = std::get_if<" << i << ">(&node.node);" << std::endl;
         ss << "  return it == nullptr ? nullptr : *it;" << std::endl;
@@ -410,7 +410,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << "  class_<" << ast_ns << "::" << it.name << ", base<ASTNode>>(\"" << it.name << "\")" << std::endl;
         ss << "    .function(\"kind\", &" << accessor_name(ast_ns, it.name, "kind") << ')' << std::endl;
         for (const auto& alt : it.rules) {
-            ss << "    .function(\"as" << capitalize(alt) << "\", &" << accessor_name(ast_ns, it.name, "as_" + lower(alt)) << ", allow_raw_pointers())" << std::endl;
+            ss << "    .function(\"as" << capitalize(alt.name) << "\", &" << accessor_name(ast_ns, it.name, "as_" + lower(alt.name)) << ", allow_raw_pointers())" << std::endl;
         }
         ss << "    ;" << std::endl;
         ss << std::endl;
@@ -488,11 +488,11 @@ static const std::string write_ts_ruleset(const semantics::Ruleset& ruleset) {
     ss << "  kind(): ";
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
         if (i > 0) ss << " | ";
-        ss << '"' << ruleset.rules[i] << '"';
+        ss << '"' << ruleset.rules[i].name << '"';
     }
     ss << " | \"\";" << std::endl;
     for (const auto& it : ruleset.rules) {
-        ss << "  as" << capitalize(it) << "(): " << it << " | null;" << std::endl;
+        ss << "  as" << capitalize(it.name) << "(): " << it.name << " | null;" << std::endl;
     }
     ss << "}" << std::endl;
     return ss.str();

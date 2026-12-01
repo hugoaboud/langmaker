@@ -1,5 +1,6 @@
 grammar ::= (rule | ruleset | eol)+
-ruleset ::= word ws* '<' ws* word (ws* ',' ws* word)* ws* '>' eol
+ruleset ::= word ws* '<' eol (ws* ruleset_rule eol)+ ws* '>' eol
+ruleset_rule ::= word (ws* ':' ws* selector)?
 rule ::= ast (ws* prop)+
 
 ast ::= (word | root) ws* ':' eol

@@ -32,7 +32,11 @@ static const std::string WRITER_GSF =
     "  key = text_of(key)\n"
     "  index = value_of(2)\n"
     "  value = #Value(value)\n"
-    "Value<Number, Flag, Words>\n"
+    "Value<\n"
+    "  Number: number\n"
+    "  Flag: flag\n"
+    "  Words: words\n"
+    ">\n"
     "Number:\n"
     "  digits = text_of(number)\n"
     "  value = value_of(number)\n"
@@ -203,6 +207,51 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             qb_assert(contains(semantics.header, "struct Value : public ASTNode {"))
             qb_assert(contains(semantics.header, "std::variant<Number*, Flag*, Words*> node;"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(Number, _SMT_P1(\"number\", 0), _fields_Number)"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(Flag, _SMT_P1(\"flag\", 0), _fields_Flag)"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(Words, _SMT_P1(\"words\", 0), _fields_Words)"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        // a selector picks the case, so alternatives may share their fields
+        qb_test("Ruleset with selectors", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  value = #Value(value)\n"
+                "Value<\n"
+                " Number: number\n"
+                " Flag: flag\n"
+                ">\n"
+                "Number:\n"
+                "  raw = text_of()\n"
+                "Flag:\n"
+                "  raw = text_of()\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            qb_assert(contains(semantics.header, "std::variant<Number*, Flag*> node;"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(Number, _SMT_P1(\"number\", 0), _fields_Number)"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(Flag, _SMT_P1(\"flag\", 0), _fields_Flag)"))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto number = run("age : 42\n");
+            qb_assert(contains(number, "Number{"))
+            qb_assert(contains(number, "raw: '42'"))
+
+            auto flag = run("state : on\n");
+            qb_assert(contains(flag, "Flag{"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -224,6 +273,36 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             })
 
             qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Config, raw, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P0()))"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        qb_test("Deep selector", {
+            const std::string syntax_def =
+                "grammar ::= box+\n"
+                "box ::= '(' inner ')'\n"
+                "inner ::= leaf\n"
+                "leaf ::= word\n"
+                "word ::= [a-z]+\n";
+            auto syntax = write_syntax("mylang", syntax_def);
+            qb_assert_or(syntax.code == 0, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  name = text_of(box.inner.leaf.word)\n"
+            );
+            qb_assert_or(semantics.code == 0, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            qb_assert(contains(semantics.cpp, "_SMT_ALT(_SMT_P4(\"box\", 0, \"inner\", 0, \"leaf\", 0, \"word\", 0))"))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto out = run("(abc)");
+            qb_assert(contains(out, "name: 'abc'"))
 
             delete syntax.schema;
             delete semantics.schema;

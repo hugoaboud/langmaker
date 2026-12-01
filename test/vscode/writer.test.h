@@ -75,8 +75,29 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(!vscode_contains(pkg, "uiTheme"))
 
             // the colors are defaults, so the theme of the user keeps its own
-            qb_assert(vscode_contains(pkg, "\"editor.semanticHighlighting.enabled\": true"))
             qb_assert(vscode_contains(pkg, "\"editor.semanticTokenColorCustomizations\": {"))
+        })
+
+        // a theme can only color a token type it knows: the types of the style
+        // sheet are declared, and the highlighting is enabled for the language
+        qb_test("semantic token types", {
+            auto style = lss::build(
+                "#keyword {\n  color: #c678dd\n}\n"
+                "@deprecated {\n  strikethrough: true\n}\n"
+                "syntax {\n  flag: keyword\n}\n"
+                "semantics {\n  Flag: [deprecated]\n}\n"
+            );
+            qb_assert(style.code == lss::res_t::Code::OK)
+
+            auto res = vscode::write_extension("mylang", *style.schema, "{}");
+            const auto& pkg = res.files[0].content;
+            qb_assert(vscode_contains(pkg, "\"semanticTokenTypes\": ["))
+            qb_assert(vscode_contains(pkg, "\"id\": \"keyword\""))
+            qb_assert(vscode_contains(pkg, "\"semanticTokenModifiers\": ["))
+            qb_assert(vscode_contains(pkg, "\"id\": \"deprecated\""))
+            qb_assert(vscode_contains(pkg, "\"[mylang]\": { \"editor.semanticHighlighting.enabled\": true }"))
+
+            delete style.schema;
         })
 
         qb_test("semantic token color defaults", {

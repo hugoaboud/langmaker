@@ -4,7 +4,7 @@ author: Hugo Aboud
 
 languages:
   CFG:
-    file_ext: ns
+    file_ext: cfg
     syntax: cfg.ebnf
     semantics: cfg.gsf
     style: cfg.lss

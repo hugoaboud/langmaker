@@ -34,6 +34,31 @@ static const std::string display_of(const vscode::Language& language) {
     return language.display.size() > 0 ? language.display : capitalize(language.name);
 }
 
+static bool push_unique(std::vector<std::string>& out, const std::string& value) {
+    for (const auto& it : out) {
+        if (it == value) return false;
+    }
+    out.push_back(value);
+    return true;
+}
+
+// Types and modifiers of the style sheets are custom semantic token kinds: a
+// theme can only color a kind it knows about.
+static const std::string write_semantic_token_kind(const std::string& key, const std::string& noun, const std::vector<std::string>& names, const std::string& display) {
+    std::ostringstream ss;
+    ss << "    \"" << key << "\": [";
+    for (size_t i = 0; i < names.size(); i++) {
+        ss << (i > 0 ? "," : "") << std::endl;
+        ss << "      {" << std::endl;
+        ss << "        \"id\": \"" << json_escape(names[i]) << "\"," << std::endl;
+        ss << "        \"description\": \"" << json_escape(names[i]) << ' ' << noun << " of the " << json_escape(display) << " style sheets\"" << std::endl;
+        ss << "      }";
+    }
+    if (names.size() > 0) ss << std::endl << "    ";
+    ss << "]," << std::endl;
+    return ss.str();
+}
+
 static const std::string write_package(const vscode::Extension& extension) {
     const std::string id = vscode::extension_id(extension.name);
     const std::string display = extension.display.size() > 0 ? extension.display : capitalize(extension.name);
@@ -95,25 +120,31 @@ static const std::string write_package(const vscode::Extension& extension) {
     if (!first_grammar) ss << std::endl << "    ";
     ss << "]," << std::endl;
 
+    // The types and modifiers of the style sheets are declared, so the active
+    // theme can color them and the editor reports them in the inspector
+    std::vector<std::string> token_types;
+    std::vector<std::string> token_modifiers;
+    for (const auto& language : extension.languages) {
+        for (const auto& type : language.style.types) push_unique(token_types, type.name);
+        for (const auto& modifier : language.style.modifiers) push_unique(token_modifiers, modifier.name);
+    }
+    ss << write_semantic_token_kind("semanticTokenTypes", "token", token_types, display);
+    ss << write_semantic_token_kind("semanticTokenModifiers", "modifier", token_modifiers, display);
+
     // No theme is exported: the colors are defaults of the semantic token colors,
     // so a theme that defines a type or a modifier keeps its own colors
     ss << "    \"configurationDefaults\": {" << std::endl;
-    ss << "      \"editor.semanticHighlighting.enabled\": true," << std::endl;
+    for (const auto& language : extension.languages) {
+        if (!language.parser || language.style.types.size() == 0) continue;
+        ss << "      \"[" << json_escape(language.name) << "]\": { \"editor.semanticHighlighting.enabled\": true }," << std::endl;
+    }
     ss << "      \"editor.semanticTokenColorCustomizations\": {" << std::endl;
     ss << "        \"rules\": {";
     std::vector<std::string> selectors;
     bool first = true;
     for (const auto& language : extension.languages) {
         for (const auto& rule : lss::semantic_colors(language.style)) {
-            bool duplicate = false;
-            for (const auto& it : selectors) {
-                if (it == rule.selector) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (duplicate) continue;
-            selectors.push_back(rule.selector);
+            if (!push_unique(selectors, rule.selector)) continue;
             ss << (first ? "" : ",") << std::endl;
             first = false;
             ss << "          \"" << json_escape(rule.selector) << "\": " << rule.value;

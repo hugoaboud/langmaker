@@ -40,9 +40,13 @@ Entry:
   })
 
 
-// a ruleset is an alias for a union of rules: the first one that
-// resolves all of its required props is built
-Value<Number, Flag, Words>
+// a ruleset is an alias for a union of rules: the first one whose selector is
+// found in the node is built
+Value<
+  Number: number
+  Flag: flag
+  Words: words
+>
 
 
 Pair:

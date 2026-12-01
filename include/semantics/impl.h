@@ -613,10 +613,13 @@ namespace smt {
         Unions
     */
 
+    // A ruleset case is picked by a selector, not by its fields: the rule is
+    // built from the node passed to the ruleset, the selector only has to be
+    // found in it. An empty path is that node itself, so the case is a default.
     template <typename T, typename Node, typename... F>
-    inline void try_bind(Node& self, const CSTNode& cst, const std::string& input, const std::tuple<F...>& fields, bool& matched) {
+    inline void try_bind(Node& self, const CSTNode& cst, const std::string& input, const Path& path, const std::tuple<F...>& fields, bool& matched) {
         if (matched) return;
-        if (!match_fields(cst, fields)) return;
+        if (select(cst, path) == nullptr) return;
         self.node = new T(cst, input);
         matched = true;
     }
@@ -636,6 +639,16 @@ namespace smt {
 #define _SMT_P1(RULE, INDEX) smt::Path{ { {RULE, INDEX} }, 1 }
 #define _SMT_P2(R1, I1, R2, I2) smt::Path{ { {R1, I1}, {R2, I2} }, 2 }
 #define _SMT_P3(R1, I1, R2, I2, R3, I3) smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3} }, 3 }
+#define _SMT_P4(R1, I1, R2, I2, R3, I3, R4, I4) \
+    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4} }, 4 }
+#define _SMT_P5(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5) \
+    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5} }, 5 }
+#define _SMT_P6(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6) \
+    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6} }, 6 }
+#define _SMT_P7(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6, R7, I7) \
+    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6}, {R7, I7} }, 7 }
+#define _SMT_P8(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6, R7, I7, R8, I8) \
+    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6}, {R7, I7}, {R8, I8} }, 8 }
 
 #define _SMT_ALT(PATH) smt::Alt{ PATH }
 #define _SMT_ALT_SHAPE(PATH, SHAPE, SIZE) smt::Alt{ PATH, SHAPE, SIZE }
@@ -763,7 +776,7 @@ namespace smt {
         smt::children_fields(*this, FIELDS, out); \
     }
 
-#define _SMT_CASE(RULE, FIELDS) smt::try_bind<RULE>(*this, cst, input, FIELDS, _matched);
+#define _SMT_CASE(RULE, PATH, FIELDS) smt::try_bind<RULE>(*this, cst, input, PATH, FIELDS, _matched);
 
 #define _SMT_UNION(NAME, ...) \
     NAME::NAME(const CSTNode& cst, const std::string& input): ASTNode(cst) { \

@@ -2,14 +2,21 @@
     color: #0088bb
 }
 
-#identifier {
+#string {
     color: #bb8800
+}
+
+#identifier {
+    color: #89dd70
 }
 
 syntax {
     type_kw: keyword
+    namespace_kw: keyword
 }
 
 semantics {
-    Literal: identifier
+    Literal: string
+    Namespace.Identifier: identifier
+    Type.Identifier: identifier
 }

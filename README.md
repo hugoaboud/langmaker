@@ -258,6 +258,7 @@ The extension is named after the project, published as its manifest says (`versi
 
 - semantic highlighting for everything the language can name. `semantics` assignments style AST nodes, `syntax` assignments style CST nodes, and both accept a selector with parents;
 - syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
+- the types and modifiers of the LSS declared as semantic token types (`semanticTokenTypes` and `semanticTokenModifiers`), so a theme can color them, and `editor.semanticHighlighting.enabled` for each parsed language;
 - the colors of the types and modifiers as defaults of `editor.semanticTokenColorCustomizations`. No theme is exported: a color of the LSS is used only where the theme of the user does not define that type or modifier.
 
 ```sh
@@ -324,7 +325,7 @@ ERROR: Failed parsing EBNF.
 
 #### Diagnosing highlighting
 
-Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a document is opened, so a file is first colored by the grammar and then re-colored by the parser. A semantic token whose type the active theme does not color is painted with the editor's plain foreground, which looks like the highlighting is lost.
+Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a document is opened, so a file is first colored by the grammar and then re-colored by the parser. A semantic token whose type the active theme does not color is painted with the color the LSS declares, since the extension contributes those colors as defaults.
 
 To see what is going on, open the **Output** panel and pick the channel named after the language (`mylang`). The extension logs, for each activation:
 
@@ -599,13 +600,26 @@ Cat:
   name = text_of()
 Dog:
   name = text_of()
-Animal<Cat, Dog>
+
+# one line per alternative, picked by its selector
+Animal<
+    Cat: 1.cat_decl
+    Dog: 1.dog_decl
+>
 
 [Zoo]:
-  animals[] = #Animal()
+  animals[] = #Animal(animal)
 ```
 
-The AST node is the rule itself, a Ruleset is only an alias for a union type.
+The AST node is the rule itself, a Ruleset is only an alias for a union type. Every
+alternative is written on its own line between `<` and `>`, and the selector after
+the `:` is applied to the node passed to the ruleset. Alternatives are tried in
+declaration order: the first whose selector is found in that node is built, and the
+rule is built from that same node.
+
+A rule without a selector has an empty selector, which picks the node itself and
+makes the alternative a default. Put it last, since nothing below it is ever
+reached.
 
 #### Example
 

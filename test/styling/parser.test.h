@@ -29,7 +29,9 @@ static const std::string LSS_GSF =
     "Entry:\n"
     "  key = text_of(key)\n"
     "  value = #Choice(flag)\n"
-    "Choice<Flag>\n"
+    "Choice<\n"
+    " Flag: flag\n"
+    ">\n"
     "Flag:\n"
     "  raw = text_of(flag)\n";
 

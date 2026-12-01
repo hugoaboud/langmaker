@@ -260,12 +260,31 @@ static const semantics::Rule get_rule(const CSTNode& cst, const std::string& inp
     };
 }
 
-static const semantics::Ruleset get_ruleset(const CSTNode& cst, const std::string& input) {
-    std::vector<std::string> rules;
+static const semantics::RulesetRule get_ruleset_rule(const CSTNode& cst, const std::string& input) {
+    const CSTNode* selector = find_rule(cst, "selector");
 
-    rules.push_back(_SMT_TEXT(cst, {nullptr, 4}));
-    _SMT_EACH(cst, group, {nullptr, 5}) {
-        rules.push_back(_SMT_TEXT(*group, {nullptr, 3}));
+    return {
+        .name = _SMT_TEXT(cst, {nullptr, 0}),
+        .selector = selector == nullptr ? semantics::Selector{} : get_selector(*selector, input)
+    };
+}
+
+static void collect_ruleset_rules(const CSTNode& node, const std::string& input, std::vector<semantics::RulesetRule>& out) {
+    if (node.rule == "ruleset_rule") {
+        out.push_back(get_ruleset_rule(node, input));
+        return;
+    }
+    if (node.kind == CSTNode::Kind::RULE) return;
+    for (const auto& it : node.children) {
+        collect_ruleset_rules(it, input, out);
+    }
+}
+
+static const semantics::Ruleset get_ruleset(const CSTNode& cst, const std::string& input) {
+    std::vector<semantics::RulesetRule> rules;
+
+    for (const auto& it : cst.children) {
+        collect_ruleset_rules(it, input, rules);
     }
 
     return {
@@ -324,6 +343,18 @@ static semantics::res_t::Code check_selector(const syntax::Schema& syntax, diag:
 
     ast_error(errors, "Invalid CST term '" + std::to_string((uint16_t) term.index) + "'");
     return semantics::res_t::Code::INVALID_CST_TERM;
+}
+
+// A ruleset is built from unknown cst nodes, so only the rule names of its
+// selectors can be checked.
+static semantics::res_t::Code check_unrooted_selector(const syntax::Schema& syntax, diag::Errors& errors, const semantics::Selector& selector) {
+    for (const auto& term : selector.terms) {
+        if (term.parent || term.rule.size() == 0) continue;
+        if (has_cst_rule(syntax, term.rule)) continue;
+        ast_error(errors, "Invalid CST rule '" + term.rule + "'");
+        return semantics::res_t::Code::INVALID_CST_RULE;
+    }
+    return semantics::res_t::Code::OK;
 }
 
 static semantics::res_t::Code check_shaper(const syntax::Schema& syntax, diag::Errors& errors, const semantics::Shaper& shaper, const bool rooted) {
@@ -389,10 +420,13 @@ static semantics::res_t::Code check_schema(const syntax::Schema& syntax, diag::E
 
     for (const auto& item : schema.rules) {
         if (item.index() == 1) {
-            for (const auto& name : std::get<semantics::Ruleset>(item).rules) {
-                if (names.count(name) > 0) continue;
-                ast_error(errors, "Missing AST rule '" + name + "'");
-                return semantics::res_t::Code::MISSING_RULE;
+            for (const auto& rule : std::get<semantics::Ruleset>(item).rules) {
+                if (names.count(rule.name) == 0) {
+                    ast_error(errors, "Missing AST rule '" + rule.name + "'");
+                    return semantics::res_t::Code::MISSING_RULE;
+                }
+                auto code = check_unrooted_selector(syntax, errors, rule.selector);
+                if (code != semantics::res_t::Code::OK) return code;
             }
             continue;
         }

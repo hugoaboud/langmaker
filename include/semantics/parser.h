@@ -181,16 +181,28 @@ namespace semantics {
     }
   };
 
-  struct Ruleset {
+  struct RulesetRule {
     const std::string name;
-    const std::vector<std::string> rules;
+    /** An empty selector picks the node the ruleset was built from. */
+    const Selector selector;
 
     std::string to_str() const {
       std::ostringstream ss;
-      ss << name << "<";
+      ss << name;
+      if (selector.terms.size() > 0) ss << ": " << selector.to_str();
+      return ss.str();
+    }
+  };
+
+  struct Ruleset {
+    const std::string name;
+    const std::vector<RulesetRule> rules;
+
+    std::string to_str() const {
+      std::ostringstream ss;
+      ss << name << "<" << std::endl;
       for (const auto& it : rules) {
-        ss << it;
-        if (&it != &rules.back()) ss << ", ";
+        ss << "  " << it.to_str() << std::endl;
       }
       ss << ">" << std::endl;
       return ss.str();
