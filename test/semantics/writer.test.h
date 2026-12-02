@@ -38,16 +38,16 @@ static const std::string WRITER_GSF =
     "  Words: words\n"
     ">\n"
     "Number:\n"
-    "  digits = text_of(number)\n"
-    "  value = value_of(number)\n"
+    "  digits = text_of()\n"
+    "  value = value_of()\n"
     "Flag:\n"
-    "  raw = text_of(flag)\n"
+    "  raw = text_of()\n"
     "  state = choice({\n"
     "    on: 0\n"
     "    off: 2\n"
     "  })\n"
     "Words:\n"
-    "  raw = text_of(words)\n"
+    "  raw = text_of()\n"
     "  second? = text_of(1.3)\n";
 
 static const std::string CHECK_GSF =
@@ -140,7 +140,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             qb_assert(contains(header, "bool debug = false;"))
             qb_assert(contains(header, "Text key = {};"))
             qb_assert(contains(header, "int index = 0x0;"))
-            qb_assert(contains(header, "mylang::Value* value = nullptr;"))
+            qb_assert(contains(header, "mylang::Value value = {};"))
             qb_assert(contains(header, "Text raw = {};"))
 
             delete syntax.schema;
@@ -206,11 +206,12 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.header, "struct Value : public ASTNode {"))
-            qb_assert(contains(semantics.header, "std::variant<Number*, Flag*, Words*> node;"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(Number, _SMT_P1(\"number\", 0), _fields_Number)"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(Flag, _SMT_P1(\"flag\", 0), _fields_Flag)"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(Words, _SMT_P1(\"words\", 0), _fields_Words)"))
+            // a ruleset is a typedef of a variant, and no node of its own
+            qb_assert(contains(semantics.header, "typedef std::variant<Number*, Flag*, Words*> Value;"))
+            qb_assert(!contains(semantics.header, "struct Value"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P1(\"number\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P1(\"flag\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Words, _SMT_P1(\"words\", 0))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -232,6 +233,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 ">\n"
                 "Number:\n"
                 "  raw = text_of()\n"
+                "  first = text_of(0)\n"
                 "Flag:\n"
                 "  raw = text_of()\n"
             );
@@ -240,9 +242,11 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.header, "std::variant<Number*, Flag*> node;"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(Number, _SMT_P1(\"number\", 0), _fields_Number)"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(Flag, _SMT_P1(\"flag\", 0), _fields_Flag)"))
+            qb_assert(contains(semantics.header, "typedef std::variant<Number*, Flag*> Value;"))
+            qb_assert(!contains(semantics.header, "struct Value"))
+            qb_assert(!contains(semantics.cpp, "Value::Value"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P1(\"number\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P1(\"flag\", 0))"))
 
             auto status = compile("mylang", syntax, semantics);
             qb_assert(status == 0)
@@ -250,6 +254,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             auto number = run("age : 42\n");
             qb_assert(contains(number, "Number{"))
             qb_assert(contains(number, "raw: '42'"))
+            // the rule is built from the node the case selector mapped: `0` is
+            // the first digit of the number, not the number the value node holds
+            qb_assert(contains(number, "first: '4'"))
 
             auto flag = run("state : on\n");
             qb_assert(contains(flag, "Flag{"))

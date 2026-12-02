@@ -33,13 +33,14 @@ A C++ tool for building language toolkits.
       - [Value Of](#value-of)
       - [Exists](#exists)
       - [Choice](#choice)
-      - [Ref](#ref)
       - [Rule](#rule)
+      - [Ref](#ref)
     - [Variants](#variants)
     - [Shapers](#shapers)
     - [Rulesets](#rulesets)
     - [Example](#example)
   - [Styling: Langmaker Styling Sheet (LSS)](#styling-langmaker-styling-sheet-lss)
+  - [Spec: Langmaker Spec (LSPEC)](#spec-langmaker-spec-lspec)
     - [Declarations](#declarations)
     - [Output](#output)
     - [Meta grammar extension](#meta-grammar-extension)
@@ -706,11 +707,12 @@ Animal<
   animals[] = #Animal(animal)
 ```
 
-The AST node is the rule itself, a Ruleset is only an alias for a union type. Every
-alternative is written on its own line between `<` and `>`, and the selector after
-the `:` is applied to the node passed to the ruleset. Alternatives are tried in
-declaration order: the first whose selector is found in that node is built, and the
-rule is built from that same node.
+The AST node is the rule itself: a Ruleset is only an alias for a union type, and
+no node of its own. Every alternative is written on its own line between `<` and
+`>`, and the selector after the `:` is applied to the node passed to the ruleset.
+Alternatives are tried in declaration order: the first whose selector is found in
+that node is built, and the rule is built from the node that selector maps, so the
+selectors of the rule start at that node.
 
 A rule without a selector has an empty selector, which picks the node itself and
 makes the alternative a default. Put it last, since nothing below it is ever
@@ -805,6 +807,10 @@ There are 3 types of terms:
 - `assignments`: Assignment of token types and modifiers to ast or regex selectors
 
 Lines that start with `//` are comments.
+
+### Spec: Langmaker Spec (LSPEC)
+
+LSPEC allows declaring unit tests which validate a syntax.
 
 #### Declarations
 

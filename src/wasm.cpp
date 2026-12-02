@@ -2,6 +2,7 @@
 #include <cctype>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 #include "semantics/parser.h"
@@ -60,6 +61,23 @@ static const std::string prop_enum_type(const std::string& rule, const semantics
     return rule + capitalize(prop.key) + "Enum";
 }
 
+static std::unordered_set<std::string> ruleset_names(const semantics::Schema* schema) {
+    std::unordered_set<std::string> names;
+    if (schema == nullptr) return names;
+    for (const auto& rule : schema->rules) {
+        if (rule.index() != 1) continue;
+        names.insert(std::get<semantics::Ruleset>(rule).name);
+    }
+    return names;
+}
+
+// a ruleset is a variant of its rules, so a prop that names one holds that
+// variant itself, and not a pointer to a node
+static bool is_ruleset_prop(const std::unordered_set<std::string>& rulesets, const semantics::Prop& prop) {
+    if (prop_kind(prop) != Kind::RULE) return false;
+    return rulesets.count(prop_rule(prop).rule) > 0;
+}
+
 // TS type of a single (not list nor map) prop
 static const std::string ts_prop_type(const std::string& rule, const semantics::Prop& prop) {
     switch (prop_kind(prop)) {
@@ -87,22 +105,25 @@ static const std::string ts_element_type(const semantics::Prop& prop) {
 }
 
 // C++ type of a list or map element; booleans and enums are passed as numbers
-static const std::string cpp_element_type(const std::string& langname, const semantics::Prop& prop) {
+static const std::string cpp_element_type(const std::string& langname, const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     switch (prop_kind(prop)) {
         case Kind::TEXT: return "std::string";
         case Kind::VALUE: return "int";
         case Kind::EXISTS: return "int";
         case Kind::CHOICE: return "int";
-        case Kind::RULE: return langname + "::" + prop_rule(prop).rule + '*';
+        case Kind::RULE: {
+            const std::string rule = langname + "::" + prop_rule(prop).rule;
+            return is_ruleset_prop(rulesets, prop) ? rule : rule + '*';
+        }
         case Kind::REF: return "ASTNode*";
     }
     return "int";
 }
 
-static const std::string cpp_element_default(const semantics::Prop& prop) {
+static const std::string cpp_element_default(const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     switch (prop_kind(prop)) {
         case Kind::TEXT: return "\"\"";
-        case Kind::RULE: return "nullptr";
+        case Kind::RULE: return is_ruleset_prop(rulesets, prop) ? "{}" : "nullptr";
         case Kind::REF: return "nullptr";
         default: return "0";
     }
@@ -123,7 +144,7 @@ static const std::string accessor_name(const std::string& langname, const std::s
     return langname + '_' + lower(rule) + '_' + suffix;
 }
 
-static const std::string write_accessor(const std::string& ast_ns, const std::string& rule_name, const semantics::Prop& prop) {
+static const std::string write_accessor(const std::string& ast_ns, const std::string& rule_name, const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     std::ostringstream ss;
     const std::string node = "const " + ast_ns + "::" + rule_name + "& node";
     const std::string fn = accessor_name(ast_ns, rule_name, prop.key);
@@ -134,7 +155,7 @@ static const std::string write_accessor(const std::string& ast_ns, const std::st
                 ss << "auto " << fn << '(' << node << ") { return node." << prop.key << "; }" << std::endl;
                 break;
             }
-            const std::string element = cpp_element_type(ast_ns, prop);
+            const std::string element = cpp_element_type(ast_ns, prop, rulesets);
             ss << "std::vector<" << element << "> " << fn << '(' << node << ") {" << std::endl;
             ss << "  std::vector<" << element << "> out;" << std::endl;
             ss << "  for (const auto& it : node." << prop.key << ") out.push_back(it);" << std::endl;
@@ -143,7 +164,7 @@ static const std::string write_accessor(const std::string& ast_ns, const std::st
             break;
         }
         case semantics::Prop::MAP: {
-            const std::string element = cpp_element_type(ast_ns, prop);
+            const std::string element = cpp_element_type(ast_ns, prop, rulesets);
             ss << "std::vector<std::string> " << fn << "_keys(" << node << ") {" << std::endl;
             ss << "  std::vector<std::string> out;" << std::endl;
             ss << "  for (const auto& it : node." << prop.key << ") out.push_back(it.first);" << std::endl;
@@ -151,7 +172,7 @@ static const std::string write_accessor(const std::string& ast_ns, const std::st
             ss << '}' << std::endl;
             ss << element << ' ' << fn << "_at(" << node << ", const std::string& key) {" << std::endl;
             ss << "  const auto it = node." << prop.key << ".find(key);" << std::endl;
-            ss << "  if (it == node." << prop.key << ".end()) return " << cpp_element_default(prop) << ';' << std::endl;
+            ss << "  if (it == node." << prop.key << ".end()) return " << cpp_element_default(prop, rulesets) << ';' << std::endl;
             ss << "  return it->second;" << std::endl;
             ss << '}' << std::endl;
             break;
@@ -173,7 +194,7 @@ static const std::string write_ruleset_accessors(const std::string& ast_ns, cons
     const std::string node = "const " + ast_ns + "::" + ruleset.name + "& node";
 
     ss << "std::string " << accessor_name(ast_ns, ruleset.name, "kind") << '(' << node << ") {" << std::endl;
-    ss << "  switch (node.node.index()) {" << std::endl;
+    ss << "  switch (node.index()) {" << std::endl;
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
         ss << "    case " << i << ": return \"" << ruleset.rules[i].name << "\";" << std::endl;
     }
@@ -184,7 +205,7 @@ static const std::string write_ruleset_accessors(const std::string& ast_ns, cons
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
         const std::string& rule = ruleset.rules[i].name;
         ss << ast_ns << "::" << rule << "* " << accessor_name(ast_ns, ruleset.name, "as_" + lower(rule)) << '(' << node << ") {" << std::endl;
-        ss << "  const auto* it = std::get_if<" << i << ">(&node.node);" << std::endl;
+        ss << "  const auto* it = std::get_if<" << i << ">(&node);" << std::endl;
         ss << "  return it == nullptr ? nullptr : *it;" << std::endl;
         ss << '}' << std::endl;
     }
@@ -199,6 +220,7 @@ static const std::string write_bindings(const std::string& langname, const seman
     const std::string ast_ns = config.ast_ns.size() > 0 ? config.ast_ns : langname;
     static const std::vector<std::variant<semantics::Rule, semantics::Ruleset>> no_rules = {};
     const auto& rules = schema == nullptr ? no_rules : schema->rules;
+    const auto rulesets = ruleset_names(schema);
 
     std::ostringstream ss;
     ss << "/* Generated by langmaker from the GSF definition. Do not edit. */" << std::endl;
@@ -430,7 +452,7 @@ static const std::string write_bindings(const std::string& langname, const seman
                 const auto& it2 = prop.second;
                 if (it2.cardinality == semantics::Prop::MAP) {
                     ss << "    .function(\"" << it2.key << "Keys\", &" << accessor_name(ast_ns, it.name, it2.key + "_keys") << ')' << std::endl;
-                    if (is_node_kind(prop_kind(it2))) {
+                    if (is_node_kind(prop_kind(it2)) && !is_ruleset_prop(rulesets, it2)) {
                         ss << "    .function(\"" << it2.key << "At\", &" << accessor_name(ast_ns, it.name, it2.key + "_at") << ", allow_raw_pointers())" << std::endl;
                     }
                     else {
@@ -443,6 +465,11 @@ static const std::string write_bindings(const std::string& langname, const seman
                     continue;
                 }
                 if (is_node_kind(prop_kind(it2))) {
+                    // a ruleset is a variant held as it is, so it is no raw pointer
+                    if (is_ruleset_prop(rulesets, it2)) {
+                        ss << "    .function(\"" << it2.key << "\", &" << accessor_name(ast_ns, it.name, it2.key) << ')' << std::endl;
+                        continue;
+                    }
                     ss << "    .function(\"" << it2.key << "\", &" << accessor_name(ast_ns, it.name, it2.key) << ", allow_raw_pointers())" << std::endl;
                     continue;
                 }
@@ -453,8 +480,10 @@ static const std::string write_bindings(const std::string& langname, const seman
             continue;
         }
 
+        // a ruleset is a variant of its rules and no node: it is registered
+        // with the accessors that tell a case from the others
         const auto& it = std::get<semantics::Ruleset>(rule);
-        ss << "  class_<" << ast_ns << "::" << it.name << ", base<ASTNode>>(\"" << it.name << "\")" << std::endl;
+        ss << "  class_<" << ast_ns << "::" << it.name << ">(\"" << it.name << "\")" << std::endl;
         ss << "    .function(\"kind\", &" << accessor_name(ast_ns, it.name, "kind") << ')' << std::endl;
         for (const auto& alt : it.rules) {
             ss << "    .function(\"as" << capitalize(alt.name) << "\", &" << accessor_name(ast_ns, it.name, "as_" + lower(alt.name)) << ", allow_raw_pointers())" << std::endl;
@@ -471,7 +500,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         const auto& it = prop.second;
         if (it.cardinality == semantics::Prop::MAP) {
             ss << "    .function(\"" << it.key << "Keys\", &" << accessor_name(ast_ns, schema->root->name, it.key + "_keys") << ')' << std::endl;
-            if (is_node_kind(prop_kind(it))) {
+            if (is_node_kind(prop_kind(it)) && !is_ruleset_prop(rulesets, it)) {
                 ss << "    .function(\"" << it.key << "At\", &" << accessor_name(ast_ns, schema->root->name, it.key + "_at") << ", allow_raw_pointers())" << std::endl;
             }
             else {
@@ -484,6 +513,10 @@ static const std::string write_bindings(const std::string& langname, const seman
             continue;
         }
         if (is_node_kind(prop_kind(it))) {
+            if (is_ruleset_prop(rulesets, it)) {
+                ss << "    .function(\"" << it.key << "\", &" << accessor_name(ast_ns, schema->root->name, it.key) << ')' << std::endl;
+                continue;
+            }
             ss << "    .function(\"" << it.key << "\", &" << accessor_name(ast_ns, schema->root->name, it.key) << ", allow_raw_pointers())" << std::endl;
             continue;
         }
@@ -508,22 +541,28 @@ static const std::string write_bindings(const std::string& langname, const seman
     Typescript
 */
 
-static const std::string write_ts_node(const semantics::Rule& rule) {
+static const std::string write_ts_node(const semantics::Rule& rule, const std::unordered_set<std::string>& rulesets) {
     std::ostringstream ss;
     ss << "export interface " << rule.name << " extends ASTNode {" << std::endl;
     for (const auto& prop : rule.props) {
         const auto& it = prop.second;
         if (it.cardinality == semantics::Prop::MAP) {
             ss << "  " << it.key << "Keys(): Vector<string>;" << std::endl;
-            ss << "  " << it.key << "At(key: string): " << ts_element_type(it) << (prop_kind(it) == Kind::RULE ? " | null" : "") << ';' << std::endl;
+            const bool nullable = prop_kind(it) == Kind::RULE && !is_ruleset_prop(rulesets, it);
+            ss << "  " << it.key << "At(key: string): " << ts_element_type(it) << (nullable ? " | null" : "") << ';' << std::endl;
             continue;
         }
         if (it.cardinality == semantics::Prop::LIST) {
             ss << "  " << it.key << "(): Vector<" << ts_element_type(it) << ">;" << std::endl;
             continue;
         }
-        if (is_node_kind(prop_kind(it))) {
+        if (is_node_kind(prop_kind(it)) && !is_ruleset_prop(rulesets, it)) {
             ss << "  " << it.key << "(): " << ts_prop_type(rule.name, it) << " | null;" << std::endl;
+            continue;
+        }
+        if (is_ruleset_prop(rulesets, it)) {
+            // a ruleset is a variant of its rules, and no node of its own
+            ss << "  " << it.key << "(): " << ts_element_type(it) << ';' << std::endl;
             continue;
         }
         ss << "  " << it.key << ": " << ts_prop_type(rule.name, it) << ';' << std::endl;
@@ -534,7 +573,8 @@ static const std::string write_ts_node(const semantics::Rule& rule) {
 
 static const std::string write_ts_ruleset(const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
-    ss << "export interface " << ruleset.name << " extends ASTNode {" << std::endl;
+    // a ruleset is a variant of its rules, not a node: it has no AST methods
+    ss << "export interface " << ruleset.name << " {" << std::endl;
     ss << "  kind(): ";
     for (size_t i = 0; i < ruleset.rules.size(); i++) {
         if (i > 0) ss << " | ";
@@ -551,6 +591,7 @@ static const std::string write_ts_ruleset(const semantics::Ruleset& ruleset) {
 static const std::string write_ts(const std::string& langname, const semantics::Schema* schema) {
     static const std::vector<std::variant<semantics::Rule, semantics::Ruleset>> no_rules = {};
     const auto& rules = schema == nullptr ? no_rules : schema->rules;
+    const auto rulesets = ruleset_names(schema);
 
     std::ostringstream ss;
     ss << "/* Generated by langmaker from the GSF definition. Do not edit. */" << std::endl;
@@ -650,14 +691,14 @@ static const std::string write_ts(const std::string& langname, const semantics::
 
     for (const auto& rule : rules) {
         switch (rule.index()) {
-            case 0: ss << write_ts_node(std::get<semantics::Rule>(rule)); break;
+            case 0: ss << write_ts_node(std::get<semantics::Rule>(rule), rulesets); break;
             case 1: ss << write_ts_ruleset(std::get<semantics::Ruleset>(rule)); break;
         }
         ss << std::endl;
     }
     }
 
-    if (schema != nullptr) ss << write_ts_node(*schema->root) << std::endl;
+    if (schema != nullptr) ss << write_ts_node(*schema->root, rulesets) << std::endl;
 
     ss << "export interface " << capitalize(langname) << " {" << std::endl;
     if (schema != nullptr) {
@@ -690,6 +731,7 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
     }
 
     const std::string ast_ns = config.ast_ns.size() > 0 ? config.ast_ns : langname;
+    const auto rulesets = ruleset_names(&schema);
 
     // registered vectors: the element types returned by the accessors
     std::vector<std::string> vectors = {};
@@ -699,13 +741,13 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
         for (const auto& prop : rule.props) {
             const auto& it = prop.second;
             if (it.cardinality == semantics::Prop::SINGLE && !is_node_kind(prop_kind(it))) continue;
-            accessors << write_accessor(ast_ns, rule.name, it);
+            accessors << write_accessor(ast_ns, rule.name, it, rulesets);
             if (it.cardinality == semantics::Prop::MAP) {
                 vectors.push_back("std::string");
                 continue;
             }
             if (it.cardinality == semantics::Prop::LIST) {
-                vectors.push_back(cpp_element_type(ast_ns, it));
+                vectors.push_back(cpp_element_type(ast_ns, it, rulesets));
             }
         }
     };

@@ -300,23 +300,23 @@ const lss::res_t lss::build(const std::string& def) {
     std::vector<lss::Modifier> modifiers;
     std::vector<lss::Assignment> assignments;
 
-    for (const auto* decl : ast.declarations) {
-        if (decl == nullptr) continue;
-        switch (decl->node.index()) {
+    // a declaration is the variant itself: the ruleset is no node of its own
+    for (const auto& decl : ast.declarations) {
+        switch (decl.index()) {
             case 0: {
-                const auto* it = std::get<lss_ast::TypeDecl*>(decl->node);
+                const auto* it = std::get<lss_ast::TypeDecl*>(decl);
                 if (it == nullptr) break;
                 types.push_back({ .name = it->name, .params = get_params(it->params) });
                 break;
             }
             case 1: {
-                const auto* it = std::get<lss_ast::ModifierDecl*>(decl->node);
+                const auto* it = std::get<lss_ast::ModifierDecl*>(decl);
                 if (it == nullptr) break;
                 modifiers.push_back({ .name = it->name, .params = get_params(it->params) });
                 break;
             }
             case 2: {
-                const auto* it = std::get<lss_ast::AssignDecl*>(decl->node);
+                const auto* it = std::get<lss_ast::AssignDecl*>(decl);
                 if (it == nullptr) break;
                 get_assignments(*it, assignments);
                 break;

@@ -40,15 +40,15 @@ static const std::string WASM_GSF =
     "  Words: words\n"
     ">\n"
     "Number:\n"
-    "  digits = text_of(number)\n"
+    "  digits = text_of()\n"
     "Flag:\n"
-    "  raw = text_of(flag)\n"
+    "  raw = text_of()\n"
     "  state = choice({\n"
     "    on: 0\n"
     "    off: 2\n"
     "  })\n"
     "Words:\n"
-    "  raw = text_of(words)\n"
+    "  raw = text_of()\n"
     "  second? = text_of(1.3)\n";
 
 // Stub of the emscripten interface, enough to type-check the generated bindings
@@ -171,7 +171,8 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.cpp, "class_<wlang::Entry, base<ASTNode>>(\"Entry\")"))
             qb_assert(wasm_contains(module.cpp, ".property(\"key\", &wlang::Entry::key)"))
             qb_assert(wasm_contains(module.cpp, ".property(\"index\", &wlang::Entry::index)"))
-            qb_assert(wasm_contains(module.cpp, ".function(\"value\", &wlang_entry_value, allow_raw_pointers())"))
+            // a ruleset is held as it is, so the accessor takes no raw pointer
+            qb_assert(wasm_contains(module.cpp, ".function(\"value\", &wlang_entry_value)"))
             qb_assert(wasm_contains(module.cpp, "auto wlang_entry_value(const wlang::Entry& node) { return node.value; }"))
         })
 
@@ -197,10 +198,12 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         })
 
         qb_test("Rulesets", {
-            qb_assert(wasm_contains(module.cpp, "class_<wlang::Value, base<ASTNode>>(\"Value\")"))
+            qb_assert(wasm_contains(module.cpp, "class_<wlang::Value>(\"Value\")"))
+            qb_assert(!wasm_contains(module.cpp, "base<ASTNode>>(\"Value\")"))
             qb_assert(wasm_contains(module.cpp, ".function(\"kind\", &wlang_value_kind)"))
             qb_assert(wasm_contains(module.cpp, ".function(\"asNumber\", &wlang_value_as_number, allow_raw_pointers())"))
             qb_assert(wasm_contains(module.cpp, "std::string wlang_value_kind(const wlang::Value& node) {"))
+            qb_assert(wasm_contains(module.cpp, "switch (node.index()) {"))
             qb_assert(wasm_contains(module.cpp, "case 1: return \"Flag\";"))
         })
 
@@ -277,7 +280,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.ts, "export interface Entry extends ASTNode {"))
             qb_assert(wasm_contains(module.ts, "key: string;"))
             qb_assert(wasm_contains(module.ts, "index: number;"))
-            qb_assert(wasm_contains(module.ts, "value(): Value | null;"))
+            qb_assert(wasm_contains(module.ts, "value(): Value;"))
             qb_assert(wasm_contains(module.ts, "second: string;"))
         })
 
@@ -290,7 +293,8 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         })
 
         qb_test("Rulesets and enums", {
-            qb_assert(wasm_contains(module.ts, "export interface Value extends ASTNode {"))
+            qb_assert(wasm_contains(module.ts, "export interface Value {"))
+            qb_assert(!wasm_contains(module.ts, "interface Value extends ASTNode"))
             qb_assert(wasm_contains(module.ts, "kind(): \"Number\" | \"Flag\" | \"Words\" | \"\";"))
             qb_assert(wasm_contains(module.ts, "asNumber(): Number | null;"))
             qb_assert(wasm_contains(module.ts, "export enum FlagStateEnum { on = 0, off = 1, NONE = 2 }"))

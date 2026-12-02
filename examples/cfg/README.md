@@ -150,15 +150,15 @@ Every property in the definition demonstrates one feature of the notation:
 | `bykey{} = {word} #Section(section)` | map property, keyed by a selector (`{word}`) |
 | `hastwo = exists(section[1])` | [`exists`](../../README.md#exists) transformer, n-th occurrence selector |
 | `name = text_of(2)` | [`text_of`](../../README.md#text-of) with a [term index](../../README.md#term-index) selector |
-| `text_of(key)`, `text_of(number)` | [rule name](../../README.md#rule-name) selector |
+| `text_of(key)` | [rule name](../../README.md#rule-name) selector |
 | `pick = #Entry(entry[1]) \| #Entry(entry)` | [variant](../../README.md#variants): the first transformer that resolves wins |
 | `pair = #Pair({ name: key  inner: { raw: value } })` | [shaper](../../README.md#shapers), including a nested one |
 | `raw = text_of(inner.raw)` | [nested terms](../../README.md#nested-terms) selector path |
 | `value = #Value(value)` | ruleset reference |
-| `digits = text_of()` | [parent](../../README.md#parent) (empty) selector |
-| `value = value_of(number)` | [`value_of`](../../README.md#value-of) transformer |
-| `state = choice({ on: flag.0  off: flag.2 })` | [`choice`](../../README.md#choice) transformer, generating an enum |
-| `second? = text_of(words.1.3)` | optional property (`?`) |
+| `digits = text_of()` | [parent](../../README.md#parent) (empty) selector, the node itself |
+| `value = value_of()` | [`value_of`](../../README.md#value-of) transformer |
+| `state = choice({ on: 0  off: 2 })` | [`choice`](../../README.md#choice) transformer, generating an enum |
+| `second? = text_of(1.3)` | optional property (`?`) |
 
 The `//` comments in the file are line comments; they are dropped from the AST.
 

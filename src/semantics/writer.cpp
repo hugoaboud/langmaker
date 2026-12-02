@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 #include "semantics/parser.h"
@@ -42,6 +43,27 @@ bool is_choice_prop(const semantics::Prop& prop) {
 
 const std::string prop_enum(const semantics::Prop& prop) {
     return capitalize(prop.key) + "Enum";
+}
+
+/*
+    Rulesets
+
+    A ruleset is a typedef of a variant of its rules, so it is no node of its own:
+    a prop that names one holds the variant itself, and not a pointer to a node.
+*/
+
+const std::unordered_set<std::string> ruleset_names(const semantics::Schema& schema) {
+    std::unordered_set<std::string> names;
+    for (const auto& rule : schema.rules) {
+        if (rule.index() != 1) continue;
+        names.insert(std::get<semantics::Ruleset>(rule).name);
+    }
+    return names;
+}
+
+bool is_ruleset_prop(const std::unordered_set<std::string>& rulesets, const semantics::Prop& prop) {
+    if (!is_rule_prop(prop)) return false;
+    return rulesets.count(std::get<semantics::RuleTransform>(first_transform(prop)).rule) > 0;
 }
 
 /*
@@ -117,14 +139,18 @@ const std::string write_header_prop_enum(const semantics::Prop& prop) {
     return ss.str();
 }
 
-const std::string write_header_prop_type(const std::string& langname, const semantics::Prop& prop) {
+const std::string write_header_prop_type(const std::string& langname, const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     std::string element = "";
     switch (first_transform(prop).index()) {
         case 0: element = "Text"; break;
         case 1: element = "int"; break;
         case 2: element = "bool"; break;
         case 3: element = prop_enum(prop); break;
-        case 4: element = langname + "::" + std::get<semantics::RuleTransform>(first_transform(prop)).rule + "*"; break;
+        case 4: {
+            const std::string& rule = std::get<semantics::RuleTransform>(first_transform(prop)).rule;
+            element = langname + "::" + rule + (is_ruleset_prop(rulesets, prop) ? "" : "*");
+            break;
+        }
         case 5: element = "ASTRef*"; break;
     }
     switch (prop.cardinality) {
@@ -135,34 +161,34 @@ const std::string write_header_prop_type(const std::string& langname, const sema
     return element;
 }
 
-const std::string write_header_prop_default(const semantics::Prop& prop) {
+const std::string write_header_prop_default(const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     if (prop.cardinality != semantics::Prop::SINGLE) return "{}";
     switch (first_transform(prop).index()) {
         case 0: return "{}";
         case 1: return "0x0";
         case 2: return "false";
         case 3: return prop_enum(prop) + "::NONE";
-        case 4: return "nullptr";
+        case 4: return is_ruleset_prop(rulesets, prop) ? "{}" : "nullptr";
         case 5: return "nullptr";
     }
     return "{}";
 }
 
-const std::string write_header_prop(const std::string& langname, const semantics::Prop& prop) {
+const std::string write_header_prop(const std::string& langname, const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     std::ostringstream ss;
-    ss << write_header_prop_type(langname, prop) << ' ' << prop.key;
-    ss << " = " << write_header_prop_default(prop) << ';' << std::endl;
+    ss << write_header_prop_type(langname, prop, rulesets) << ' ' << prop.key;
+    ss << " = " << write_header_prop_default(prop, rulesets) << ';' << std::endl;
     return ss.str();
 }
 
-const std::string write_header_rule(const std::string& langname, const semantics::Rule& rule, const bool root = false) {
+const std::string write_header_rule(const std::string& langname, const semantics::Rule& rule, const std::unordered_set<std::string>& rulesets, const bool root = false) {
     std::ostringstream ss;
     ss << "struct " << rule.name << " : public ASTNode {" << std::endl;
     for (const auto& it : rule.props) {
         ss << "  " << write_header_prop_enum(it.second);
     }
     for (const auto& it : rule.props) {
-        ss << "  " << write_header_prop(langname, it.second);
+        ss << "  " << write_header_prop(langname, it.second, rulesets);
     }
     if (root) {
         ss << std::endl;
@@ -175,29 +201,25 @@ const std::string write_header_rule(const std::string& langname, const semantics
     return ss.str();
 }
 
-const std::string write_header_ruleset(const std::string& langname, const semantics::Ruleset& ruleset) {
+const std::string write_header_ruleset(const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
-    ss << "struct " << ruleset.name << " : public ASTNode {" << std::endl;
-    ss << "  std::variant<";
+    ss << "// a ruleset is a union of rules, and no node of its own" << std::endl;
+    ss << "typedef std::variant<";
     for (const auto& it : ruleset.rules) {
         ss << it.name << '*';
         if (&it != &ruleset.rules.back()) ss << ", ";
     }
-    ss << "> node;" << std::endl;
-    ss << std::endl;
-    ss << "  __" << langname << "_NODE(" << ruleset.name << ")" << std::endl;
-    ss << "};" << std::endl;
+    ss << "> " << ruleset.name << ';' << std::endl;
     return ss.str();
 }
 
+// A ruleset is a typedef of its rules, so only the rules are declared here
 const std::string write_fwd_declarations(const semantics::Schema& schema) {
     std::ostringstream ss;
     if (schema.root.has_value()) ss << "struct " << schema.root->name << ';' << std::endl;
     for (const auto& rule : schema.rules) {
-        switch (rule.index()) {
-            case 0: ss << "struct " << std::get<semantics::Rule>(rule).name << ';' << std::endl; break;
-            case 1: ss << "struct " << std::get<semantics::Ruleset>(rule).name << ';' << std::endl; break;
-        }
+        if (rule.index() != 0) continue;
+        ss << "struct " << std::get<semantics::Rule>(rule).name << ';' << std::endl;
     }
     return ss.str();
 }
@@ -216,14 +238,17 @@ bool is_checked(const semantics::Prop& prop) {
     return true;
 }
 
-const std::string write_field_name(const semantics::Prop& prop) {
+const std::string write_field_name(const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets) {
     const bool map = prop.cardinality == semantics::Prop::MAP;
     switch (first_transform(prop).index()) {
         case 0: return map ? "_SMT_FIELD_TEXT_MAP" : "_SMT_FIELD_TEXT";
         case 1: return map ? "_SMT_FIELD_VALUE_MAP" : "_SMT_FIELD_VALUE";
         case 2: return map ? "_SMT_FIELD_BOOL_MAP" : "_SMT_FIELD_BOOL";
         case 3: return map ? "_SMT_FIELD_CHOICE_MAP" : "_SMT_FIELD_CHOICE";
-        case 4: return map ? "_SMT_FIELD_RULE_MAP" : "_SMT_FIELD_RULE";
+        case 4: {
+            if (!is_ruleset_prop(rulesets, prop)) return map ? "_SMT_FIELD_RULE_MAP" : "_SMT_FIELD_RULE";
+            return map ? "_SMT_FIELD_UNION_MAP" : "_SMT_FIELD_UNION";
+        }
         case 5: return "_SMT_FIELD_REF";
     }
     return "";
@@ -264,9 +289,9 @@ const std::string write_field_alts(const semantics::Prop& prop, std::ostringstre
     return ss.str();
 }
 
-const std::string write_field(const semantics::Rule& rule, const semantics::Prop& prop, std::ostringstream& support, uint16_t& count) {
+const std::string write_field(const std::string& langname, const semantics::Rule& rule, const semantics::Prop& prop, const std::unordered_set<std::string>& rulesets, std::ostringstream& support, uint16_t& count) {
     std::ostringstream ss;
-    ss << write_field_name(prop) << '(' << rule.name << ", " << prop.key << ", ";
+    ss << write_field_name(prop, rulesets) << '(' << rule.name << ", " << prop.key << ", ";
     if (is_rule_prop(prop)) {
         ss << std::get<semantics::RuleTransform>(first_transform(prop)).rule << ", ";
     }
@@ -298,7 +323,7 @@ const std::string write_labels(const semantics::Prop& prop) {
     return ss.str();
 }
 
-const std::string write_fields(const semantics::Rule& rule, std::ostringstream& support, uint16_t& count) {
+const std::string write_fields(const std::string& langname, const semantics::Rule& rule, const std::unordered_set<std::string>& rulesets, std::ostringstream& support, uint16_t& count) {
     std::ostringstream ss;
     for (const auto& it : rule.props) {
         ss << write_labels(it.second);
@@ -308,7 +333,7 @@ const std::string write_fields(const semantics::Rule& rule, std::ostringstream& 
     for (const auto& it : rule.props) {
         if (!first) ss << ',' << std::endl;
         first = false;
-        ss << "  " << pad(write_field(rule, it.second, support, count), "  ", "  ");
+        ss << "  " << pad(write_field(langname, rule, it.second, rulesets, support, count), "  ", "  ");
     }
     ss << std::endl << ");" << std::endl;
     return ss.str();
@@ -334,11 +359,13 @@ const std::string write_node(const semantics::Rule& rule, const semantics::write
     return ss.str();
 }
 
-const std::string write_union(const semantics::Ruleset& ruleset) {
+// A ruleset is no node: its builder lives in `smt::Ruleset`, outside the
+// language namespace, so the rules it builds are named in full.
+const std::string write_union(const std::string& langname, const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
-    ss << "_SMT_UNION(" << ruleset.name << ',';
+    ss << "_SMT_UNION(" << langname << "::" << ruleset.name << ',';
     for (const auto& it : ruleset.rules) {
-        ss << std::endl << "  _SMT_CASE(" << it.name << ", " << write_path(it.selector) << ", _fields_" << it.name << ')';
+        ss << std::endl << "  _SMT_CASE(" << langname << "::" << it.name << ", " << write_path(it.selector) << ')';
     }
     ss << std::endl << ')' << std::endl;
     return ss.str();
@@ -355,6 +382,8 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
     std::ostringstream ss;
     uint16_t count = 0;
 
+    const auto rulesets = ruleset_names(schema);
+
     std::vector<const semantics::Rule*> rules;
     for (const auto& rule : schema.rules) {
         if (rule.index() != 0) continue;
@@ -364,19 +393,22 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
 
     std::ostringstream nodes;
     for (const auto* rule : rules) {
-        nodes << write_fields(*rule, support, count) << std::endl;
+        nodes << write_fields(langname, *rule, rulesets, support, count) << std::endl;
         nodes << pad(write_node(*rule, config, rule == &grammar_rule), "  ", "  ") << std::endl;
     }
 
+    // the builder of a ruleset comes before the nodes that hold one
+    std::ostringstream unions;
     for (const auto& rule : schema.rules) {
         if (rule.index() != 1) continue;
-        nodes << pad(write_union(std::get<semantics::Ruleset>(rule)), "  ", "  ") << std::endl;
+        unions << write_union(langname, std::get<semantics::Ruleset>(rule)) << std::endl;
     }
 
     ss << "#include \"" << (config.header_path.size() > 0 ? config.header_path : langname + ".h") << '"' << std::endl;
     ss << "#include \"util/string.h\"" << std::endl;
     ss << "#include \"semantics/impl.h\"" << std::endl;
     ss << std::endl;
+    ss << unions.str();
     ss << "namespace " << langname << " {" << std::endl;
     ss << std::endl;
     ss << support.str();
@@ -433,6 +465,7 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     }
 
     auto& grammar_rule = *res.schema->root;
+    const auto rulesets = ruleset_names(*res.schema);
 
     // HEADER
 
@@ -471,15 +504,20 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     header << pad(write_fwd_declarations(*res.schema), "  ", "  ");
     header << std::endl;
 
-    // > rules
+    // > rulesets, before the rules that may hold one
     for (const auto& rule : res.schema->rules) {
-        switch (rule.index()) {
-            case 0: header << pad(write_header_rule(langname, std::get<semantics::Rule>(rule)), "  ", "  "); break;
-            case 1: header << pad(write_header_ruleset(langname, std::get<semantics::Ruleset>(rule)), "  ", "  "); break;
-        }
+        if (rule.index() != 1) continue;
+        header << pad(write_header_ruleset(std::get<semantics::Ruleset>(rule)), "  ", "  ");
         header << std::endl;
     }
-    header << pad(write_header_rule(langname, grammar_rule, true), "  ", "  ");
+
+    // > rules
+    for (const auto& rule : res.schema->rules) {
+        if (rule.index() != 0) continue;
+        header << pad(write_header_rule(langname, std::get<semantics::Rule>(rule), rulesets), "  ", "  ");
+        header << std::endl;
+    }
+    header << pad(write_header_rule(langname, grammar_rule, rulesets, true), "  ", "  ");
     header << std::endl;
 
     // > build

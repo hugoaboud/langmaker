@@ -12,7 +12,7 @@ Namespace:
 
 Type:
   name = #Identifier(name)
-  def? = #TypeDef(1.type_decl.3.type_def)
+  def? = #TypeDef(3.type_def)
 
 TypeDef<
   Literal: literal

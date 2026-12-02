@@ -231,6 +231,19 @@ namespace smt {
     }
 
     /*
+        Rulesets
+
+        A ruleset is a union of rules and no node of its own: `Field`s hold the
+        variant itself. The cases are built by the language, which knows the cst
+        selector of each one, so `build` is defined per ruleset by generated code.
+    */
+
+    template <typename U>
+    struct Ruleset {
+        static U build(const CSTNode& cst, ASTSource& source);
+    };
+
+    /*
         Kind of value a generated field holds
     */
 
@@ -240,6 +253,8 @@ namespace smt {
     struct BoolKind { using type = bool; };
     template <typename E> struct ChoiceKind { using type = E; };
     template <typename T> struct RuleKind { using type = T*; };
+    /** A ruleset: a variant of its rules, held as it is, with no node of its own. */
+    template <typename U> struct UnionKind { using type = U; };
 
     template <typename K> struct is_rule_kind : std::false_type {};
     template <typename T> struct is_rule_kind<RuleKind<T>> : std::true_type {};
@@ -359,6 +374,11 @@ namespace smt {
         return new T(shaped, source);
     }
 
+    template <typename M, typename U>
+    inline U take(const Field<M, UnionKind<U>>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
+        return Ruleset<U>::build(node, source);
+    }
+
     /*
         Field builders
     */
@@ -441,6 +461,11 @@ namespace smt {
         Field releasers
     */
 
+    template <typename U>
+    inline void free_ruleset(U& value) {
+        std::visit([](auto* it) { delete it; }, value);
+    }
+
     template <typename Self, typename M, typename K>
     inline void free_field(Self& self, const Field<M, K>& field) {
         if constexpr (is_rule_kind<K>::value || is_ref_kind<K>::value) {
@@ -455,6 +480,21 @@ namespace smt {
             else {
                 delete value;
             }
+        }
+    }
+
+    template <typename Self, typename M, typename U>
+    inline void free_field(Self& self, const Field<M, UnionKind<U>>& field) {
+        constexpr uint8_t card = card_of<M>::value;
+        auto& value = self.*(field.member);
+        if constexpr (card == 0x1) {
+            for (auto& it : value) free_ruleset(it);
+        }
+        else if constexpr (card == 0x2) {
+            for (auto& it : value) free_ruleset(it.second);
+        }
+        else {
+            free_ruleset(value);
         }
     }
 
@@ -490,6 +530,11 @@ namespace smt {
     template <typename M, typename T>
     inline void print_value(std::ostringstream& ss, const Field<M, RuleKind<T>>&, T* value) {
         ss << (value != nullptr ? pad(value->to_str()) : "");
+    }
+
+    template <typename M, typename U>
+    inline void print_value(std::ostringstream& ss, const Field<M, UnionKind<U>>&, const U& value) {
+        std::visit([&ss](auto* it) { ss << (it != nullptr ? pad(it->to_str()) : ""); }, value);
     }
 
     template <typename M>
@@ -560,6 +605,11 @@ namespace smt {
         ss << (value != nullptr ? value->to_json() : std::string("null"));
     }
 
+    template <typename M, typename U>
+    inline void json_value(std::ostringstream& ss, const Field<M, UnionKind<U>>&, const U& value) {
+        std::visit([&ss](auto* it) { ss << (it != nullptr ? it->to_json() : std::string("null")); }, value);
+    }
+
     template <typename M>
     inline void json_value(std::ostringstream& ss, const Field<M, RefKind>&, ASTRef* value) {
         ss << (value != nullptr ? value->to_json() : std::string("null"));
@@ -619,6 +669,24 @@ namespace smt {
         }
     }
 
+    template <typename Self, typename M, typename U>
+    inline void child_field(const Self& self, const Field<M, UnionKind<U>>& field, std::vector<const ASTNode*>& out) {
+        constexpr uint8_t card = card_of<M>::value;
+        const auto& value = self.*(field.member);
+        const auto walk = [&out](const U& it) {
+            std::visit([&out](auto* node) { if (node != nullptr) out.push_back(node); }, it);
+        };
+        if constexpr (card == 0x1) {
+            for (const auto& it : value) walk(it);
+        }
+        else if constexpr (card == 0x2) {
+            for (const auto& it : value) walk(it.second);
+        }
+        else {
+            walk(value);
+        }
+    }
+
     template <typename Self, typename... F>
     inline void children_fields(const Self& self, const std::tuple<F...>& fields, std::vector<const ASTNode*>& out) {
         std::apply([&](const auto&... field) { (child_field(self, field, out), ...); }, fields);
@@ -656,11 +724,34 @@ namespace smt {
         return false;
     }
 
+    template <typename Self, typename M, typename U>
+    inline bool prop_text_field(const Self& self, const Field<M, UnionKind<U>>& field, const char* key, Text& out) {
+        if (std::string(field.key) != key) return false;
+        if constexpr (card_of<M>::value != 0x0) return false;
+        else {
+            const auto& value = self.*(field.member);
+            return std::visit([&](auto* it) { return it != nullptr && it->prop_text(key, out); }, value);
+        }
+    }
+
     template <typename Self, typename... F>
     inline bool prop_text(const Self& self, const std::tuple<F...>& fields, const char* key, Text& out) {
         return std::apply([&](const auto&... field) {
             return (prop_text_field(self, field, key, out) || ...);
         }, fields);
+    }
+
+    template <typename Self, typename M, typename U>
+    inline bool prop_node_field(const Self& self, const Field<M, UnionKind<U>>& field, const char* key, const ASTNode*& out) {
+        if (std::string(field.key) != key) return false;
+        if constexpr (card_of<M>::value != 0x0) return false;
+        else {
+            const auto& value = self.*(field.member);
+            const ASTNode* node = std::visit([](auto* it) -> const ASTNode* { return it; }, value);
+            if (node == nullptr) return false;
+            out = node;
+            return true;
+        }
     }
 
     template <typename Self, typename... F>
@@ -711,29 +802,30 @@ namespace smt {
         }
     }
 
+    // A ruleset prop holds the case itself: the node the selector mapped is the
+    // node of the prop, since the ruleset is no node of its own.
+    template <typename Self, typename M, typename U>
+    inline void prop_entry_field(const Self& self, const Field<M, UnionKind<U>>& field, std::vector<FlatProp>& out) {
+        constexpr uint8_t card = card_of<M>::value;
+        const auto& value = self.*(field.member);
+        const auto push = [&out, &field](const U& it) {
+            const ASTNode* node = std::visit([](auto* alt) -> const ASTNode* { return alt; }, it);
+            if (node != nullptr) out.push_back({ field.key, node->span, node });
+        };
+        if constexpr (card == 0x1) {
+            for (const auto& it : value) push(it);
+        }
+        else if constexpr (card == 0x2) {
+            for (const auto& it : value) push(it.second);
+        }
+        else {
+            push(value);
+        }
+    }
+
     template <typename Self, typename... F>
     inline void prop_fields(const Self& self, const std::tuple<F...>& fields, std::vector<FlatProp>& out) {
         std::apply([&](const auto&... field) { (prop_entry_field(self, field, out), ...); }, fields);
-    }
-
-    /*
-        Unions
-    */
-
-    // A ruleset case is picked by a selector, not by its fields: the rule is
-    // built from the node passed to the ruleset, the selector only has to be
-    // found in it. An empty path is that node itself, so the case is a default.
-    template <typename T, typename Node, typename... F>
-    inline void try_bind(Node& self, const CSTNode& cst, ASTSource& source, const Path& path, const std::tuple<F...>& fields, bool& matched) {
-        if (matched) return;
-        if (select(cst, path) == nullptr) return;
-        self.node = new T(cst, source);
-        matched = true;
-    }
-
-    template <typename Node>
-    inline void free_variant(Node& self) {
-        std::visit([](auto&& it) { delete it; }, self.node);
     }
 
 }
@@ -823,6 +915,13 @@ namespace smt {
 
 #define _SMT_FIELD_REF(CLASS, KEY, AST_PATH, OPTIONAL, CHECK, ...) \
     _SMT__FIELD(CLASS, KEY, OPTIONAL, CHECK, smt::RefKind, (AST_PATH), (_SMT_NOKEY), nullptr, 0, (__VA_ARGS__))
+
+// A ruleset is held as it is, since it is a variant of its rules and not a node
+#define _SMT_FIELD_UNION(CLASS, KEY, UNION, OPTIONAL, CHECK, ...) \
+    _SMT__FIELD(CLASS, KEY, OPTIONAL, CHECK, smt::UnionKind<UNION>, (_SMT_NO_AST_PATH), (_SMT_NOKEY), nullptr, 0, (__VA_ARGS__))
+
+#define _SMT_FIELD_UNION_MAP(CLASS, KEY, UNION, OPTIONAL, CHECK, MAPKEY, ...) \
+    _SMT__FIELD(CLASS, KEY, OPTIONAL, CHECK, smt::UnionKind<UNION>, (_SMT_NO_AST_PATH), (MAPKEY), nullptr, 0, (__VA_ARGS__))
 
 /*
     Generated node macros
@@ -933,36 +1032,25 @@ namespace smt {
         smt::prop_fields(*this, FIELDS, out); \
     }
 
-#define _SMT_CASE(RULE, PATH, FIELDS) smt::try_bind<RULE>(*this, cst, source, PATH, FIELDS, _matched);
+/*
+    Generated ruleset macros
+
+    A ruleset is a variant of its rules, so it is no node: the builder of each one
+    lives in `smt::Ruleset`, and a field that holds a ruleset builds it there. A
+    case applies its selector to the node the ruleset was given, and the rule is
+    built from the node that selector maps. An empty path is that node itself, so
+    the case is a default.
+*/
+
+#define _SMT_CASE(RULE, PATH) \
+    if (const CSTNode* _node = select(cst, PATH)) return { new RULE(*_node, source) };
 
 #define _SMT_UNION(NAME, ...) \
-    NAME::NAME(const CSTNode& cst, ASTSource& source): ASTNode(source, span_of(cst)) { \
-        bool _matched = false; \
-        __VA_ARGS__ \
-        this->push_cst_errors(cst); \
-    } \
-    NAME::~NAME() { smt::free_variant(*this); } \
-    const char* NAME::rule() const { return #NAME; } \
-    const std::string NAME::to_str() const { \
-        return std::visit([](auto&& it) -> std::string { return it != nullptr ? it->to_str() : std::string(""); }, this->node); \
-    } \
-    const std::string NAME::to_json() const { \
-        std::ostringstream ss; \
-        ss << "{\"$\":\"" #NAME "\""; \
-        ss << ",\"node\":" << std::visit([](auto&& it) -> std::string { return it != nullptr ? it->to_json() : std::string("null"); }, this->node); \
-        json_write_errors(ss, this->errors()); \
-        ss << '}'; \
-        return ss.str(); \
-    } \
-    void NAME::collect_children(std::vector<const ASTNode*>& out) const { \
-        std::visit([&out](auto&& it) { if (it != nullptr) out.push_back(it); }, this->node); \
-    } \
-    bool NAME::prop_text(const char* key, Text& out) const { \
-        return std::visit([&](auto&& it) { return it != nullptr && it->prop_text(key, out); }, this->node); \
-    } \
-    bool NAME::prop_node(const char* key, const ASTNode*& out) const { \
-        return std::visit([&](auto&& it) { return it != nullptr && it->prop_node(key, out); }, this->node); \
-    } \
-    void NAME::collect_props(std::vector<FlatProp>& out) const { \
-        std::visit([&out](auto&& it) { if (it != nullptr) it->collect_props(out); }, this->node); \
+    namespace smt { \
+        template <> struct Ruleset<NAME> { \
+            static NAME build(const CSTNode& cst, ASTSource& source) { \
+                __VA_ARGS__ \
+                return {}; \
+            } \
+        }; \
     }
