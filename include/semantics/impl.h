@@ -204,8 +204,19 @@ namespace smt {
 
 namespace smt {
 
+    /**
+        The terms a path holds. A table of fields keeps a path per alt, so a path is
+        as wide as the widest selector of the project and no wider: `bundle_runtime`
+        writes the value it read from the languages of a generated project, and the
+        one below is the widest the parsers of this repository write. Every parser
+        of a binary shares it, since the paths below them are laid out in it.
+    */
+#ifndef _SMT_PATH_TERMS
+#define _SMT_PATH_TERMS 3
+#endif
+
     struct Path {
-        Term terms[8];
+        Term terms[_SMT_PATH_TERMS];
         uint8_t size = 0;
     };
 
@@ -242,6 +253,12 @@ namespace smt {
     struct Ruleset {
         static U build(const CSTNode& cst, ASTSource& source);
     };
+
+    // A ruleset holds no node when no case of it matched.
+    template <typename U>
+    inline bool has_node(const U& value) {
+        return std::visit([](auto* alt) { return alt != nullptr; }, value);
+    }
 
     /*
         Kind of value a generated field holds
@@ -288,7 +305,12 @@ namespace smt {
         uint16_t shape_size = 0;
     };
 
-    template <typename M, typename K>
+    /**
+        A prop of a generated rule: where it is held, what it is read from, and the
+        alternatives of its transform. The alternatives are a pack, so that a field
+        holds exactly the ones the GSF writes, and no room for any other.
+    */
+    template <typename M, typename K, typename... A>
     struct Field {
         M member;
         const char* key;
@@ -296,14 +318,28 @@ namespace smt {
         bool check;
         ASTPath ast_path;
         Path map_key;
-        std::array<Alt, 4> alts;
-        uint8_t alt_count;
+        std::array<Alt, sizeof...(A)> alts;
         const char* const* labels = nullptr;
         uint16_t labels_size = 0;
     };
 
-    constexpr uint8_t alt_count(std::initializer_list<Alt> alts) {
-        return (uint8_t) alts.size();
+    /**
+        A field of the kind the GSF names, holding the alternatives it writes: the
+        count is the pack, so a field of one alternative allocates one.
+    */
+    template <typename K, typename M, typename... A>
+    constexpr Field<M, K, A...> field(M member, const char* key, bool optional, bool check, const ASTPath& ast_path, const Path& map_key, const char* const* labels, uint16_t labels_size, A... alts) {
+        return Field<M, K, A...>{
+            .member = member,
+            .key = key,
+            .optional = optional,
+            .check = check,
+            .ast_path = ast_path,
+            .map_key = map_key,
+            .alts = { alts... },
+            .labels = labels,
+            .labels_size = labels_size
+        };
     }
 
     /*
@@ -339,43 +375,43 @@ namespace smt {
         Field values
     */
 
-    template <typename M, typename K>
-    inline typename K::type take(const Field<M, K>& field, const Alt& alt, const CSTNode& node, ASTSource& source, uint8_t index);
+    template <typename M, typename K, typename... A>
+    inline typename K::type take(const Field<M, K, A...>& field, const Alt& alt, const CSTNode& node, ASTSource& source, uint8_t index);
 
-    template <typename M>
-    inline Text take(const Field<M, TextKind>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
+    template <typename M, typename... A>
+    inline Text take(const Field<M, TextKind, A...>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
         return { span_of(node), &source };
     }
 
-    template <typename M>
-    inline int take(const Field<M, ValueKind>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
+    template <typename M, typename... A>
+    inline int take(const Field<M, ValueKind, A...>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
         return std::atoi(node.text(source.text).c_str());
     }
 
-    template <typename M>
-    inline bool take(const Field<M, BoolKind>&, const Alt&, const CSTNode&, ASTSource&, uint8_t) {
+    template <typename M, typename... A>
+    inline bool take(const Field<M, BoolKind, A...>&, const Alt&, const CSTNode&, ASTSource&, uint8_t) {
         return true;
     }
 
-    template <typename M, typename E>
-    inline E take(const Field<M, ChoiceKind<E>>&, const Alt&, const CSTNode&, ASTSource&, uint8_t index) {
+    template <typename M, typename E, typename... A>
+    inline E take(const Field<M, ChoiceKind<E>, A...>&, const Alt&, const CSTNode&, ASTSource&, uint8_t index) {
         return (E) index;
     }
 
-    template <typename M>
-    inline ASTRef* take(const Field<M, RefKind>& field, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
+    template <typename M, typename... A>
+    inline ASTRef* take(const Field<M, RefKind, A...>& field, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
         return new ASTRef(source, span_of(node), Text{ span_of(node), &source }, field.ast_path);
     }
 
-    template <typename M, typename T>
-    inline T* take(const Field<M, RuleKind<T>>&, const Alt& alt, const CSTNode& node, ASTSource& source, uint8_t) {
+    template <typename M, typename T, typename... A>
+    inline T* take(const Field<M, RuleKind<T>, A...>&, const Alt& alt, const CSTNode& node, ASTSource& source, uint8_t) {
         if (alt.shape == nullptr) return new T(node, source);
         CSTNode shaped = shape(node, alt.shape, alt.shape_size);
         return new T(shaped, source);
     }
 
-    template <typename M, typename U>
-    inline U take(const Field<M, UnionKind<U>>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
+    template <typename M, typename U, typename... A>
+    inline U take(const Field<M, UnionKind<U>, A...>&, const Alt&, const CSTNode& node, ASTSource& source, uint8_t) {
         return Ruleset<U>::build(node, source);
     }
 
@@ -383,12 +419,12 @@ namespace smt {
         Field builders
     */
 
-    template <typename Self, typename M, typename K>
-    inline bool build_field(Self& self, const Field<M, K>& field, const CSTNode& cst, ASTSource& source) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline bool build_field(Self& self, const Field<M, K, A...>& field, const CSTNode& cst, ASTSource& source) {
         constexpr uint8_t card = card_of<M>::value;
 
         if constexpr (card == 0x1) {
-            if (field.alt_count == 0) return false;
+            if (field.alts.size() == 0) return false;
             const Alt& alt = field.alts[0];
             auto& value = self.*(field.member);
             for (const CSTNode* node : select_all(cst, alt.path)) {
@@ -397,7 +433,7 @@ namespace smt {
             return true;
         }
         else if constexpr (card == 0x2) {
-            if (field.alt_count == 0) return false;
+            if (field.alts.size() == 0) return false;
             const Alt& alt = field.alts[0];
             auto& value = self.*(field.member);
             for (const CSTNode* node : select_all(cst, alt.path)) {
@@ -408,7 +444,7 @@ namespace smt {
             return true;
         }
         else {
-            for (uint8_t i = 0; i < field.alt_count; i++) {
+            for (uint8_t i = 0; i < field.alts.size(); i++) {
                 const CSTNode* node = select(cst, field.alts[i].path);
                 if (node == nullptr) continue;
                 self.*(field.member) = take(field, field.alts[i], *node, source, i);
@@ -433,17 +469,17 @@ namespace smt {
         return missing;
     }
 
-    template <typename M, typename K>
-    inline bool match_field(const Field<M, K>& field, const CSTNode& cst) {
+    template <typename M, typename K, typename... A>
+    inline bool match_field(const Field<M, K, A...>& field, const CSTNode& cst) {
         if (field.optional || !field.check) return true;
         constexpr uint8_t card = card_of<M>::value;
 
         if constexpr (card == 0x1 || card == 0x2) {
-            if (field.alt_count == 0) return true;
+            if (field.alts.size() == 0) return true;
             return select_all(cst, field.alts[0].path).size() > 0;
         }
         else {
-            for (uint8_t i = 0; i < field.alt_count; i++) {
+            for (uint8_t i = 0; i < field.alts.size(); i++) {
                 if (select(cst, field.alts[i].path) != nullptr) return true;
             }
             return false;
@@ -466,8 +502,8 @@ namespace smt {
         std::visit([](auto* it) { delete it; }, value);
     }
 
-    template <typename Self, typename M, typename K>
-    inline void free_field(Self& self, const Field<M, K>& field) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline void free_field(Self& self, const Field<M, K, A...>& field) {
         if constexpr (is_rule_kind<K>::value || is_ref_kind<K>::value) {
             constexpr uint8_t card = card_of<M>::value;
             auto& value = self.*(field.member);
@@ -483,8 +519,8 @@ namespace smt {
         }
     }
 
-    template <typename Self, typename M, typename U>
-    inline void free_field(Self& self, const Field<M, UnionKind<U>>& field) {
+    template <typename Self, typename M, typename U, typename... A>
+    inline void free_field(Self& self, const Field<M, UnionKind<U>, A...>& field) {
         constexpr uint8_t card = card_of<M>::value;
         auto& value = self.*(field.member);
         if constexpr (card == 0x1) {
@@ -507,43 +543,43 @@ namespace smt {
         Field printers
     */
 
-    template <typename M>
-    inline void print_value(std::ostringstream& ss, const Field<M, TextKind>&, const Text& value) {
+    template <typename M, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, TextKind, A...>&, const Text& value) {
         ss << '\'' << value.str() << '\'';
     }
 
-    template <typename M>
-    inline void print_value(std::ostringstream& ss, const Field<M, ValueKind>&, int value) {
+    template <typename M, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, ValueKind, A...>&, int value) {
         ss << value;
     }
 
-    template <typename M>
-    inline void print_value(std::ostringstream& ss, const Field<M, BoolKind>&, bool value) {
+    template <typename M, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, BoolKind, A...>&, bool value) {
         ss << (value ? "true" : "false");
     }
 
-    template <typename M, typename E>
-    inline void print_value(std::ostringstream& ss, const Field<M, ChoiceKind<E>>& field, E value) {
+    template <typename M, typename E, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, ChoiceKind<E>, A...>& field, E value) {
         ss << field.labels[(size_t) value];
     }
 
-    template <typename M, typename T>
-    inline void print_value(std::ostringstream& ss, const Field<M, RuleKind<T>>&, T* value) {
+    template <typename M, typename T, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, RuleKind<T>, A...>&, T* value) {
         ss << (value != nullptr ? pad(value->to_str()) : "");
     }
 
-    template <typename M, typename U>
-    inline void print_value(std::ostringstream& ss, const Field<M, UnionKind<U>>&, const U& value) {
+    template <typename M, typename U, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, UnionKind<U>, A...>&, const U& value) {
         std::visit([&ss](auto* it) { ss << (it != nullptr ? pad(it->to_str()) : ""); }, value);
     }
 
-    template <typename M>
-    inline void print_value(std::ostringstream& ss, const Field<M, RefKind>&, ASTRef* value) {
+    template <typename M, typename... A>
+    inline void print_value(std::ostringstream& ss, const Field<M, RefKind, A...>&, ASTRef* value) {
         ss << (value != nullptr ? value->to_str() : "");
     }
 
-    template <typename Self, typename M, typename K>
-    inline void str_field(const Self& self, const Field<M, K>& field, std::ostringstream& ss) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline void str_field(const Self& self, const Field<M, K, A...>& field, std::ostringstream& ss) {
         constexpr uint8_t card = card_of<M>::value;
 
         const auto& value = self.*(field.member);
@@ -580,43 +616,43 @@ namespace smt {
         Field json writers
     */
 
-    template <typename M>
-    inline void json_value(std::ostringstream& ss, const Field<M, TextKind>&, const Text& value) {
+    template <typename M, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, TextKind, A...>&, const Text& value) {
         ss << '"' << json_escape(value.str()) << '"';
     }
 
-    template <typename M>
-    inline void json_value(std::ostringstream& ss, const Field<M, ValueKind>&, int value) {
+    template <typename M, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, ValueKind, A...>&, int value) {
         ss << value;
     }
 
-    template <typename M>
-    inline void json_value(std::ostringstream& ss, const Field<M, BoolKind>&, bool value) {
+    template <typename M, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, BoolKind, A...>&, bool value) {
         ss << (value ? "true" : "false");
     }
 
-    template <typename M, typename E>
-    inline void json_value(std::ostringstream& ss, const Field<M, ChoiceKind<E>>& field, E value) {
+    template <typename M, typename E, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, ChoiceKind<E>, A...>& field, E value) {
         ss << '"' << field.labels[(size_t) value] << '"';
     }
 
-    template <typename M, typename T>
-    inline void json_value(std::ostringstream& ss, const Field<M, RuleKind<T>>&, T* value) {
+    template <typename M, typename T, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, RuleKind<T>, A...>&, T* value) {
         ss << (value != nullptr ? value->to_json() : std::string("null"));
     }
 
-    template <typename M, typename U>
-    inline void json_value(std::ostringstream& ss, const Field<M, UnionKind<U>>&, const U& value) {
+    template <typename M, typename U, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, UnionKind<U>, A...>&, const U& value) {
         std::visit([&ss](auto* it) { ss << (it != nullptr ? it->to_json() : std::string("null")); }, value);
     }
 
-    template <typename M>
-    inline void json_value(std::ostringstream& ss, const Field<M, RefKind>&, ASTRef* value) {
+    template <typename M, typename... A>
+    inline void json_value(std::ostringstream& ss, const Field<M, RefKind, A...>&, ASTRef* value) {
         ss << (value != nullptr ? value->to_json() : std::string("null"));
     }
 
-    template <typename Self, typename M, typename K>
-    inline void json_field(const Self& self, const Field<M, K>& field, std::ostringstream& ss) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline void json_field(const Self& self, const Field<M, K, A...>& field, std::ostringstream& ss) {
         constexpr uint8_t card = card_of<M>::value;
         const auto& value = self.*(field.member);
         ss << ",\"" << field.key << "\":";
@@ -652,8 +688,8 @@ namespace smt {
         Field walkers
     */
 
-    template <typename Self, typename M, typename K>
-    inline void child_field(const Self& self, const Field<M, K>& field, std::vector<const ASTNode*>& out) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline void child_field(const Self& self, const Field<M, K, A...>& field, std::vector<const ASTNode*>& out) {
         if constexpr (is_rule_kind<K>::value || is_ref_kind<K>::value) {
             constexpr uint8_t card = card_of<M>::value;
             const auto& value = self.*(field.member);
@@ -669,8 +705,8 @@ namespace smt {
         }
     }
 
-    template <typename Self, typename M, typename U>
-    inline void child_field(const Self& self, const Field<M, UnionKind<U>>& field, std::vector<const ASTNode*>& out) {
+    template <typename Self, typename M, typename U, typename... A>
+    inline void child_field(const Self& self, const Field<M, UnionKind<U>, A...>& field, std::vector<const ASTNode*>& out) {
         constexpr uint8_t card = card_of<M>::value;
         const auto& value = self.*(field.member);
         const auto walk = [&out](const U& it) {
@@ -696,13 +732,13 @@ namespace smt {
         Props by name
     */
 
-    template <typename Self, typename M, typename K>
-    inline bool prop_text_field(const Self&, const Field<M, K>&, const char*, Text&) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline bool prop_text_field(const Self&, const Field<M, K, A...>&, const char*, Text&) {
         return false;
     }
 
-    template <typename Self, typename M>
-    inline bool prop_text_field(const Self& self, const Field<M, TextKind>& field, const char* key, Text& out) {
+    template <typename Self, typename M, typename... A>
+    inline bool prop_text_field(const Self& self, const Field<M, TextKind, A...>& field, const char* key, Text& out) {
         if (std::string(field.key) != key) return false;
         if constexpr (card_of<M>::value != 0x0) return false;
         else {
@@ -711,8 +747,8 @@ namespace smt {
         }
     }
 
-    template <typename Self, typename M, typename K>
-    inline bool prop_node_field(const Self& self, const Field<M, K>& field, const char* key, const ASTNode*& out) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline bool prop_node_field(const Self& self, const Field<M, K, A...>& field, const char* key, const ASTNode*& out) {
         if constexpr (is_rule_kind<K>::value || is_ref_kind<K>::value) {
             if (std::string(field.key) != key) return false;
             if constexpr (card_of<M>::value != 0x0) return false;
@@ -724,8 +760,8 @@ namespace smt {
         return false;
     }
 
-    template <typename Self, typename M, typename U>
-    inline bool prop_text_field(const Self& self, const Field<M, UnionKind<U>>& field, const char* key, Text& out) {
+    template <typename Self, typename M, typename U, typename... A>
+    inline bool prop_text_field(const Self& self, const Field<M, UnionKind<U>, A...>& field, const char* key, Text& out) {
         if (std::string(field.key) != key) return false;
         if constexpr (card_of<M>::value != 0x0) return false;
         else {
@@ -741,8 +777,8 @@ namespace smt {
         }, fields);
     }
 
-    template <typename Self, typename M, typename U>
-    inline bool prop_node_field(const Self& self, const Field<M, UnionKind<U>>& field, const char* key, const ASTNode*& out) {
+    template <typename Self, typename M, typename U, typename... A>
+    inline bool prop_node_field(const Self& self, const Field<M, UnionKind<U>, A...>& field, const char* key, const ASTNode*& out) {
         if (std::string(field.key) != key) return false;
         if constexpr (card_of<M>::value != 0x0) return false;
         else {
@@ -765,8 +801,8 @@ namespace smt {
         Props with their names
     */
 
-    template <typename Self, typename M>
-    inline void prop_entry_field(const Self& self, const Field<M, TextKind>& field, std::vector<FlatProp>& out) {
+    template <typename Self, typename M, typename... A>
+    inline void prop_entry_field(const Self& self, const Field<M, TextKind, A...>& field, std::vector<FlatProp>& out) {
         constexpr uint8_t card = card_of<M>::value;
         const auto& value = self.*(field.member);
         if constexpr (card == 0x0) {
@@ -781,8 +817,8 @@ namespace smt {
         }
     }
 
-    template <typename Self, typename M, typename K>
-    inline void prop_entry_field(const Self& self, const Field<M, K>& field, std::vector<FlatProp>& out) {
+    template <typename Self, typename M, typename K, typename... A>
+    inline void prop_entry_field(const Self& self, const Field<M, K, A...>& field, std::vector<FlatProp>& out) {
         if constexpr (!is_rule_kind<K>::value && !is_ref_kind<K>::value) return;
         else {
             constexpr uint8_t card = card_of<M>::value;
@@ -807,8 +843,8 @@ namespace smt {
 
     // A ruleset prop holds the case itself: the node the selector mapped is the
     // node of the prop, since the ruleset is no node of its own.
-    template <typename Self, typename M, typename U>
-    inline void prop_entry_field(const Self& self, const Field<M, UnionKind<U>>& field, std::vector<FlatProp>& out) {
+    template <typename Self, typename M, typename U, typename... A>
+    inline void prop_entry_field(const Self& self, const Field<M, UnionKind<U>, A...>& field, std::vector<FlatProp>& out) {
         constexpr uint8_t card = card_of<M>::value;
         const auto& value = self.*(field.member);
         const auto push = [&out, &field](const U& it, const uint32_t index, const char* map_key) {
@@ -838,25 +874,11 @@ namespace smt {
     Generated field macros
 */
 
-#define _SMT_P0() smt::Path{ {}, 0 }
-#define _SMT_P1(RULE, INDEX) smt::Path{ { {RULE, INDEX} }, 1 }
-#define _SMT_P2(R1, I1, R2, I2) smt::Path{ { {R1, I1}, {R2, I2} }, 2 }
-#define _SMT_P3(R1, I1, R2, I2, R3, I3) smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3} }, 3 }
-#define _SMT_P4(R1, I1, R2, I2, R3, I3, R4, I4) \
-    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4} }, 4 }
-#define _SMT_P5(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5) \
-    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5} }, 5 }
-#define _SMT_P6(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6) \
-    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6} }, 6 }
-#define _SMT_P7(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6, R7, I7) \
-    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6}, {R7, I7} }, 7 }
-#define _SMT_P8(R1, I1, R2, I2, R3, I3, R4, I4, R5, I5, R6, I6, R7, I7, R8, I8) \
-    smt::Path{ { {R1, I1}, {R2, I2}, {R3, I3}, {R4, I4}, {R5, I5}, {R6, I6}, {R7, I7}, {R8, I8} }, 8 }
+// a path of any length: the terms are written as they are read, and it says how many
+#define _SMT_P(SIZE, ...) smt::Path{ { __VA_ARGS__ }, SIZE }
 
-#define _SMT_A1(A) ASTPath{ { A }, 1 }
-#define _SMT_A2(A, B) ASTPath{ { A, B }, 2 }
-#define _SMT_A3(A, B, C) ASTPath{ { A, B, C }, 3 }
-#define _SMT_A4(A, B, C, D) ASTPath{ { A, B, C, D }, 4 }
+// an ast selector of any length, the terms being the names it walks
+#define _SMT_A(SIZE, ...) ASTPath{ { __VA_ARGS__ }, SIZE }
 
 #define _SMT_ALT(PATH) smt::Alt{ PATH }
 #define _SMT_ALT_SHAPE(PATH, SHAPE, SIZE) smt::Alt{ PATH, SHAPE, SIZE }
@@ -867,25 +889,14 @@ namespace smt {
 #define _SMT_CHECKED true
 #define _SMT_UNCHECKED false
 
-#define _SMT_NOKEY smt::Path{ {}, 0 }
+#define _SMT_NOKEY _SMT_P(0)
 
 #define _SMT_UNPAREN(...) __VA_ARGS__
 
 #define _SMT__FIELD(CLASS, KEY, OPTIONAL, CHECK, TYPE, ASTPATH, MAPKEY, LABELS, LABELS_SIZE, ALTS) \
-    smt::Field<decltype(&CLASS::KEY), TYPE>{ \
-        .member = &CLASS::KEY, \
-        .key = #KEY, \
-        .optional = OPTIONAL, \
-        .check = CHECK, \
-        .ast_path = _SMT_UNPAREN ASTPATH, \
-        .map_key = _SMT_UNPAREN MAPKEY, \
-        .alts = { _SMT_UNPAREN ALTS }, \
-        .alt_count = smt::alt_count({ _SMT_UNPAREN ALTS }), \
-        .labels = LABELS, \
-        .labels_size = LABELS_SIZE \
-    }
+    smt::field<TYPE>(&CLASS::KEY, #KEY, OPTIONAL, CHECK, _SMT_UNPAREN ASTPATH, _SMT_UNPAREN MAPKEY, LABELS, LABELS_SIZE, _SMT_UNPAREN ALTS)
 
-#define _SMT_NO_AST_PATH (_SMT_A1(nullptr))
+#define _SMT_NO_AST_PATH (_SMT_A(1, nullptr))
 
 #define _SMT_FIELD_TEXT(CLASS, KEY, OPTIONAL, CHECK, ...) \
     _SMT__FIELD(CLASS, KEY, OPTIONAL, CHECK, smt::TextKind, (_SMT_NO_AST_PATH), (_SMT_NOKEY), nullptr, 0, (__VA_ARGS__))
@@ -1043,16 +1054,40 @@ namespace smt {
     lives in `smt::Ruleset`, and a field that holds a ruleset builds it there. A
     case applies its selector to the node the ruleset was given, and the rule is
     built from the node that selector maps. An empty path is that node itself, so
-    the case is a default.
+    the case is a default. A case that names a cst selector of its own maps the
+    node it was given with it first, and applies its path to what that maps.
+
+    A case that names another ruleset hands it the node, and takes the case that
+    ruleset built: the rules of a ruleset are rules of this one too, so the two
+    unions hold the same rules, and the case of the inner one is a case of this one.
 */
 
 #define _SMT_CASE(RULE, PATH) \
     if (const CSTNode* _node = select(cst, PATH)) return { new RULE(*_node, source) };
 
+#define _SMT_CASE_CST(RULE, CST_PATH, PATH) \
+    if (const CSTNode* _cst = select(cst, CST_PATH)) \
+        if (const CSTNode* _node = select(*_cst, PATH)) return { new RULE(*_node, source) };
+
+// A case that names another ruleset: `Union` is the union the ruleset under
+// construction builds, and the rules of the inner one are rules of it as well
+#define _SMT_CASE_UNION(RULE, PATH) \
+    if (const CSTNode* _node = select(cst, PATH)) \
+        if (const auto _case = Ruleset<RULE>::build(*_node, source); has_node(_case)) \
+            return std::visit([](auto* _alt) -> Union { return _alt; }, _case);
+
+#define _SMT_CASE_UNION_CST(RULE, CST_PATH, PATH) \
+    if (const CSTNode* _cst = select(cst, CST_PATH)) \
+        if (const CSTNode* _node = select(*_cst, PATH)) \
+            if (const auto _case = Ruleset<RULE>::build(*_node, source); has_node(_case)) \
+                return std::visit([](auto* _alt) -> Union { return _alt; }, _case);
+
 #define _SMT_UNION(NAME, ...) \
     namespace smt { \
         template <> struct Ruleset<NAME> { \
-            static NAME build(const CSTNode& cst, ASTSource& source) { \
+            /** The union of rules this ruleset builds. */ \
+            using Union = NAME; \
+            static Union build(const CSTNode& cst, ASTSource& source) { \
                 __VA_ARGS__ \
                 return {}; \
             } \

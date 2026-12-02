@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cctype>
 #include <iostream>
 #include <sstream>
@@ -66,21 +67,161 @@ bool is_ruleset_prop(const std::unordered_set<std::string>& rulesets, const sema
     return rulesets.count(std::get<semantics::RuleTransform>(first_transform(prop)).rule) > 0;
 }
 
+// The rulesets of a schema by name, so a case can tell a rule from a ruleset
+static const std::unordered_map<std::string, const semantics::Ruleset*> ruleset_map(const semantics::Schema& schema) {
+    std::unordered_map<std::string, const semantics::Ruleset*> rulesets;
+    for (const auto& rule : schema.rules) {
+        if (rule.index() != 1) continue;
+        const auto& ruleset = std::get<semantics::Ruleset>(rule);
+        rulesets.emplace(ruleset.name, &ruleset);
+    }
+    return rulesets;
+}
+
+static void collect_ruleset_rules(
+    const std::unordered_map<std::string, const semantics::Ruleset*>& rulesets,
+    const semantics::Ruleset& ruleset,
+    std::unordered_set<std::string>& visited,
+    std::vector<std::string>& out
+) {
+    visited.insert(ruleset.name);
+    for (const auto& it : ruleset.rules) {
+        const auto found = rulesets.find(it.name);
+        if (found != rulesets.end()) {
+            // a ruleset that names itself is expanded where it is first met
+            if (visited.count(it.name) == 0) collect_ruleset_rules(rulesets, *found->second, visited, out);
+            continue;
+        }
+        if (std::find(out.begin(), out.end(), it.name) != out.end()) continue;
+        out.push_back(it.name);
+    }
+}
+
+const std::vector<std::string> semantics::ruleset_rules(const semantics::Schema& schema, const semantics::Ruleset& ruleset) {
+    std::vector<std::string> rules;
+    std::unordered_set<std::string> visited;
+    collect_ruleset_rules(ruleset_map(schema), ruleset, visited, rules);
+    return rules;
+}
+
+static void collect_ruleset_order(
+    const std::unordered_map<std::string, const semantics::Ruleset*>& rulesets,
+    const semantics::Ruleset& ruleset,
+    std::unordered_set<std::string>& visited,
+    std::vector<const semantics::Ruleset*>& out
+) {
+    if (visited.count(ruleset.name) > 0) return;
+    visited.insert(ruleset.name);
+    for (const auto& rule : ruleset.rules) {
+        const auto found = rulesets.find(rule.name);
+        if (found != rulesets.end()) collect_ruleset_order(rulesets, *found->second, visited, out);
+    }
+    out.push_back(&ruleset);
+}
+
+// A ruleset that builds another one needs its builder, so a ruleset comes after
+// the ones its cases name
+const std::vector<const semantics::Ruleset*> ruleset_order(const semantics::Schema& schema) {
+    std::vector<const semantics::Ruleset*> rulesets;
+    std::unordered_set<std::string> visited;
+    const auto by_name = ruleset_map(schema);
+    for (const auto& rule : schema.rules) {
+        if (rule.index() != 1) continue;
+        collect_ruleset_order(by_name, std::get<semantics::Ruleset>(rule), visited, rulesets);
+    }
+    return rulesets;
+}
+
+/*
+    Capacities
+
+    A path holds the terms of one cst selector, and a reference node holds the names
+    of one ast selector: a generated parser is written with the widest of each, and
+    nothing more, so that a language allocates what it reads and no room to spare.
+*/
+
+static void collect_shaper_terms(const semantics::Shaper& shaper, uint16_t& out);
+
+static void collect_cst_ref_terms(const semantics::CSTRef& ref, uint16_t& out) {
+    if (ref.index() == 1) {
+        collect_shaper_terms(*std::get<std::shared_ptr<semantics::Shaper>>(ref), out);
+        return;
+    }
+    const auto size = (uint16_t) std::get<semantics::Selector>(ref).terms.size();
+    if (size > out) out = size;
+}
+
+static void collect_shaper_terms(const semantics::Shaper& shaper, uint16_t& out) {
+    for (const auto& it : shaper.props) collect_cst_ref_terms(it.second, out);
+}
+
+static void collect_rule_terms(const semantics::Rule& rule, uint16_t& out) {
+    for (const auto& prop : rule.props) {
+        const auto& transforms = prop.second.variant.transforms;
+        for (size_t i = 0; i < transforms.size(); i++) {
+            const auto size = (uint16_t) transform_selector(prop.second, i).terms.size();
+            if (size > out) out = size;
+            if (transforms[i].index() == 3) {
+                collect_shaper_terms(std::get<semantics::ChoiceTransform>(transforms[i]).shaper, out);
+            }
+            if (transforms[i].index() == 4) {
+                collect_cst_ref_terms(std::get<semantics::RuleTransform>(transforms[i]).cst_ref, out);
+            }
+        }
+    }
+}
+
+// The widest cst selector the language writes: a path holds this many terms
+const uint16_t semantics::max_selector_terms(const semantics::Schema& schema) {
+    uint16_t out = 1;
+    if (schema.root.has_value()) collect_rule_terms(*schema.root, out);
+    for (const auto& item : schema.rules) {
+        if (item.index() == 0) {
+            collect_rule_terms(std::get<semantics::Rule>(item), out);
+            continue;
+        }
+        for (const auto& rule : std::get<semantics::Ruleset>(item).rules) {
+            if (rule.cst_selector.terms.size() > out) out = (uint16_t) rule.cst_selector.terms.size();
+            if (rule.selector.terms.size() > out) out = (uint16_t) rule.selector.terms.size();
+        }
+    }
+    return out;
+}
+
+// The longest ast selector the language writes: a reference holds this many names
+const uint16_t semantics::max_ast_path_terms(const semantics::Schema& schema) {
+    uint16_t out = 1;
+    const auto collect = [&out](const semantics::Prop& prop) {
+        for (const auto& transform : prop.variant.transforms) {
+            if (transform.index() != 5) continue;
+            const auto size = (uint16_t) std::get<semantics::RefTransform>(transform).path.size();
+            if (size > out) out = size;
+        }
+    };
+
+    if (schema.root.has_value()) {
+        for (const auto& prop : schema.root->props) collect(prop.second);
+    }
+    for (const auto& item : schema.rules) {
+        if (item.index() != 0) continue;
+        for (const auto& prop : std::get<semantics::Rule>(item).props) collect(prop.second);
+    }
+    return out;
+}
+
 /*
     Selectors
 */
 
 const std::string write_path(const semantics::Selector& selector) {
-    if (selector.terms.size() == 0) return "_SMT_P0()";
-
     std::ostringstream ss;
-    ss << "_SMT_P" << (uint16_t) selector.terms.size() << '(';
+    ss << "_SMT_P(" << (uint16_t) selector.terms.size();
     for (const auto& it : selector.terms) {
-        if (&it != &selector.terms.front()) ss << ", ";
+        ss << ", { ";
         if (it.parent) ss << "\"^\"";
         else if (it.rule.size() == 0) ss << "nullptr";
         else ss << '"' << it.rule << '"';
-        ss << ", " << (uint16_t) it.index;
+        ss << ", " << (uint16_t) it.index << " }";
     }
     ss << ')';
     return ss.str();
@@ -89,10 +230,9 @@ const std::string write_path(const semantics::Selector& selector) {
 /** The ast selector of a `ref` prop, as the macros of `semantics/impl.h` take it. */
 const std::string write_ast_path(const std::vector<std::string>& path) {
     std::ostringstream ss;
-    ss << "_SMT_A" << (uint16_t) path.size() << '(';
+    ss << "_SMT_A(" << (uint16_t) path.size();
     for (const auto& it : path) {
-        if (&it != &path.front()) ss << ", ";
-        ss << '"' << it << '"';
+        ss << ", \"" << it << '"';
     }
     ss << ')';
     return ss.str();
@@ -201,13 +341,14 @@ const std::string write_header_rule(const std::string& langname, const semantics
     return ss.str();
 }
 
-const std::string write_header_ruleset(const semantics::Ruleset& ruleset) {
+const std::string write_header_ruleset(const semantics::Schema& schema, const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
+    const auto rules = semantics::ruleset_rules(schema, ruleset);
     ss << "// a ruleset is a union of rules, and no node of its own" << std::endl;
     ss << "typedef std::variant<";
-    for (const auto& it : ruleset.rules) {
-        ss << it.name << '*';
-        if (&it != &ruleset.rules.back()) ss << ", ";
+    for (const auto& it : rules) {
+        if (&it != &rules.front()) ss << ", ";
+        ss << it << '*';
     }
     ss << "> " << ruleset.name << ';' << std::endl;
     return ss.str();
@@ -359,13 +500,30 @@ const std::string write_node(const semantics::Rule& rule, const semantics::write
     return ss.str();
 }
 
+// A case maps the node the ruleset was given with the cst selector of the rule,
+// when it has one, and then with the selector below it. A case that names another
+// ruleset hands it the node, and takes the case that ruleset built.
+const std::string write_case(const std::string& langname, const semantics::RulesetRule& rule, const std::unordered_set<std::string>& rulesets) {
+    std::ostringstream ss;
+    const bool nested = rulesets.count(rule.name) > 0;
+    const bool selected = rule.cst_selector.terms.size() > 0;
+
+    if (nested) ss << "_SMT_CASE_UNION";
+    else ss << "_SMT_CASE";
+    if (selected) ss << "_CST";
+    ss << '(' << langname << "::" << rule.name << ", ";
+    if (selected) ss << write_path(rule.cst_selector) << ", ";
+    ss << write_path(rule.selector) << ')';
+    return ss.str();
+}
+
 // A ruleset is no node: its builder lives in `smt::Ruleset`, outside the
 // language namespace, so the rules it builds are named in full.
-const std::string write_union(const std::string& langname, const semantics::Ruleset& ruleset) {
+const std::string write_union(const std::string& langname, const semantics::Ruleset& ruleset, const std::unordered_set<std::string>& rulesets) {
     std::ostringstream ss;
     ss << "_SMT_UNION(" << langname << "::" << ruleset.name << ',';
     for (const auto& it : ruleset.rules) {
-        ss << std::endl << "  _SMT_CASE(" << langname << "::" << it.name << ", " << write_path(it.selector) << ')';
+        ss << std::endl << "  " << write_case(langname, it, rulesets);
     }
     ss << std::endl << ')' << std::endl;
     return ss.str();
@@ -397,11 +555,11 @@ const std::string write_cpp(const std::string& langname, const semantics::Schema
         nodes << pad(write_node(*rule, config, rule == &grammar_rule), "  ", "  ") << std::endl;
     }
 
-    // the builder of a ruleset comes before the nodes that hold one
+    // the builder of a ruleset comes before the nodes that hold one, and before
+    // the builders of the rulesets that build it
     std::ostringstream unions;
-    for (const auto& rule : schema.rules) {
-        if (rule.index() != 1) continue;
-        unions << write_union(langname, std::get<semantics::Ruleset>(rule)) << std::endl;
+    for (const auto* ruleset : ruleset_order(schema)) {
+        unions << write_union(langname, *ruleset, rulesets) << std::endl;
     }
 
     ss << "#include \"" << (config.header_path.size() > 0 ? config.header_path : langname + ".h") << '"' << std::endl;
@@ -507,7 +665,7 @@ semantics::writer::res_t semantics::write_parser(const std::string& langname, co
     // > rulesets, before the rules that may hold one
     for (const auto& rule : res.schema->rules) {
         if (rule.index() != 1) continue;
-        header << pad(write_header_ruleset(std::get<semantics::Ruleset>(rule)), "  ", "  ");
+        header << pad(write_header_ruleset(*res.schema, std::get<semantics::Ruleset>(rule)), "  ", "  ");
         header << std::endl;
     }
 

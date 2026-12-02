@@ -57,6 +57,19 @@ static const std::string generated_style(const CSTNode& cst, const std::string& 
 
 qb_suite(test_semantics_impl, "semantics > implementation", {
 
+    qb_describe("Fields", {
+
+        // a field holds the alternatives of its prop, and no room for another
+        qb_test("A field holds its own alternatives", {
+            struct Holder { int value = 0; };
+            using One = smt::Field<int Holder::*, smt::ValueKind, smt::Alt>;
+            using Four = smt::Field<int Holder::*, smt::ValueKind, smt::Alt, smt::Alt, smt::Alt, smt::Alt>;
+            qb_assert(std::tuple_size_v<decltype(One{}.alts)> == 1)
+            qb_assert(std::tuple_size_v<decltype(Four{}.alts)> == 4)
+            qb_assert(sizeof(Four) - sizeof(One) == 3 * sizeof(smt::Alt))
+        })
+    })
+
     qb_describe("Selectors", {
 
         qb_test("Term index", {

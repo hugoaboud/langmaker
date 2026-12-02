@@ -201,6 +201,13 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             qb_assert(root.errors.size() == 0)
         })
 
+        qb_test("Ruleset with cst selectors", {
+            std::string input = "Shape<\n Square(type_decl): 1.square_decl\n Circle()\n Dot\n>\n";
+            auto root = semantics::parse(input);
+            // std::cout << root.to_str(input) << std::endl;
+            qb_assert(root.errors.size() == 0)
+        })
+
         qb_test("Ruleset on one line, must fail", {
             std::string input = "Shape<Square, Circle>\n";
             auto root = semantics::parse(input);
@@ -609,6 +616,76 @@ qb_suite(test_semantics_parser, "semantics > parser", {
             qb_assert(ruleset->rules[2].name == "Bird")
             qb_assert(ruleset->rules[2].selector.terms.size() == 0)
 
+            // no parentheses is an empty cst selector: nothing is mapped first
+            qb_assert(ruleset->rules[0].cst_selector.terms.size() == 0)
+            qb_assert(ruleset->rules[1].cst_selector.terms.size() == 0)
+            qb_assert(ruleset->rules[2].cst_selector.terms.size() == 0)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        // a cst selector in parentheses maps the node the ruleset was given, and
+        // the selector after the `:` reads what it maps
+        qb_test("Ruleset with cst selectors", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal<\n"
+                " Cat(animal): 0\n"
+                " Dog()\n"
+                " Bird\n"
+                ">\n"
+                "Cat:\n"
+                " name = text_of()\n"
+                "Dog:\n"
+                " name = text_of()\n"
+                "Bird:\n"
+                " name = text_of()\n"
+            );
+            qb_assert_or(res.code == err::Code::OK, {
+                delete res.schema;
+                delete syntax;
+            })
+
+            const semantics::Ruleset* ruleset = nullptr;
+            for (const auto& it : res.schema->rules) {
+                if (it.index() == 1) ruleset = &std::get<semantics::Ruleset>(it);
+            }
+            qb_assert(ruleset != nullptr)
+            qb_assert(ruleset->rules.size() == 3)
+
+            qb_assert(ruleset->rules[0].cst_selector.terms.size() == 1)
+            qb_assert(ruleset->rules[0].cst_selector.terms[0].rule == "animal")
+            qb_assert(ruleset->rules[0].selector.terms.size() == 1)
+
+            // an empty one maps nothing, so the rule reads the node it was given
+            qb_assert(ruleset->rules[1].name == "Dog")
+            qb_assert(ruleset->rules[1].cst_selector.terms.size() == 0)
+            qb_assert(ruleset->rules[1].selector.terms.size() == 0)
+
+            qb_assert(ruleset->rules[2].cst_selector.terms.size() == 0)
+
+            delete res.schema;
+            delete syntax;
+        })
+
+        qb_test("Invalid CST rule in ruleset cst selector", {
+            auto syntax = build_syntax(PARSER_SYNTAX);
+            auto res = semantics::build(*syntax,
+                "[Zoo]:\n"
+                " animals[] = #Animal(animal)\n"
+                "Animal<\n"
+                " Cat(box): 0\n"
+                ">\n"
+                "Cat:\n"
+                " name = text_of()\n"
+            );
+            qb_assert_or(res.code == err::Code::GSF_INVALID_CST_RULE, {
+                delete res.schema;
+                delete syntax;
+            })
             delete res.schema;
             delete syntax;
         })

@@ -31,14 +31,24 @@ inline Span span_of(const CSTNode& cst) {
 
 struct ASTNode;
 
+/**
+    The names an ast selector holds. A reference is a node of the tree and carries
+    the selector it was written with, so a project sizes this by the longest
+    reference of the languages it holds: `bundle_runtime` writes the value it read
+    from them, and a project built by hand sets it here.
+*/
+#ifndef _AST_PATH_TERMS
+#define _AST_PATH_TERMS 2
+#endif
+
 /** An ast selector: a rule, then the props that lead to the text it names. */
 struct ASTPath {
-    const char* terms[8] = {};
+    const char* terms[_AST_PATH_TERMS] = {};
     uint8_t size = 0;
 
     const std::string to_str() const {
         std::string out;
-        for (uint8_t i = 0; i < this->size && i < 8; i++) {
+        for (uint8_t i = 0; i < this->size && i < _AST_PATH_TERMS; i++) {
             if (i > 0) out += '.';
             out += this->terms[i] == nullptr ? "" : this->terms[i];
         }

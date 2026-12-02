@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "bundler.h"
 #include "inline.h"
 
@@ -9,19 +10,34 @@
     headers of every language of the project can be used together.
 */
 
-static void write_runtime_file(const std::string& path, const char* content) {
+static void write_runtime_file(const std::string& path, const std::string& content) {
     std::ofstream file(path);
     file << content;
 }
 
-void bundle_runtime(const std::string& include_path, const std::string& src_path) {
+void bundle_runtime(const std::string& include_path, const std::string& src_path, const uint16_t ast_path_terms, const uint16_t selector_terms) {
+    // a project ships one of each header, so the paths they lay out are as wide as
+    // the widest selector of every language of the project, and no wider
+    std::ostringstream ast;
+    if (ast_path_terms > 0) ast << "#define _AST_PATH_TERMS " << ast_path_terms << std::endl;
+    ast << __INLINE_AST;
+
+    std::ostringstream impl;
+    if (selector_terms > 0) impl << "#define _SMT_PATH_TERMS " << selector_terms << std::endl;
+    impl << __INLINE_SEMANTICS_IMPL;
+
+    // the headers of a project live in the layout the language headers include
+    std::filesystem::create_directories(include_path + "util");
+    std::filesystem::create_directories(include_path + "syntax");
+    std::filesystem::create_directories(include_path + "semantics");
+
     write_runtime_file(include_path + "errors.h", __INLINE_ERRORS);
     write_runtime_file(include_path + "diag.h", __INLINE_DIAG);
     write_runtime_file(include_path + "cst.h", __INLINE_CST);
-    write_runtime_file(include_path + "ast.h", __INLINE_AST);
+    write_runtime_file(include_path + "ast.h", ast.str());
     write_runtime_file(include_path + "util/string.h", __INLINE_UTIL_STRING);
     write_runtime_file(include_path + "syntax/impl.h", __INLINE_SYNTAX_IMPL);
-    write_runtime_file(include_path + "semantics/impl.h", __INLINE_SEMANTICS_IMPL);
+    write_runtime_file(include_path + "semantics/impl.h", impl.str());
 
     // the one symbol the parsers of a project share
     std::ofstream file(src_path + "runtime.cpp");

@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 #include "semantics/parser.h"
+#include "semantics/writer.h"
 #include "util/string.h"
 #include "wasm.h"
 
@@ -189,21 +190,23 @@ static const std::string write_accessor(const std::string& ast_ns, const std::st
     return ss.str();
 }
 
-static const std::string write_ruleset_accessors(const std::string& ast_ns, const semantics::Ruleset& ruleset) {
+static const std::string write_ruleset_accessors(const std::string& ast_ns, const semantics::Schema& schema, const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
     const std::string node = "const " + ast_ns + "::" + ruleset.name + "& node";
+    // a case that names another ruleset holds the rules of that one
+    const auto rules = semantics::ruleset_rules(schema, ruleset);
 
     ss << "std::string " << accessor_name(ast_ns, ruleset.name, "kind") << '(' << node << ") {" << std::endl;
     ss << "  switch (node.index()) {" << std::endl;
-    for (size_t i = 0; i < ruleset.rules.size(); i++) {
-        ss << "    case " << i << ": return \"" << ruleset.rules[i].name << "\";" << std::endl;
+    for (size_t i = 0; i < rules.size(); i++) {
+        ss << "    case " << i << ": return \"" << rules[i] << "\";" << std::endl;
     }
     ss << "  }" << std::endl;
     ss << "  return \"\";" << std::endl;
     ss << '}' << std::endl;
 
-    for (size_t i = 0; i < ruleset.rules.size(); i++) {
-        const std::string& rule = ruleset.rules[i].name;
+    for (size_t i = 0; i < rules.size(); i++) {
+        const std::string& rule = rules[i];
         ss << ast_ns << "::" << rule << "* " << accessor_name(ast_ns, ruleset.name, "as_" + lower(rule)) << '(' << node << ") {" << std::endl;
         ss << "  const auto* it = std::get_if<" << i << ">(&node);" << std::endl;
         ss << "  return it == nullptr ? nullptr : *it;" << std::endl;
@@ -580,18 +583,20 @@ static const std::string write_ts_node(const semantics::Rule& rule, const std::u
     return ss.str();
 }
 
-static const std::string write_ts_ruleset(const semantics::Ruleset& ruleset) {
+static const std::string write_ts_ruleset(const semantics::Schema& schema, const semantics::Ruleset& ruleset) {
     std::ostringstream ss;
+    // a case that names another ruleset holds the rules of that one
+    const auto rules = semantics::ruleset_rules(schema, ruleset);
     // a ruleset is a variant of its rules, not a node: it has no AST methods
     ss << "export interface " << ruleset.name << " {" << std::endl;
     ss << "  kind(): ";
-    for (size_t i = 0; i < ruleset.rules.size(); i++) {
+    for (size_t i = 0; i < rules.size(); i++) {
         if (i > 0) ss << " | ";
-        ss << '"' << ruleset.rules[i].name << '"';
+        ss << '"' << rules[i] << '"';
     }
     ss << " | \"\";" << std::endl;
-    for (const auto& it : ruleset.rules) {
-        ss << "  as" << capitalize(it.name) << "(): " << it.name << " | null;" << std::endl;
+    for (const auto& it : rules) {
+        ss << "  as" << capitalize(it) << "(): " << it << " | null;" << std::endl;
     }
     ss << "}" << std::endl;
     return ss.str();
@@ -703,7 +708,7 @@ static const std::string write_ts(const std::string& langname, const semantics::
     for (const auto& rule : rules) {
         switch (rule.index()) {
             case 0: ss << write_ts_node(std::get<semantics::Rule>(rule), rulesets); break;
-            case 1: ss << write_ts_ruleset(std::get<semantics::Ruleset>(rule)); break;
+            case 1: ss << write_ts_ruleset(*schema, std::get<semantics::Ruleset>(rule)); break;
         }
         ss << std::endl;
     }
@@ -768,7 +773,7 @@ const wasm::res_t wasm::write_module(const std::string& langname, const semantic
             write_rule_accessors(std::get<semantics::Rule>(rule));
             continue;
         }
-        accessors << write_ruleset_accessors(ast_ns, std::get<semantics::Ruleset>(rule));
+        accessors << write_ruleset_accessors(ast_ns, schema, std::get<semantics::Ruleset>(rule));
     }
     write_rule_accessors(*schema.root);
 

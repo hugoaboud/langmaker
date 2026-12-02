@@ -1,6 +1,8 @@
 grammar ::= (rule | ruleset | eol)+
 ruleset ::= word ws* '<' eol (ws* ruleset_rule eol)+ ws* '>' eol
-ruleset_rule ::= word (ws* ':' ws* selector)?
+// a rule of a ruleset names the rule to build, and may map the node it is given
+// with a cst selector of its own before the one below the colon applies to it
+ruleset_rule ::= word (ws* '(' ws* selector? ws* ')')? (ws* ':' ws* selector)?
 rule ::= ast (ws* prop)+
 
 ast ::= (word | root) ws* ':' eol

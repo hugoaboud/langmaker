@@ -352,6 +352,50 @@ qb_suite(test_wasm_writer, "wasm > writer", {
         })
     })
 
+    qb_describe("Nested rulesets", {
+
+        // a ruleset whose case names another ruleset holds the rules of that one:
+        // it names them, and hands out a node of any of them
+        qb_test("Flattened rules", {
+            auto nested_syntax = syntax::write_parser("nlang", WASM_SYNTAX);
+            qb_assert_or(nested_syntax.code == err::Code::OK, { delete nested_syntax.schema; })
+            auto nested_semantics = semantics::write_parser("nlang", *nested_syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  value = #Value(value)\n"
+                "Value<\n"
+                "  ValueDef: number\n"
+                "  Flag: flag\n"
+                ">\n"
+                "ValueDef<\n"
+                "  Number\n"
+                ">\n"
+                "Flag:\n"
+                "  raw = text_of()\n"
+                "Number:\n"
+                "  raw = text_of()\n"
+            );
+            qb_assert_or(nested_semantics.code == err::Code::OK, {
+                delete nested_syntax.schema;
+                delete nested_semantics.schema;
+            })
+
+            auto nested_module = wasm::write_module("nlang", *nested_semantics.schema);
+            qb_assert(nested_module.code == err::Code::OK)
+
+            qb_assert(wasm_contains(nested_module.cpp, "case 0: return \"Number\";"))
+            qb_assert(wasm_contains(nested_module.cpp, "case 1: return \"Flag\";"))
+            qb_assert(wasm_contains(nested_module.cpp, "nlang::Number* nlang_value_as_number(const nlang::Value& node) {"))
+            qb_assert(wasm_contains(nested_module.ts, "kind(): \"Number\" | \"Flag\" | \"\";"))
+            qb_assert(wasm_contains(nested_module.ts, "asNumber(): Number | null;"))
+
+            delete nested_syntax.schema;
+            delete nested_semantics.schema;
+        })
+    })
+
     qb_describe("Compile", {
 
         qb_test("Bindings", {
@@ -360,7 +404,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             stub << EMSCRIPTEN_BIND_STUB;
             stub.close();
 
-            bundle_runtime("tmp/", "tmp/");
+            bundle_runtime("tmp/", "tmp/", semantics::max_ast_path_terms(*semantics.schema), semantics::max_selector_terms(*semantics.schema));
             bundle("wlang", syntax, &semantics, "tmp/", "tmp/");
             std::ofstream cpp("tmp/wasm.cpp");
             cpp << module.cpp;

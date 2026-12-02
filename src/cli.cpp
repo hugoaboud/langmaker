@@ -859,8 +859,19 @@ int main(int argc, char* argv[]) {
     std::filesystem::create_directories(join(include_dir, "semantics"));
     std::filesystem::create_directories(src_dir);
 
+    // the shared runtime holds paths as wide as the widest selector of the project
+    uint16_t ast_path_terms = 0;
+    uint16_t selector_terms = 0;
+    for (const auto& it : languages) {
+        if (!it.has_semantics()) continue;
+        const auto ast_terms = semantics::max_ast_path_terms(*it.semantics->schema);
+        if (ast_terms > ast_path_terms) ast_path_terms = ast_terms;
+        const auto cst_terms = semantics::max_selector_terms(*it.semantics->schema);
+        if (cst_terms > selector_terms) selector_terms = cst_terms;
+    }
+
     std::cout << " - Writing the shared runtime at '" << include_dir << "'" << std::endl;
-    bundle_runtime(include_dir + OS_SEP, src_dir + OS_SEP);
+    bundle_runtime(include_dir + OS_SEP, src_dir + OS_SEP, ast_path_terms, selector_terms);
 
     for (const auto& it : languages) {
         write_language_files(out_dir, it);

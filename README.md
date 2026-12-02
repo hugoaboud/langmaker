@@ -58,6 +58,8 @@ The output of the tool is a self-contained, zero-dependency C++ with CMake proje
 The tool inlines it's thin parser implementation into an efficient parsing algorithm generated from the meta-grammars.
 
 > The generated CST and AST parsers are both macro driven: `_STX_*` macros describe how text becomes a CST, `_SMT_*` macros describe how a CST becomes an AST, and the implementation of every macro lives in the `impl.h` headers, which are inlined.
+>
+> Nothing a parser holds is fixed in advance: a field allocates one alternative per transform the GSF writes, and the shared headers hold paths as wide as the widest selector of the project, so a language allocates what it reads and no room to spare.
 
 The resulting CMake project can be built into 5 different artifacts:
 - Static C++ libraries: `lang.h` + `llang.a`
@@ -717,6 +719,27 @@ selectors of the rule start at that node.
 A rule without a selector has an empty selector, which picks the node itself and
 makes the alternative a default. Put it last, since nothing below it is ever
 reached.
+
+An alternative may map the node it is given with a cst selector of its own, in
+parentheses after the rule name: it is applied to the node the ruleset received,
+before the selector after the `:` reads that node:
+
+```gsf
+Value<
+    // the `type_expr` of the node the ruleset was given, then its first term
+    TypeExpr(type_expr): 0
+    TypeDef: type_def
+>
+```
+
+The parentheses may be empty, `TypeDef()`, which maps nothing and so changes
+nothing: the selector after the `:` then reads the node the ruleset received, the
+way it does without any parentheses.
+
+An alternative may also name another ruleset, as `TypeDef` does above: the node is
+handed to it, and the case it builds is the case of this ruleset. The rules of that
+ruleset are alternatives of this one as well, so there is no union of unions: a
+ruleset is always a union of rules, and each rule is one alternative.
 
 #### Example
 

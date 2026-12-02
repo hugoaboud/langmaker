@@ -202,12 +202,18 @@ namespace semantics {
 
   struct RulesetRule {
     const std::string name;
+    /**
+        A cst selector applied to the node the ruleset was given, before the one
+        below it; empty when the rule starts at that node.
+    */
+    const Selector cst_selector;
     /** An empty selector picks the node the ruleset was built from. */
     const Selector selector;
 
     std::string to_str() const {
       std::ostringstream ss;
       ss << name;
+      if (cst_selector.terms.size() > 0) ss << "(" << cst_selector.to_str() << ")";
       if (selector.terms.size() > 0) ss << ": " << selector.to_str();
       return ss.str();
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include "util/command.h"
@@ -69,9 +70,16 @@ static const semantics::writer::res_t write_semantics(const std::string& langnam
     return semantics::write_parser(langname, syntax, def, config);
 }
 
+// The runtime of the generated parsers, its paths as wide as the language writes
+static void write_runtime(const semantics::writer::res_t& semantics) {
+    const uint16_t ast_terms = semantics.schema == nullptr ? 0 : semantics::max_ast_path_terms(*semantics.schema);
+    const uint16_t cst_terms = semantics.schema == nullptr ? 0 : semantics::max_selector_terms(*semantics.schema);
+    bundle_runtime("tmp/", "tmp/", ast_terms, cst_terms);
+}
+
 static int compile(const std::string& langname, const syntax::writer::res_t& syntax, const semantics::writer::res_t& semantics) {
 
-    bundle_runtime("tmp/", "tmp/");
+    write_runtime(semantics);
     bundle(langname, syntax, &semantics, "tmp/", "tmp/");
 
     std::ofstream main_file("tmp/main.cpp");
@@ -209,9 +217,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             // a ruleset is a typedef of a variant, and no node of its own
             qb_assert(contains(semantics.header, "typedef std::variant<Number*, Flag*, Words*> Value;"))
             qb_assert(!contains(semantics.header, "struct Value"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P1(\"number\", 0))"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P1(\"flag\", 0))"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Words, _SMT_P1(\"words\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P(1, { \"number\", 0 }))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P(1, { \"flag\", 0 }))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Words, _SMT_P(1, { \"words\", 0 }))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -245,8 +253,8 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             qb_assert(contains(semantics.header, "typedef std::variant<Number*, Flag*> Value;"))
             qb_assert(!contains(semantics.header, "struct Value"))
             qb_assert(!contains(semantics.cpp, "Value::Value"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P1(\"number\", 0))"))
-            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P1(\"flag\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P(1, { \"number\", 0 }))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Flag, _SMT_P(1, { \"flag\", 0 }))"))
 
             auto status = compile("mylang", syntax, semantics);
             qb_assert(status == 0)
@@ -263,6 +271,210 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             delete syntax.schema;
             delete semantics.schema;
+        })
+
+        // a prop holds as many alternatives as its language writes: there is no
+        // count it can reach that the parser did not allocate for
+        qb_test("A prop with many alternatives", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  text = text_of(0) | text_of(1) | text_of(2) | text_of(3) | text_of(4)\n"
+                "  kind = choice({\n"
+                "    a: 0\n"
+                "    b: 1\n"
+                "    c: 2\n"
+                "    d: 3\n"
+                "    e: 4\n"
+                "    f: 5\n"
+                "    g: 6\n"
+                "    h: 7\n"
+                "    i: 8\n"
+                "  })\n"
+            );
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            // five alternatives, the last of them a path of its own
+            qb_assert(contains(semantics.cpp, "_SMT_ALT(_SMT_P(1, { nullptr, 4 }))"))
+            // and nine labels, the last of them too
+            qb_assert(contains(semantics.cpp, "\"i\""))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto out = run("age : 42\n");
+            qb_assert(contains(out, "text: 'age'"))
+            qb_assert(contains(out, "kind: a"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        // a case that names another ruleset takes the case that one built, so the
+        // rules of the inner one are rules of the outer one as well
+        qb_test("Ruleset with a ruleset", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  value = #Value(value)\n"
+                "Value<\n"
+                "  ValueDef: number\n"
+                "  Flag: flag\n"
+                "  WordsDef(words): word\n"
+                ">\n"
+                "ValueDef<\n"
+                "  Number\n"
+                ">\n"
+                "WordsDef<\n"
+                "  Words\n"
+                ">\n"
+                "Flag:\n"
+                "  raw = text_of()\n"
+                "Number:\n"
+                "  raw = text_of()\n"
+                "Words:\n"
+                "  raw = text_of()\n"
+            );
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            // `Value` is written before `ValueDef`, and built after it: a case
+            // needs the builder of the ruleset it names
+            qb_assert(semantics.cpp.find("_SMT_UNION(mylang::ValueDef,") < semantics.cpp.find("_SMT_UNION(mylang::Value,"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE_UNION(mylang::ValueDef, _SMT_P(1, { \"number\", 0 }))"))
+            // the node is mapped before it is handed over, when the case says so
+            qb_assert(contains(semantics.cpp, "_SMT_CASE_UNION_CST(mylang::WordsDef, _SMT_P(1, { \"words\", 0 }), _SMT_P(1, { \"word\", 0 }))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P(0))"))
+
+            // the rules of `ValueDef` and `WordsDef` are alternatives of `Value`
+            qb_assert(contains(semantics.header, "typedef std::variant<Number*> ValueDef;"))
+            qb_assert(contains(semantics.header, "typedef std::variant<Words*> WordsDef;"))
+            qb_assert(contains(semantics.header, "typedef std::variant<Number*, Flag*, Words*> Value;"))
+            qb_assert(!contains(semantics.header, "std::variant<ValueDef>"))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto number = run("age : 42\n");
+            qb_assert(contains(number, "Number{"))
+            qb_assert(contains(number, "raw: '42'"))
+
+            auto flag = run("state : on\n");
+            qb_assert(contains(flag, "Flag{"))
+
+            // `WordsDef(words): word` maps the value to its words, and the rule is
+            // built from the first word of them
+            auto words = run("names : a, b\n");
+            qb_assert(contains(words, "Words{"))
+            qb_assert(contains(words, "raw: 'a'"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
+        // a case may map the node the ruleset was given before its own selector
+        // reads that node
+        qb_test("Ruleset with a cst selector", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema,
+                "[Config]:\n"
+                "  entries[] = #Entry(entry)\n"
+                "Entry:\n"
+                "  key = text_of(key)\n"
+                "  value = #Value(value)\n"
+                "Value<\n"
+                " Words(words): word\n"
+                " Number: number\n"
+                " Flag: flag\n"
+                ">\n"
+                "Words:\n"
+                "  raw = text_of()\n"
+                "Number:\n"
+                "  raw = text_of()\n"
+                "Flag:\n"
+                "  raw = text_of()\n"
+            );
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            // the case maps the `value` node to its `words` node first, then its
+            // own selector reads the first word of it
+            qb_assert(contains(semantics.cpp, "_SMT_CASE_CST(mylang::Words, _SMT_P(1, { \"words\", 0 }), _SMT_P(1, { \"word\", 0 }))"))
+            qb_assert(contains(semantics.cpp, "_SMT_CASE(mylang::Number, _SMT_P(1, { \"number\", 0 }))"))
+
+            auto status = compile("mylang", syntax, semantics);
+            qb_assert(status == 0)
+
+            auto words = run("names : a, b\n");
+            qb_assert(contains(words, "Words{"))
+            qb_assert(contains(words, "raw: 'a'"))
+
+            auto number = run("age : 42\n");
+            qb_assert(contains(number, "Number{"))
+            qb_assert(contains(number, "raw: '42'"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+    })
+
+    // the longest selector and the longest reference of a language are what its
+    // parsers allocate, so that a path holds what the language reads
+    qb_describe("Capacities", {
+
+        const std::string CAPACITY_GSF =
+            "[Config]:\n"
+            "  entries[] = #Entry(entry)\n"
+            "Entry:\n"
+            "  key = text_of(key)\n"
+            "  deep = text_of(box.inner.leaf.word)\n"
+            "  point = ref<Entry.key>(value)\n";
+
+        qb_test("The widest selectors of a language", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto res = write_semantics("mylang", *syntax.schema, CAPACITY_GSF);
+            qb_assert_or(res.code == err::Code::OK, {
+                delete syntax.schema;
+                delete res.schema;
+            })
+
+            qb_assert(semantics::max_selector_terms(*res.schema) == 4)
+            qb_assert(semantics::max_ast_path_terms(*res.schema) == 2)
+
+            delete syntax.schema;
+            delete res.schema;
+        })
+
+        // a project ships one of each header, and its parsers lay their paths out
+        // in them, so the widest of its languages is what they hold
+        qb_test("The runtime holds the paths of the project", {
+            std::filesystem::create_directories("tmp/capacity");
+            bundle_runtime("tmp/capacity/", "tmp/capacity/", 3, 4);
+
+            std::ifstream ast_file("tmp/capacity/ast.h");
+            const std::string ast((std::istreambuf_iterator<char>(ast_file)), std::istreambuf_iterator<char>());
+            qb_assert(contains(ast, "#define _AST_PATH_TERMS 3"))
+
+            std::ifstream impl_file("tmp/capacity/semantics/impl.h");
+            const std::string impl((std::istreambuf_iterator<char>(impl_file)), std::istreambuf_iterator<char>());
+            qb_assert(contains(impl, "#define _SMT_PATH_TERMS 4"))
         })
     })
 
@@ -286,7 +498,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
 
             // a reference is a node of its own, holding the ast selector it names
             qb_assert(contains(semantics.header, "ASTRef* point = nullptr;"))
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_REF(Entry, point, _SMT_A2(\"Entry\", \"key\"), _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"value\", 0)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_REF(Entry, point, _SMT_A(2, \"Entry\", \"key\"), _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P(1, { \"value\", 0 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -322,7 +534,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            bundle_runtime("tmp/", "tmp/");
+            write_runtime(semantics);
             bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             // a tree of its own cannot resolve a name declared in another one
@@ -455,7 +667,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Config, raw, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P0()))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Config, raw, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P(0)))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -479,7 +691,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_ALT(_SMT_P4(\"box\", 0, \"inner\", 0, \"leaf\", 0, \"word\", 0))"))
+            qb_assert(contains(semantics.cpp, "_SMT_ALT(_SMT_P(4, { \"box\", 0 }, { \"inner\", 0 }, { \"leaf\", 0 }, { \"word\", 0 }))"))
 
             auto status = compile("mylang", syntax, semantics);
             qb_assert(status == 0)
@@ -500,7 +712,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entries, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P(1, { \"entry\", 0 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -515,7 +727,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE_MAP(Config, bykey, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_P1(\"key\", 0), _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE_MAP(Config, bykey, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_P(1, { \"key\", 0 }), _SMT_ALT(_SMT_P(1, { \"entry\", 0 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -530,7 +742,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_VALUE(Entry, index, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(nullptr, 2)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_VALUE(Entry, index, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P(1, { nullptr, 2 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -545,7 +757,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_BOOL(Config, debug, _SMT_OPT, _SMT_UNCHECKED, _SMT_ALT(_SMT_P1(\"entry\", 1)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_BOOL(Config, debug, _SMT_OPT, _SMT_UNCHECKED, _SMT_ALT(_SMT_P(1, { \"entry\", 1 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -560,7 +772,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Words, second, _SMT_OPT, _SMT_CHECKED, _SMT_ALT(_SMT_P2(nullptr, 1, nullptr, 3)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_TEXT(Words, second, _SMT_OPT, _SMT_CHECKED, _SMT_ALT(_SMT_P(2, { nullptr, 1 }, { nullptr, 3 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -576,7 +788,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             })
 
             qb_assert(contains(semantics.cpp, "static const char* const _state_labels[] = { \"on\", \"off\", \"NONE\" };"))
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Flag, state, Flag::StateEnum, _state_labels, 3, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P1(nullptr, 0)), _SMT_ALT(_SMT_P1(nullptr, 2)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_CHOICE(Flag, state, Flag::StateEnum, _state_labels, 3, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT(_SMT_P(1, { nullptr, 0 })), _SMT_ALT(_SMT_P(1, { nullptr, 2 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -596,7 +808,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entry, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P1(\"entry\", 1)), _SMT_ALT(_SMT_P1(\"entry\", 0)))"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, entry, Entry, _SMT_REQ, _SMT_CHECKED, _SMT_ALT(_SMT_P(1, { \"entry\", 1 })), _SMT_ALT(_SMT_P(1, { \"entry\", 0 })))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -622,9 +834,9 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_1[] = { {\"count\", _SMT_P1(nullptr, 0), nullptr, 0} };"))
-            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_0[] = { {\"label\", _SMT_P1(nullptr, 0), nullptr, 0}, {\"nested\", {}, _shape_1, 1} };"))
-            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, summary, Summary, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT_SHAPE(_SMT_P0(), _shape_0, 2))"))
+            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_1[] = { {\"count\", _SMT_P(1, { nullptr, 0 }), nullptr, 0} };"))
+            qb_assert(contains(semantics.cpp, "static const smt::Shape _shape_0[] = { {\"label\", _SMT_P(1, { nullptr, 0 }), nullptr, 0}, {\"nested\", {}, _shape_1, 1} };"))
+            qb_assert(contains(semantics.cpp, "_SMT_FIELD_RULE(Config, summary, Summary, _SMT_REQ, _SMT_UNCHECKED, _SMT_ALT_SHAPE(_SMT_P(0), _shape_0, 2))"))
 
             delete syntax.schema;
             delete semantics.schema;
@@ -843,7 +1055,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            bundle_runtime("tmp/", "tmp/");
+            write_runtime(semantics);
             bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");
@@ -886,7 +1098,7 @@ qb_suite(test_semantics_writer, "semantics > writer", {
                 delete semantics.schema;
             })
 
-            bundle_runtime("tmp/", "tmp/");
+            write_runtime(semantics);
             bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
 
             std::ofstream main_file("tmp/main.cpp");

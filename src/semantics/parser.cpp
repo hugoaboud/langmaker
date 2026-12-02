@@ -280,11 +280,18 @@ static const semantics::Rule get_rule(const CSTNode& cst, const std::string& inp
     };
 }
 
+// A rule of a ruleset maps the node it is given with the selector of its own,
+// when it has one, and then with the selector below the colon.
 static const semantics::RulesetRule get_ruleset_rule(const CSTNode& cst, const std::string& input) {
-    const CSTNode* selector = find_rule(cst, "selector");
+    _SMT_SELECT(cst, cst_group, {nullptr, 1})
+    _SMT_SELECT(cst, ast_group, {nullptr, 2})
+
+    const CSTNode* cst_selector = cst_group == nullptr ? nullptr : smt::select(*cst_group, {{nullptr, 3}});
+    const CSTNode* selector = ast_group == nullptr ? nullptr : smt::select(*ast_group, {{nullptr, 3}});
 
     return {
         .name = _SMT_TEXT(cst, {nullptr, 0}),
+        .cst_selector = cst_selector == nullptr ? semantics::Selector{} : get_selector(*cst_selector, input),
         .selector = selector == nullptr ? semantics::Selector{} : get_selector(*selector, input)
     };
 }
@@ -455,7 +462,9 @@ static semantics::res_t::Code check_schema(const syntax::Schema& syntax, diag::E
                     errors.push_back(diag::ast_error(err::Code::GSF_MISSING_RULE, { rule.name }));
                     return err::Code::GSF_MISSING_RULE;
                 }
-                auto code = check_unrooted_selector(syntax, errors, rule.selector);
+                auto code = check_unrooted_selector(syntax, errors, rule.cst_selector);
+                if (code != err::Code::OK) return code;
+                code = check_unrooted_selector(syntax, errors, rule.selector);
                 if (code != err::Code::OK) return code;
             }
             continue;
