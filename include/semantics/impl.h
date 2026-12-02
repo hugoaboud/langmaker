@@ -773,10 +773,11 @@ namespace smt {
             out.push_back({ field.key, value.span, nullptr });
         }
         else if constexpr (card == 0x1) {
-            for (const auto& it : value) out.push_back({ field.key, it.span, nullptr });
+            uint32_t index = 0;
+            for (const auto& it : value) out.push_back({ field.key, it.span, nullptr, nullptr, index++ });
         }
         else if constexpr (card == 0x2) {
-            for (const auto& it : value) out.push_back({ field.key, it.second.span, nullptr });
+            for (const auto& it : value) out.push_back({ field.key, it.second.span, nullptr, it.first.c_str() });
         }
     }
 
@@ -790,13 +791,15 @@ namespace smt {
                 if (value != nullptr) out.push_back({ field.key, value->span, value });
             }
             else if constexpr (card == 0x1) {
+                uint32_t index = 0;
                 for (const auto& it : value) {
-                    if (it != nullptr) out.push_back({ field.key, it->span, it });
+                    if (it != nullptr) out.push_back({ field.key, it->span, it, nullptr, index });
+                    index++;
                 }
             }
             else if constexpr (card == 0x2) {
                 for (const auto& it : value) {
-                    if (it.second != nullptr) out.push_back({ field.key, it.second->span, it.second });
+                    if (it.second != nullptr) out.push_back({ field.key, it.second->span, it.second, it.first.c_str() });
                 }
             }
         }
@@ -808,18 +811,19 @@ namespace smt {
     inline void prop_entry_field(const Self& self, const Field<M, UnionKind<U>>& field, std::vector<FlatProp>& out) {
         constexpr uint8_t card = card_of<M>::value;
         const auto& value = self.*(field.member);
-        const auto push = [&out, &field](const U& it) {
+        const auto push = [&out, &field](const U& it, const uint32_t index, const char* map_key) {
             const ASTNode* node = std::visit([](auto* alt) -> const ASTNode* { return alt; }, it);
-            if (node != nullptr) out.push_back({ field.key, node->span, node });
+            if (node != nullptr) out.push_back({ field.key, node->span, node, map_key, index });
         };
         if constexpr (card == 0x1) {
-            for (const auto& it : value) push(it);
+            uint32_t index = 0;
+            for (const auto& it : value) push(it, index++, nullptr);
         }
         else if constexpr (card == 0x2) {
-            for (const auto& it : value) push(it.second);
+            for (const auto& it : value) push(it.second, FlatProp::NO_INDEX, it.first.c_str());
         }
         else {
-            push(value);
+            push(value, FlatProp::NO_INDEX, nullptr);
         }
     }
 

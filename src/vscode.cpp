@@ -1126,8 +1126,11 @@ function ast_item(state, module, node, prop) {
     try {
         for (let i = 0; i < props.size(); i++) {
             const it = props.get(i);
-            if (it.node) labels.push({ key: it.key, start: it.start, end: it.end });
-            else if (it.end > it.start) item.children.push(text_item(state, it.key, it.start, it.end));
+            // a prop that holds many is one entry per item of the map or the list,
+            // so each item is named by its key or its index
+            const name = prop_name(it.key, it.item);
+            if (it.node) labels.push({ name: name, start: it.start, end: it.end });
+            else if (it.end > it.start) item.children.push(text_item(state, name, it.start, it.end));
         }
     }
     finally {
@@ -1142,14 +1145,14 @@ function ast_item(state, module, node, prop) {
             const end = child.end();
 
             // the child takes the name of the prop that holds it, when one does
-            let key = "";
+            let name = "";
             for (let j = 0; j < labels.length; j++) {
                 if (labels[j].start !== start || labels[j].end !== end) continue;
-                key = labels[j].key;
+                name = labels[j].name;
                 labels.splice(j, 1);
                 break;
             }
-            item.children.push(ast_item(state, module, child, key));
+            item.children.push(ast_item(state, module, child, name));
         }
     }
     finally {
@@ -1157,6 +1160,13 @@ function ast_item(state, module, node, prop) {
     }
 
     return item;
+}
+
+// The name of one item of a prop that holds many: the key of a map entry, or the
+// index of a list item, named the way a property of an object is
+function prop_name(key, item) {
+    if (item === undefined || item === null || item.length === 0) return key;
+    return key + "[" + item + "]";
 }
 
 // A prop that holds a text, e.g. the `name` of a declaration
@@ -1399,9 +1409,11 @@ li.collapsed > .row .caret { transform: rotate(0deg); }
     text-overflow: ellipsis;
     font-family: var(--vscode-editor-font-family, monospace);
     font-size: 11px;
-    color: var(--vscode-textPreformat-foreground, inherit);
+    font-style: italic;
+    color: var(--vscode-descriptionForeground, inherit);
     background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.1));
     border-radius: 3px;
+    opacity: 0.8;
 }
 .error {
     display: block;
@@ -1426,17 +1438,18 @@ const tree = document.getElementById("tree");
 const filter = document.getElementById("filter");
 
 let data = null;
-let current = "cst";
+let current = "ast";
 
 window.addEventListener("message", (event) => {
     const message = event.data;
     if (message === null || message === undefined) return;
     if (message.type !== "tree") return;
-    // a new parse keeps the tab the reader was on, when that tree still exists
+    // a new parse keeps the tab the reader was on, when that tree still exists;
+    // the first tree of the language is the one a reader wants to see
     const previous = current;
     data = message.data;
     const names = tab_names();
-    current = names.indexOf(previous) >= 0 ? previous : names[names.length - 1];
+    current = names.indexOf(previous) >= 0 ? previous : names[0];
     render();
 });
 
@@ -1527,7 +1540,9 @@ function item_of(node, kind) {
         row.appendChild(name);
     }
 
-    if (node.rule.length > 0) {
+    // the position of a node is what a row of the cst is about; the ast is read by
+    // the names of its props, and reveals the text when a row is clicked
+    if (kind !== "ast" && node.rule.length > 0) {
         const span = document.createElement("span");
         span.className = "span";
         span.textContent = node.start + ":" + node.end;

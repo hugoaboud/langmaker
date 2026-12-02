@@ -313,6 +313,9 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(code, "if (inspector !== null && inspector.uri === uri) inspector.close();"))
             // a file of a language the extension does not know has no trees to show
             qb_assert(vscode_contains(code, "if (editor === undefined || language_of(editor.document) === null) {"))
+            // the ast is the tree a reader wants first, when the language has one
+            qb_assert(vscode_contains(code, "let current = \"ast\";"))
+            qb_assert(vscode_contains(code, "current = names.indexOf(previous) >= 0 ? previous : names[0];"))
         })
 
         qb_test("the inspector follows the document", {
@@ -346,12 +349,16 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             const auto& code = res.files[1].content;
             qb_assert(vscode_contains(code, "function ast_item(state, module, node, prop) {"))
             // a prop that holds a node names it, a prop that holds a text is a leaf
-            qb_assert(vscode_contains(code, "if (it.node) labels.push({ key: it.key, start: it.start, end: it.end });"))
-            qb_assert(vscode_contains(code, "else if (it.end > it.start) item.children.push(text_item(state, it.key, it.start, it.end));"))
+            qb_assert(vscode_contains(code, "if (it.node) labels.push({ name: name, start: it.start, end: it.end });"))
+            qb_assert(vscode_contains(code, "else if (it.end > it.start) item.children.push(text_item(state, name, it.start, it.end));"))
             qb_assert(vscode_contains(code, "function text_item(state, prop, start, end) {"))
             // the child keeps the name of the prop it was found in
             qb_assert(vscode_contains(code, "if (labels[j].start !== start || labels[j].end !== end) continue;"))
-            qb_assert(vscode_contains(code, "item.children.push(ast_item(state, module, child, key));"))
+            qb_assert(vscode_contains(code, "item.children.push(ast_item(state, module, child, name));"))
+            // an item of a map or of a list is named by its key or its index
+            qb_assert(vscode_contains(code, "const name = prop_name(it.key, it.item);"))
+            qb_assert(vscode_contains(code, "function prop_name(key, item) {"))
+            qb_assert(vscode_contains(code, "return key + \"[\" + item + \"]\";"))
             // a reference reads by what it names
             qb_assert(vscode_contains(code, "item.sample = node.refValue() + (target === null || target === undefined ? \"\" : \" -> \" + target.rule());"))
         })
@@ -364,6 +371,12 @@ qb_suite(test_vscode_writer, "vscode > writer", {
             qb_assert(vscode_contains(code, "if (kind !== \"ast\") {"))
             qb_assert(!vscode_contains(code, ".badge.ast"))
             qb_assert(vscode_contains(code, ".prop::after { content: \":\"; opacity: 0.6; }"))
+            // the numbers of the text are those of a cst row: an ast row is read by
+            // the names of its props, and a click reveals the text
+            qb_assert(vscode_contains(code, "if (kind !== \"ast\" && node.rule.length > 0) {"))
+            // the code a row shows is discreet, so that the names lead the eye
+            qb_assert(vscode_contains(code, "font-style: italic;"))
+            qb_assert(vscode_contains(code, "opacity: 0.8;"))
         })
 
         qb_test("the panel is a plain webview", {

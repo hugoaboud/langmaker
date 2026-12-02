@@ -260,7 +260,15 @@ static const std::string write_bindings(const std::string& langname, const seman
     if (schema != nullptr) {
         ss << "/* AST */" << std::endl;
         ss << std::endl;
-        ss << "struct WasmProp { std::string key; uint32_t start; uint32_t end; bool node; };" << std::endl;
+        ss << "struct WasmProp { std::string key; uint32_t start; uint32_t end; bool node; std::string item; };" << std::endl;
+        ss << std::endl;
+        // the item of a prop that holds many: the key of a map entry, or the index
+        // of a list one, so that each item of a collection has a name of its own
+        ss << "std::string prop_item(const FlatProp& prop) {" << std::endl;
+        ss << "  if (prop.map_key != nullptr) return prop.map_key;" << std::endl;
+        ss << "  if (prop.index == FlatProp::NO_INDEX) return \"\";" << std::endl;
+        ss << "  return std::to_string(prop.index);" << std::endl;
+        ss << '}' << std::endl;
         ss << std::endl;
         ss << "std::vector<FlatError> ast_errors_of(const ASTNode& node, bool all) {" << std::endl;
         ss << "  std::vector<FlatError> out;" << std::endl;
@@ -273,7 +281,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << "  std::vector<FlatProp> items;" << std::endl;
         ss << "  node.collect_props(items);" << std::endl;
         ss << "  std::vector<WasmProp> out;" << std::endl;
-        ss << "  for (const auto& it : items) out.push_back({ it.key, it.span.start, it.span.end, it.node != nullptr });" << std::endl;
+        ss << "  for (const auto& it : items) out.push_back({ it.key, it.span.start, it.span.end, it.node != nullptr, prop_item(it) });" << std::endl;
         ss << "  return out;" << std::endl;
         ss << '}' << std::endl;
         // a prop that holds a node hands it out by its place in the prop list
@@ -351,7 +359,8 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << "    .field(\"key\", &WasmProp::key)" << std::endl;
         ss << "    .field(\"start\", &WasmProp::start)" << std::endl;
         ss << "    .field(\"end\", &WasmProp::end)" << std::endl;
-        ss << "    .field(\"node\", &WasmProp::node);" << std::endl;
+        ss << "    .field(\"node\", &WasmProp::node)" << std::endl;
+        ss << "    .field(\"item\", &WasmProp::item);" << std::endl;
         ss << std::endl;
     }
     ss << "  value_object<FlatError>(\"FlatError\")" << std::endl;
@@ -606,6 +615,8 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  end: number;" << std::endl;
     ss << "  /** True when the prop holds a node, false when it holds a text. */" << std::endl;
     ss << "  node: boolean;" << std::endl;
+    ss << "  /** The item of a prop that holds many: its map key or its list index, else ''. */" << std::endl;
+    ss << "  item: string;" << std::endl;
     ss << "}" << std::endl;
     ss << std::endl;
     ss << "export interface FlatError {" << std::endl;

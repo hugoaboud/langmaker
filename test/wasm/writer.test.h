@@ -164,6 +164,10 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.cpp, "std::vector<FlatError> ast_all_errors(const ASTNode& node)"))
             qb_assert(wasm_contains(module.cpp, ".function(\"refTarget\", +[](const ASTNode& node) -> ASTNode*"))
             qb_assert(wasm_contains(module.cpp, "std::vector<WasmProp> props_of(const ASTNode& node)"))
+            // a prop that holds many names each of its items by its key or its index
+            qb_assert(wasm_contains(module.cpp, "std::string prop_item(const FlatProp& prop) {"))
+            qb_assert(wasm_contains(module.cpp, "return std::to_string(prop.index);"))
+            qb_assert(wasm_contains(module.cpp, ".field(\"item\", &WasmProp::item);"))
             qb_assert(wasm_contains(module.cpp, "function(\"propNode\", &prop_node_at, allow_raw_pointers())"))
         })
 
@@ -272,6 +276,7 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(module.ts, "errors(): Vector<FlatError>;"))
             qb_assert(wasm_contains(module.ts, "props(): Vector<FlatProp>;"))
             qb_assert(wasm_contains(module.ts, "export interface FlatProp {"))
+            qb_assert(wasm_contains(module.ts, "item: string;"))
             qb_assert(wasm_contains(module.ts, "refTarget(): ASTNode | null;"))
             qb_assert(wasm_contains(module.ts, "allErrors(): Vector<FlatError>;"))
         })

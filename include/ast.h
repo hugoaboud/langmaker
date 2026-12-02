@@ -179,13 +179,24 @@ struct Text {
     }
 };
 
-/** A prop of a node, the way a selector walks it: a name, and what it holds. */
+/**
+    A prop of a node, the way a selector walks it: a name, and what it holds. A
+    prop that holds many is one of these per item, so that the key of a map entry,
+    or the index of a list item, names the item it holds.
+*/
 struct FlatProp {
+    /** The index of a prop that is no item of a list. */
+    static constexpr uint32_t NO_INDEX = 0xFFFFFFFF;
+
     const char* key = nullptr;
     /** The text of a text prop. */
     Span span = {};
     /** The node of a node prop, null for a text prop. */
     const ASTNode* node = nullptr;
+    /** The key of the map entry this item is, null when it is no map entry. */
+    const char* map_key = nullptr;
+    /** The index of the list item this item is, `NO_INDEX` when it is no list item. */
+    uint32_t index = NO_INDEX;
 };
 
 struct ASTNode {
