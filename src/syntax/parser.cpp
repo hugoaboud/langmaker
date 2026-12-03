@@ -26,6 +26,7 @@
         syntax::Term::Type::TYPE, \
         parse_charmap(def.substr(COL0, LENGTH)) \
     ); \
+    stack.front()->children.back().negative = def[COL0] == '^'; \
     state = ParserState::RULE;
 
 #define _STX_ADD_RULE() \
@@ -53,6 +54,26 @@ enum ParserState {
     IDENTIFIER,
 };
 
+// The byte a backslash writes: the escapes a text file is written with, and the
+// character itself for every other one, `\\` being one backslash
+char parse_escape(const char ch) {
+    switch (ch) {
+        case 'n': return '\n';
+        case 't': return '\t';
+        case 'r': return '\r';
+        case '0': return '\0';
+    }
+    return ch;
+}
+
+// Whether the byte at `col` is escaped: one backslash escapes it, a pair of them is
+// a backslash of its own that escapes nothing
+bool is_escaped(const std::string& def, const size_t col) {
+    size_t count = 0;
+    while (col > count && def[col - count - 1] == '\\') count++;
+    return count % 2 == 1;
+}
+
 uint8_t parse_hex(const char ch0, const char ch1) {
     uint8_t val = 0;
     if (ch1 >= '0' && ch1 <= '9') val += ch1 - '0';
@@ -69,9 +90,20 @@ std::vector<std::pair<uint8_t, uint8_t>> parse_charmap(const std::string content
     std::cout << "<<parse charmap '" << content << "'>>" << std::endl;
 #endif
     std::vector<std::pair<uint8_t, uint8_t>> pairs;
-    for (size_t i = 0; i < content.size(); i++) {
+    // a charmap that starts with `^` matches what it does not list
+    for (size_t i = content.size() > 0 && content[0] == '^' ? 1 : 0; i < content.size(); i++) {
         char cur = content[i];
-        if (cur == '#' && i < content.size()-3 && content[i+1] == 'x') {
+        // a backslash writes the byte after it, so `\n` is a line ending and `\]` a
+        // bracket the scanner read as one of the charmap
+        if (cur == '\\' && i < content.size()-1) {
+            const char escaped = parse_escape(content[i+1]);
+            pairs.push_back({(uint8_t) escaped, (uint8_t) escaped});
+#ifdef DEBUG_SYNTAX
+            std::cout << "<<add to charmap " << +((uint8_t) escaped) << "(" << escaped << ")" << ">>" << std::endl;
+#endif
+            i++;
+        }
+        else if (cur == '#' && i < content.size()-3 && content[i+1] == 'x') {
             char hex = parse_hex(content[i+2], content[i+3]);
             pairs.push_back({hex, hex});
 #ifdef DEBUG_SYNTAX
@@ -291,8 +323,8 @@ const syntax::res_t syntax::parse(std::string def) {
         // CHARMAP
 
         else if (state == ParserState::CHARMAP) {
-            // []]: end charmap
-            if (ch0 == ']') {
+            // []]: end charmap, unless the backslash before it writes a bracket
+            if (ch0 == ']' && !is_escaped(def, col)) {
                 auto length = col-1-col0;
                 if (length == 0) {
                     _STX_ERROR(EBNF_EMPTY_CHARMAP)

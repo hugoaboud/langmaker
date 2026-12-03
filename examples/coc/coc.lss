@@ -19,6 +19,10 @@
   color: #37bc4b
 }
 
+#macro {
+  color: #c5372a
+}
+
 @declaration {
   bold: true
 }
@@ -35,4 +39,5 @@ semantics {
   Keyword: keyword
   OperatorSymbol: operator
   OperatorTemplate: string
+  Macro: macro
 }

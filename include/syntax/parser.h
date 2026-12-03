@@ -32,6 +32,9 @@ namespace syntax {
             ONE_OR_N
         } modifier;
 
+        /** A charmap written `[^...]` matches what it does not list. */
+        bool negative = false;
+
         Term(Type type, std::string content, Modifier modifier = Modifier::NONE)
             : type(type),
               content(content),

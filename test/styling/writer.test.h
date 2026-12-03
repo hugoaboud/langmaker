@@ -129,6 +129,29 @@ qb_suite(test_lss_writer, "lss > writer", {
             delete style.schema;
         })
 
+        // a charmap that starts with `^` is a class that matches what it does not
+        // list, in a pattern as it is in the parser
+        qb_test("a charmap that matches what it does not list", {
+            auto syntax = syntax::parse(
+                "grammar ::= line+\n"
+                "line ::= word eol\n"
+                "word ::= [^ab]+\n"
+                "eol ::= [#x0A]\n"
+            );
+            qb_assert(syntax.code == err::Code::OK)
+
+            auto style = lss::build("#comment {\n  color: #7f848e\n}\nregex {\n  word: comment\n}\n");
+            qb_assert(style.code == err::Code::OK)
+
+            auto res = lss::write_style("mylang", *style.schema, *syntax.schema);
+            qb_assert(res.code == err::Code::OK)
+            qb_assert(res.warnings.size() == 0)
+            qb_assert(style_contains(res.grammar, "\"match\": \"[^ab]+\""))
+
+            delete style.schema;
+            delete syntax.schema;
+        })
+
         qb_test("a regex assignment needs a type", {
             auto style = lss::build("#keyword {\n  color: #c678dd\n}\n@deprecated {\n  italic: true\n}\nregex {\n  \"[0-9]+\": [deprecated]\n}\n");
             qb_assert(style.code == err::Code::OK)

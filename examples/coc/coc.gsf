@@ -24,6 +24,9 @@ Term<
     Application: application
 >
 
+Macro:
+    text = text_of()
+
 T:
     _ = text_of()
 
@@ -51,6 +54,7 @@ Product:
 Application:
     term = #Term()
     arg = #Term(term)
+    macro = #Macro(macro)
 
 Keyword:
     text = text_of()

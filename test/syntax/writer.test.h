@@ -112,6 +112,52 @@ qb_suite(test_syntax_writer, "syntax > writer", {
             qb_assert(status == 0)
         })
     
+        // a charmap that starts with `^` matches what it does not list
+        qb_test("negative charmap term", {
+            auto syntax = syntax::write_parser(
+                "mylang",
+                "grammar ::= [^ab]+"
+            );
+            qb_assert_or(syntax.code == err::Code::OK, {
+                delete syntax.schema;
+            })
+            qb_assert(syntax.cpp.find("!(ch == 97 || ch == 98)") != std::string::npos)
+            delete syntax.schema;
+            auto status = compile("mylang", syntax.header, syntax.cpp);
+            qb_assert(status == 0)
+        })
+
+        // a negative charmap refuses what it lists and nothing else, the line
+        // ending included: a grammar that ends its lines excludes them itself
+        qb_test("negative charmap term with a line ending", {
+            auto syntax = syntax::write_parser(
+                "mylang",
+                "grammar ::= [^ #x0A]+"
+            );
+            qb_assert_or(syntax.code == err::Code::OK, {
+                delete syntax.schema;
+            })
+            qb_assert(syntax.cpp.find("!(ch == 32 || ch == 10)") != std::string::npos)
+            delete syntax.schema;
+            auto status = compile("mylang", syntax.header, syntax.cpp);
+            qb_assert(status == 0)
+        })
+
+        // `\n` writes the byte `#x0A` does, and the escaped brackets are bytes too
+        qb_test("escaped charmap term", {
+            auto syntax = syntax::write_parser(
+                "mylang",
+                "grammar ::= [\\n\\]]+"
+            );
+            qb_assert_or(syntax.code == err::Code::OK, {
+                delete syntax.schema;
+            })
+            qb_assert(syntax.cpp.find("ch == 10 || ch == 93") != std::string::npos)
+            delete syntax.schema;
+            auto status = compile("mylang", syntax.header, syntax.cpp);
+            qb_assert(status == 0)
+        })
+
         qb_test("group term", {
             auto syntax = syntax::write_parser(
                 "mylang",
@@ -271,6 +317,58 @@ qb_suite(test_syntax_writer, "syntax > writer", {
             qb_assert(out.find("7: quote is required") != std::string::npos)
             // one error, not one per rule that noticed it
             qb_assert(out.find(" is required", out.find(" is required") + 1) == std::string::npos)
+        })
+
+        // a negative charmap matches the line ending too, so a repeat over one
+        // reads through it and the rule after it finds nothing left: a grammar that
+        // ends its lines writes the endings in the charmap it refuses
+        qb_test("a negative charmap reads through the line ending", {
+            const std::string line = "grammar ::= line+\nline ::= word eol\n";
+
+            // the word read the line ending, so the eol after it finds nothing left
+            auto through = run_parser("cont_negative_through", line + "word ::= [^ ]+\neol ::= [#x0A]\n", "ab\n");
+            qb_assert(through.find("3: eol is required") != std::string::npos)
+
+            // a word that refuses the endings leaves them to the eol
+            auto stopped = run_parser("cont_negative_stopped", line + "word ::= [^ #x0A]+\neol ::= [#x0A]\n", "ab\n");
+            qb_assert(stopped.find("end 3/3") != std::string::npos)
+            qb_assert(stopped.find("is required") == std::string::npos)
+        })
+
+        // `\n` and `#x0A` are the same byte, so a line ending is written either way
+        qb_test("an escaped charmap reads the line ending", {
+            auto out = run_parser("cont_escaped",
+                "grammar ::= line+\n"
+                "line ::= word [\\n]\n"
+                "word ::= [^\\n]+\n",
+                "ab\ncd\n"
+            );
+            qb_assert(out.find("end 6/6") != std::string::npos)
+            qb_assert(out.find("is required") == std::string::npos)
+        })
+
+        // a charmap that starts with `^` matches every character it does not list
+        qb_test("a charmap that matches what it does not list", {
+            auto out = run_parser("cont_negative",
+                "grammar ::= line+\n"
+                "line ::= word eol\n"
+                "word ::= [^#x0A]+\n"
+                "eol ::= [#x0A]\n",
+                "bc\nd\n"
+            );
+            qb_assert(out.find("end 5/5") != std::string::npos)
+            qb_assert(out.find("is required") == std::string::npos)
+
+            // the characters it lists are the ones it does not read
+            auto refused = run_parser("cont_negative_excluded",
+                "grammar ::= line+\n"
+                "line ::= word eol\n"
+                "word ::= [^ab#x0A]+\n"
+                "eol ::= [#x0A]\n",
+                "ab\n"
+            );
+            qb_assert(refused.find("end 3/3") != std::string::npos)
+            qb_assert(refused.find("0: Unexpected text") != std::string::npos)
         })
 
         qb_test("the document is read to its end after a mistake", {

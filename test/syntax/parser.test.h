@@ -222,6 +222,143 @@ qb_suite(test_syntax_parser, "syntax > parser", {
             qb_assert(res.schema->at("rule").terms[0].charmap == expected)
             delete res.schema;
         })
+        // a charmap that starts with `^` matches what it does not list
+        qb_test("rule ::= [^a-c]", {
+            auto res = syntax::parse("rule ::= [^a-c]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'a','c'}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            qb_assert(res.schema->at("rule").terms[0].negative)
+            delete res.schema;
+        })
+
+        // a backslash writes one byte of a charmap, so a line ending is written
+        // `\n` as well as `#x0A`
+        qb_test("rule ::= [\\n\\t\\r\\0]", {
+            auto res = syntax::parse("rule ::= [\\n\\t\\r\\0]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'\n','\n'},
+                {'\t','\t'},
+                {'\r','\r'},
+                {'\0','\0'},
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        // an escape of a character that has none writes the character itself
+        qb_test("rule ::= [\\a]", {
+            auto res = syntax::parse("rule ::= [\\a]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'a','a'},
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        // and the brackets it writes are bytes of the charmap, not the ends of it
+        qb_test("rule ::= [\\\\]", {
+            auto res = syntax::parse("rule ::= [\\\\]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'\\','\\'}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        qb_test("rule ::= [\\[]", {
+            auto res = syntax::parse("rule ::= [\\[]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'[','['}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        qb_test("rule ::= [\\]]", {
+            auto res = syntax::parse("rule ::= [\\]]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {']',']'}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        // a quote is a byte of a charmap like any other
+        qb_test("rule ::= [']", {
+            auto res = syntax::parse("rule ::= [']");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'\'','\''}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            delete res.schema;
+        })
+
+        // a negative charmap lists what it refuses and nothing else: a line
+        // ending is not refused unless it is written
+        qb_test("rule ::= [^ ]", {
+            auto res = syntax::parse("rule ::= [^ ]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {' ',' '}
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            qb_assert(res.schema->at("rule").terms[0].negative)
+            delete res.schema;
+        })
+
+        // and one that holds it anywhere else lists the caret itself
+        qb_test("rule ::= [a^]", {
+            auto res = syntax::parse("rule ::= [a^]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::CHARMAP)
+
+            std::vector<std::pair<uint8_t, uint8_t>> expected = {
+                {'a','a'},
+                {'^','^'},
+            };
+            qb_assert(res.schema->at("rule").terms[0].charmap == expected)
+            qb_assert(!res.schema->at("rule").terms[0].negative)
+            delete res.schema;
+        })
+
         qb_test("rule ::= [a-c0-4]", {
             auto res = syntax::parse("rule ::= [a-c0-4]");
             qb_assert(res.code == err::Code::OK);

@@ -76,7 +76,8 @@ const Regex regex_of_term(const syntax::Term& term, const syntax::Schema& schema
             return apply_modifier(term.modifier, term.content.size() == 1, text);
         }
         case syntax::Term::Type::CHARMAP: {
-            std::string text = "[";
+            // a charmap that starts with `^` matches what it does not list
+            std::string text = term.negative ? "[^" : "[";
             for (const auto& it : term.charmap) {
                 text += escape_class_char((char) it.first);
                 if (it.second != it.first) text += '-' + escape_class_char((char) it.second);

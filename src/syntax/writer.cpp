@@ -157,14 +157,17 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             case syntax::Term::Type::CHARMAP:
                 ss << "  if (ti == " << +t << ") _STX_TERM_CHARMAP(" << +t << "," << std::endl;   
 
-                ss << "    ";
+                // a charmap that starts with `^` matches what it does not list
+                ss << "    " << (term.negative ? "!(" : "");
                 for (size_t i = 0; i < term.charmap.size(); i++) {
                     auto pair = term.charmap[i];
                     if (pair.first == pair.second) ss << "ch == " << +pair.first;
                     else ss << "(ch >= " << +pair.first << " && ch <= " << +pair.second << ")";
                     if (i < term.charmap.size()-1) ss << " || ";
                 }
-                ss << "," << std::endl;
+                // `[^]` lists nothing, so it matches anything a character can be
+                if (term.charmap.size() == 0) ss << (term.negative ? "false" : "true");
+                ss << (term.negative ? ")" : "") << "," << std::endl;
                 if (next_is_or) {
                     ss << "_STX__AFTER_OR," << std::endl;
                     ss << "ti += 2; continue;";
