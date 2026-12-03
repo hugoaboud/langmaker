@@ -1,0 +1,38 @@
+#comment {
+  color: #7f848e
+  italic: true
+}
+
+#operator {
+  color: #c678dd
+}
+
+#identifier {
+  color: #e5c07b
+}
+
+#keyword {
+  color: #36aeb9
+}
+
+#string {
+  color: #37bc4b
+}
+
+@declaration {
+  bold: true
+}
+
+regex {
+  "//.*": comment
+}
+
+semantics {
+  T: keyword
+  P: keyword
+  Variable: identifier [declaration]
+  VariableReference: identifier
+  Keyword: keyword
+  OperatorSymbol: operator
+  OperatorTemplate: string
+}

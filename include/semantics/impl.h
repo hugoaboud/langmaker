@@ -945,7 +945,7 @@ namespace smt {
 #define _SMT_NODE(NAME, FIELDS) \
     NAME::NAME(const CSTNode& cst, ASTSource& source): ASTNode(source, span_of(cst)) { \
         if (const char* missing = smt::build_fields(*this, FIELDS, cst, source)) { \
-            this->push_error(err::Code::AST_MISSING_PROP, cst.start, #NAME, missing); \
+            this->push_error(err::Code::AST_MISSING_PROP, cst.start, cst.end, #NAME, missing); \
             this->push_cst_errors(cst); \
             return; \
         } \
@@ -956,7 +956,7 @@ namespace smt {
 #define _SMT_NODE_FAIL(NAME, FIELDS) \
     NAME::NAME(const CSTNode& cst, ASTSource& source): ASTNode(source, span_of(cst)) { \
         if (!smt::match_fields(cst, FIELDS)) { \
-            this->push_error(err::Code::AST_REQUIRED_PROPS, cst.start, #NAME); \
+            this->push_error(err::Code::AST_REQUIRED_PROPS, cst.start, cst.end, #NAME); \
             this->push_cst_errors(cst); \
             return; \
         } \
@@ -983,7 +983,7 @@ namespace smt {
         this->ctx = this->owner.get(); \
         this->span = span_of(cst); \
         if (const char* missing = smt::build_fields(*this, FIELDS, cst, *this->ctx)) { \
-            this->push_error(err::Code::AST_MISSING_PROP, cst.start, #NAME, missing); \
+            this->push_error(err::Code::AST_MISSING_PROP, cst.start, cst.end, #NAME, missing); \
             this->push_cst_errors(cst); \
             return; \
         } \
@@ -997,7 +997,7 @@ namespace smt {
         this->ctx = this->owner.get(); \
         this->span = span_of(cst); \
         if (!smt::match_fields(cst, FIELDS)) { \
-            this->push_error(err::Code::AST_REQUIRED_PROPS, cst.start, #NAME); \
+            this->push_error(err::Code::AST_REQUIRED_PROPS, cst.start, cst.end, #NAME); \
             this->push_cst_errors(cst); \
             return; \
         } \

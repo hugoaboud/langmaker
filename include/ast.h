@@ -75,6 +75,13 @@ struct ASTError {
     err::Code code = err::Code::OK;
     uint32_t line = 1;
     uint32_t column = 1;
+    /**
+        The text the error is about: the node it happened in, in bytes. An error
+        about something missing has no text to show, and `start == end` is where
+        it was expected.
+    */
+    uint32_t start = 0;
+    uint32_t end = 0;
     const char* ref0 = nullptr;
     const char* ref1 = nullptr;
 
@@ -100,6 +107,8 @@ struct ASTError {
         ss << "{\"code\":\"" << this->code_str() << '"';
         ss << ",\"line\":" << this->line;
         ss << ",\"column\":" << this->column;
+        ss << ",\"start\":" << this->start;
+        ss << ",\"end\":" << this->end;
         ss << ",\"message\":\"" << json_escape(this->message()) << "\"}";
         return ss.str();
     }
@@ -235,7 +244,7 @@ struct ASTNode {
     }
 
     /** An error of this node, in the code space of `errors.h`. */
-    void push_error(const err::Code code, const uint32_t pos, const char* ref0 = nullptr, const char* ref1 = nullptr) {
+    void push_error(const err::Code code, const uint32_t pos, const uint32_t end, const char* ref0 = nullptr, const char* ref1 = nullptr) {
         if (this->ctx == nullptr) return;
         if (this->error_count == 0) this->error_first = (uint32_t) this->ctx->errors.size();
         this->error_count++;
@@ -244,6 +253,8 @@ struct ASTNode {
             .code = code,
             .line = loc.line,
             .column = loc.column,
+            .start = pos,
+            .end = end,
             .ref0 = ref0,
             .ref1 = ref1
         });
@@ -262,7 +273,7 @@ struct ASTNode {
             const CSTNode* node = queue[i];
             for (const auto& it : node->errors) {
                 if (this->ctx == nullptr || !this->ctx->claim(it.code, it.pos)) continue;
-                this->push_error(it.code, it.pos, it.ref);
+                this->push_error(it.code, it.pos, it.pos, it.ref);
             }
             for (const auto& it : node->children) queue.push_back(&it);
         }
@@ -527,6 +538,8 @@ namespace ast {
                 .code = err::Code::AST_UNRESOLVED_REF,
                 .line = loc.line,
                 .column = loc.column,
+                .start = target->span.start,
+                .end = target->span.end,
                 .ref0 = target->ctx->intern(target->value.str()),
                 .ref1 = target->ctx->intern(target->path.to_str())
             });

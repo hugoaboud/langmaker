@@ -632,6 +632,45 @@ qb_suite(test_semantics_writer, "semantics > writer", {
             delete semantics.schema;
         })
 
+        // the text an error is about is what the editor draws it on: the reference
+        // itself, and no text after it
+        qb_test("An unresolved reference is about its own text", {
+            auto syntax = write_syntax("mylang");
+            qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })
+            auto semantics = write_semantics("mylang", *syntax.schema, REF_GSF);
+            qb_assert_or(semantics.code == err::Code::OK, {
+                delete syntax.schema;
+                delete semantics.schema;
+            })
+
+            write_runtime(semantics);
+            bundle("mylang", syntax, &semantics, "tmp/", "tmp/");
+
+            std::ofstream main_file("tmp/main.cpp");
+            main_file << "#include <iostream>" << std::endl;
+            main_file << "#include \"mylang.h\"" << std::endl;
+            main_file << "int main(int argc, char* argv[]) {" << std::endl;
+            main_file << "  const std::string input = argv[1];" << std::endl;
+            main_file << "  auto ast = mylang::build(input);" << std::endl;
+            main_file << "  for (const auto& it : ast.all_errors()) {" << std::endl;
+            main_file << "    std::cout << it.code_str() << ' ' << it.line << ':' << it.column << ' ';" << std::endl;
+            main_file << "    std::cout << it.start << ',' << it.end << ' ' << input.substr(it.start, it.end - it.start) << std::endl;" << std::endl;
+            main_file << "  }" << std::endl;
+            main_file << "  return 0;" << std::endl;
+            main_file << "}" << std::endl;
+            main_file.close();
+
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/main.cpp tmp/mylang.cpp tmp/runtime.cpp -o tmp/lang");
+            qb_assert(compiled.exitstatus == 0)
+
+            // the reference is `zzz`, at the column the editor shows it in
+            auto out = run("age : zzz\n");
+            qb_assert(contains(out, "AST_UNRESOLVED_REF 1:7 6,9 zzz"))
+
+            delete syntax.schema;
+            delete semantics.schema;
+        })
+
         qb_test("A name nothing declares is an error of the tree", {
             auto syntax = write_syntax("mylang");
             qb_assert_or(syntax.code == err::Code::OK, { delete syntax.schema; })

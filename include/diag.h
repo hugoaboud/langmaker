@@ -104,17 +104,25 @@ namespace diag {
         const uint32_t column;
     };
 
+    /**
+        The line and the column of a byte, both counted from 1. A column counts the
+        code units an editor counts: a character outside the basic plane is written
+        as a surrogate pair there, so it is two of them, and the position an editor
+        is handed is the one it shows.
+    */
     inline Location locate(const std::string& input, const uint32_t pos) {
         uint32_t line = 1;
         uint32_t column = 1;
         for (uint32_t i = 0; i < pos && i < input.size(); i++) {
-            if (input[i] == '\n') {
+            const uint8_t byte = (uint8_t) input[i];
+            if (byte == '\n') {
                 line++;
                 column = 1;
+                continue;
             }
-            else {
-                column++;
-            }
+            // a continuation byte is part of the character its lead byte counted
+            if ((byte & 0xc0) == 0x80) continue;
+            column += byte >= 0xf0 ? 2 : 1;
         }
         return { .line = line, .column = column };
     }

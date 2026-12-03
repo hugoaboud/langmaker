@@ -42,6 +42,7 @@ namespace err {
         EBNF_SYNTAX_ERROR,
         EBNF_NO_GRAMMAR_RULE,
         EBNF_INVALID_CST_RULE,
+        EBNF_LEFT_RECURSION,
 
         // > gsf: the semantics parser and writer
         GSF_SYNTAX_ERROR,
@@ -123,6 +124,7 @@ namespace err {
         { "EBNF_SYNTAX_ERROR", "The EBNF could not be parsed", 0 },
         { "EBNF_NO_GRAMMAR_RULE", "Missing 'grammar' rule", 0 },
         { "EBNF_INVALID_CST_RULE", "Invalid CST rule '{0}' referenced by '{1}'", 2 },
+        { "EBNF_LEFT_RECURSION", "Cannot build a parser for syntax rule '{0}', it reaches itself without consuming a character", 1 },
 
         { "GSF_SYNTAX_ERROR", "The GSF could not be parsed", 0 },
         { "GSF_INVALID_CST_RULE", "Invalid CST rule '{0}'", 1 },

@@ -311,6 +311,24 @@ const CST_KINDS = ["GRAMMAR", "LITERAL", "GROUP", "RULE"];
 let channel = null;
 const languages = [];
 
+// Text the parser could not read is dimmed, so what the tree holds reads as the
+// document, and what it does not is set aside until it is written better.
+let dim = null;
+
+function decorate(editor) {
+    if (dim === null) return;
+    for (const language of languages) {
+        if (editor.document.languageId !== language.config.id) continue;
+        editor.setDecorations(dim, language.dimmed(editor.document));
+        return;
+    }
+    editor.setDecorations(dim, []);
+}
+
+function decorate_all() {
+    for (const editor of vscode.window.visibleTextEditors) decorate(editor);
+}
+
 // wasm enums arrive as numbers or as objects with a numeric `value`
 function name_of(value, names) {
     if (value === null || value === undefined) return "";
@@ -332,6 +350,11 @@ function read_json(file) {
     return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+// Whether a character of the text is space, which no range of a node begins or ends on
+function is_space(code) {
+    return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
 // CST and AST ranges are byte offsets, editor positions are UTF-16 code units
 class Offsets {
     constructor(text) {
@@ -343,7 +366,10 @@ class Offsets {
         for (let i = 0; i < text.length; i++) {
             const code = text.codePointAt(i);
             const size = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-            if (size > 1) this.extra.push([bytes, size - 1, i]);
+            // an editor counts a character outside the basic plane as the two code
+            // units it is written as, and every other one as a single unit
+            const units = code < 0x10000 ? 1 : 2;
+            if (size > units) this.extra.push([bytes, size - units, i]);
             bytes += size;
             if (code === 0x0a) {
                 this.byteLines.push(bytes);
@@ -419,6 +445,67 @@ class Offsets {
     }
 }
 
+// The text of a range, without the whitespace it begins or ends on: a node often
+// starts with the whitespace that precedes it, and a range that ends on whitespace
+// looks like it never ends
+function trimmed(text, offsets, start, end) {
+    let from = offsets.toChar(Math.max(0, Math.min(start, offsets.bytes)));
+    let to = offsets.toChar(Math.max(0, Math.min(end, offsets.bytes)));
+    while (from < to && is_space(text.charCodeAt(from))) from++;
+    while (to > from && is_space(text.charCodeAt(to - 1))) to--;
+    return { start: offsets.toByte(from), end: offsets.toByte(to) };
+}
+
+// The nodes of a tree that hold no other: what a tree read is the text of these,
+// and the nodes above them hold no text of their own.
+function leaves(nodes) {
+    const out = [];
+    for (let i = 0; i < nodes.length; i++) {
+        const next = nodes[i + 1];
+        if (next !== undefined && next.depth > nodes[i].depth) continue;
+        out.push(nodes[i]);
+    }
+    return out;
+}
+
+// The text no span holds: what the parser skipped, or never got to. A tree that
+// covers a document leaves nothing here.
+function unparsed(spans, bytes) {
+    const sorted = spans
+        .filter((it) => it.end > it.start)
+        .map((it) => ({ start: Math.min(it.start, bytes), end: Math.min(it.end, bytes) }))
+        .sort((a, b) => a.start - b.start);
+
+    const out = [];
+    let at = 0;
+    for (const it of sorted) {
+        if (it.start > at) out.push({ start: at, end: it.start });
+        if (it.end > at) at = it.end;
+    }
+    if (at < bytes) out.push({ start: at, end: bytes });
+    return out.filter((it) => it.end > it.start);
+}
+
+/*
+    The text an error is about: the node it happened in, and only that text. An
+    error about something missing has no text of its own, so it is placed where
+    that something was expected, at the blank space the text ends on.
+*/
+function span_of(state, error) {
+    const offsets = state.offsets;
+    const start = error.start === undefined || error.start === null ? error.pos : error.start;
+    const end = error.end === undefined || error.end === null ? start : error.end;
+    if (end > start) {
+        const span = trimmed(state.text, offsets, start, end);
+        // a node of several lines is marked on the line it starts at, so a prop that
+        // did not resolve in a whole document does not mark the whole document
+        return { start: span.start, end: Math.max(Math.min(span.end, offsets.lineEnd(span.start)), span.start) };
+    }
+    const at = start >= 0 ? start : offsets.byteAt(error.line, error.column);
+    const pos = Math.max(0, Math.min(at, offsets.bytes));
+    return { start: pos, end: pos };
+}
+
 class State {
     constructor(version, text, offsets, kind, root, nodes, errors) {
         this.version = version;
@@ -431,6 +518,8 @@ class State {
         // the cst tree, which styles the nodes the ast does not
         this.cstNodes = [];
         this.errors = errors;
+        // the ranges nothing read, once the editor asks for them
+        this.dimmed = null;
     }
 
     dispose() {
@@ -546,7 +635,7 @@ class Language {
         try {
             for (let i = 0; i < list.size(); i++) {
                 const error = list.get(i);
-                errors.push({ kind: "ast", pos: -1, line: error.line, column: error.column, code: error.code, message: error.message });
+                errors.push({ kind: "ast", pos: -1, line: error.line, column: error.column, start: error.start, end: error.end, code: error.code, message: error.message });
             }
         }
         finally {
@@ -604,7 +693,7 @@ class Language {
         try {
             for (let i = 0; i < list.size(); i++) {
                 const error = list.get(i);
-                errors.push({ kind: "cst", pos: error.pos, message: error.message });
+                errors.push({ kind: "cst", pos: error.pos, start: error.start, end: error.end, code: error.code, message: error.message });
             }
         }
         finally {
@@ -637,6 +726,7 @@ class Language {
         const state = this.parse(document.getText(), document.version);
         this.states.set(uri, state);
         this.publish(document.uri, state);
+        decorate_all();
         log(this.config.id + ": parsed '" + uri + "', " + state.nodes.length + " nodes, " + state.errors.length + " errors, " + (Date.now() - started) + " ms");
         refresh_inspector(document);
     }
@@ -666,6 +756,8 @@ class Language {
         state.text = text;
         state.version = document.version;
         state.offsets = new Offsets(text);
+        // the ranges the editor was given were of the text before the change
+        state.dimmed = null;
         this.schedule(document);
     }
 
@@ -689,9 +781,53 @@ class Language {
         state.dispose();
         this.states.set(uri, parsed);
         this.publish(document.uri, parsed);
+        decorate_all();
         this.changed.fire();
         refresh_inspector(document);
         log(this.config.id + ": re-parsed '" + uri + "', " + parsed.nodes.length + " nodes, " + parsed.errors.length + " errors, " + (Date.now() - started) + " ms");
+    }
+
+    /*
+        The ranges of a document no node of its cst holds: the text the parser
+        skipped, or never got to. Nothing is dimmed in a document that parsed, so
+        the cst of a language with an ast is read once more only when it did not:
+        a comment is read by the cst and named by no node of the ast.
+    */
+    dimmed(document) {
+        const state = this.stateFor(document);
+        if (state === null) return [];
+        if (state.dimmed !== null) return state.dimmed;
+
+        // a document that parsed has nothing to set aside
+        state.dimmed = state.errors.length === 0
+            ? []
+            : unparsed(leaves(this.cst_nodes(document, state)), state.offsets.bytes).map((it) => state.offsets.range(it.start, it.end));
+        return state.dimmed;
+    }
+
+    /*
+        The nodes of the cst of a document. A language with an ast names what a
+        document is, and the text a node does not name - a comment, the space
+        between two nodes - is read by the cst alone, so the cst is read once more
+        for it, and only while the document holds an error.
+    */
+    cst_nodes(document, state) {
+        if (state.kind === "cst") return state.nodes;
+
+        let owned = null;
+        try {
+            owned = this.module.parseCst(state.text);
+            const nodes = [];
+            this.collectCstNodes(owned, 0, [], nodes, []);
+            return nodes.map((it) => ({ start: it.start, end: it.end, depth: it.depth }));
+        }
+        catch (error) {
+            log("ERROR while reading the cst of '" + document.uri.toString() + "': " + error);
+            return [];
+        }
+        finally {
+            if (owned !== null) owned.delete();
+        }
     }
 
     close(document) {
@@ -707,6 +843,7 @@ class Language {
         if (state !== undefined) state.dispose();
         this.states.delete(uri);
         this.diagnostics.delete(document.uri);
+        decorate_all();
 
         if (inspector !== null && inspector.uri === uri) inspector.close();
     }
@@ -732,11 +869,9 @@ class Language {
             if (seen.has(key)) continue;
             seen.add(key);
 
-            const pos = error.pos >= 0 ? error.pos : state.offsets.byteAt(error.line, error.column);
-            const start = Math.max(0, Math.min(pos, state.offsets.bytes));
-            const end = Math.min(Math.max(state.offsets.lineEnd(start) + 1, start + 1), state.offsets.bytes);
+            const span = span_of(state, error);
             const severity = error.kind === "semantics" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
-            const item = new vscode.Diagnostic(state.offsets.range(start, end), error.message, severity);
+            const item = new vscode.Diagnostic(state.offsets.range(span.start, span.end), error.message, severity);
             item.source = this.config.id;
             list.push(item);
         }
@@ -1009,7 +1144,7 @@ class Language {
             errors.push({
                 code: it.code,
                 message: it.message,
-                pos: it.pos >= 0 ? it.pos : state.offsets.byteAt(it.line, it.column)
+                pos: it.start !== undefined ? it.start : it.pos
             });
         }
 
@@ -1660,14 +1795,17 @@ function trim(text) {
 
 // A node is described by the two trees it belongs to: the cst it was read from and
 // the ast node built from it. Both are kept in memory, and the text is built once
-// per node, on its first hover.
+// per node, on its first hover. The whole of the text below the name is that node,
+// so it needs no caption: a node of a cst says which tree it is in the title.
 function tooltip(state, node) {
     const lines = [];
     const name = node.rule !== undefined && node.rule.length > 0 ? node.rule : node.kind;
 
-    if (state.kind === "ast") lines.push("**AST node**: `" + escape(name) + "`");
+    if (state.kind === "ast") {
+        lines.push("**" + escape(name) + "**");
+    }
     else {
-        let title = "**CST node**: `" + escape(node.kind) + "`";
+        let title = "**[CST]** `" + escape(node.kind) + "`";
         if (node.rule !== undefined && node.rule.length > 0) title += ", rule `" + escape(node.rule) + "`";
         if (node.term !== undefined) title += ", term `" + node.term + "`";
         lines.push(title);
@@ -1678,10 +1816,10 @@ function tooltip(state, node) {
     }
     // the ast says what a node is; the cst only speaks when there is no ast
     if (node.ast !== undefined && node.ast !== null) {
-        lines.push("AST of `" + escape(name) + "`:\n```\n" + trim(node.ast.toStr()) + "\n```");
+        lines.push("```\n" + trim(node.ast.toStr()) + "\n```");
     }
     else if (node.cst !== undefined && node.cst !== null) {
-        lines.push("CST of `" + escape(name) + "`:\n```\n" + trim(node.cst.toStr(state.text)) + "\n```");
+        lines.push("```\n" + trim(node.cst.toStr(state.text)) + "\n```");
     }
     return lines.join("\n\n");
 }
@@ -1779,6 +1917,7 @@ async function restart(context) {
     stop();
     await start(context);
     for (const document of vscode.workspace.textDocuments) each("open", document);
+    decorate_all();
     if (inspector !== null) inspector.update(inspector.document);
     log(EXTENSION.name + " restarted");
 }
@@ -1788,6 +1927,7 @@ async function activate(context) {
     context.subscriptions.push(channel);
     log(EXTENSION.name + " activating, " + EXTENSION.languages.length + " languages");
 
+    dim = vscode.window.createTextEditorDecorationType({ opacity: "0.55" });
     await start(context);
 
     context.subscriptions.push(
@@ -1795,10 +1935,12 @@ async function activate(context) {
         vscode.commands.registerCommand(EXTENSION.id + ".restart", () => restart(context)),
         vscode.workspace.onDidOpenTextDocument((document) => each("open", document)),
         vscode.workspace.onDidChangeTextDocument((event) => each("change", event.document, event.contentChanges)),
-        vscode.workspace.onDidCloseTextDocument((document) => each("close", document))
+        vscode.workspace.onDidCloseTextDocument((document) => each("close", document)),
+        vscode.window.onDidChangeVisibleTextEditors(() => decorate_all())
     );
 
     for (const document of vscode.workspace.textDocuments) each("open", document);
+    decorate_all();
 
     log(EXTENSION.name + " ready");
 }
@@ -1806,6 +1948,8 @@ async function activate(context) {
 function deactivate() {
     if (inspector !== null) inspector.close();
     stop();
+    if (dim !== null) dim.dispose();
+    dim = null;
     if (channel !== null) channel.dispose();
     channel = null;
 }

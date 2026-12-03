@@ -1,0 +1,11 @@
+name: Calculus of Constructions
+version: 1.0.0
+author: Hugo Aboud
+
+languages:
+  CoC:
+    file_ext: coc
+    syntax: coc.ebnf
+    semantics: coc.gsf
+    style: coc.lss
+  

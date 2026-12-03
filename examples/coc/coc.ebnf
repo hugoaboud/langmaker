@@ -1,0 +1,36 @@
+grammar ::= (ws* (expression | operator)? nl)*
+
+expression ::= var ws* ':' ws* term
+
+// Operators
+
+operator ::= op_kw ws* op_template ws* assign_op ws* term
+op_kw ::= 'op'
+op_template ::= [!-@B-~]* 'A' ([!-AC-~]+ 'B')?
+
+// CoC
+
+term ::= application | e
+application ::= e ws* term
+
+e ::= '𝐓' | '𝐏' | var | function | product
+var ::= (spchar | letter) (spchar | letter | digit)*
+function ::= 'λ' ws* var ws* ':' ws* term ws* '.' ws* term
+product ::= '∀' ws* var ws* ':' ws* term ws* '.' ws* term
+
+// syntax fundamentals
+
+assign_op ::= '::='
+
+letter ::= [a-zA-Z]
+spchar ::= '_'
+digit ::= [0-9]
+
+// white space and comments
+
+comment ::= '//' text*
+text ::= [#x09 -~]
+
+nl ::= ws* comment? eol
+ws ::= [#x20#x09]
+eol ::= [#x0A#x0D#x00]

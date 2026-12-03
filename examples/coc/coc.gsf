@@ -1,0 +1,59 @@
+[Construction]:
+    operators[] = #Operator(0.1.operator)
+    expressions[] = #Expression(0.1.expression)
+
+Operator:
+    op = #Keyword(op_kw)
+    eq = #OperatorSymbol(assign_op)
+    tplt = #OperatorTemplate(op_template)
+    term = #Term(term)
+
+OperatorTemplate:
+    text = text_of()
+
+Expression:
+    var = #Variable(var)
+    type = #Term(term)
+
+Term<
+    T: e.0
+    P: e.2
+    VariableReference: e.var
+    Function: e.function
+    Product: e.product
+    Application: application
+>
+
+T:
+    _ = text_of()
+
+P:
+    _ = text_of()
+
+Variable:
+    name = text_of()
+
+VariableReference:
+    var = ref<Variable.name>()
+
+Function:
+    lambda = #OperatorSymbol(0)
+    var = #Variable(var)
+    in = #Term(term[0])
+    out = #Term(term[1])
+
+Product:
+    for_all = #OperatorSymbol(0)
+    var = #Variable(var)
+    in = #Term(term[0])
+    out = #Term(term[1])
+
+Application:
+    term = #Term()
+    arg = #Term(term)
+
+Keyword:
+    text = text_of()
+
+OperatorSymbol:
+    text = text_of()

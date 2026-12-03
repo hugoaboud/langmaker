@@ -75,4 +75,23 @@ qb_suite(test_errors, "errors", {
             qb_assert(error.message() == "Missing root rule, mark one with [brackets]")
         })
     })
+
+    qb_describe("Locations", {
+
+        // a column is what an editor shows a position as: a character written as a
+        // surrogate pair is two of them, whatever its bytes are
+        qb_test("a column counts the code units an editor counts", {
+            qb_assert(diag::locate("abc", 0).column == 1)
+            qb_assert(diag::locate("abc", 2).column == 3)
+            qb_assert(diag::locate("abc", 3).column == 4)
+            qb_assert(diag::locate("λ∀c", 2).column == 2)
+            qb_assert(diag::locate("𝐏𝐓c", 8).column == 5)
+        })
+
+        qb_test("a line ends where the text does", {
+            const auto loc = diag::locate("a\n𝐏\nc", 6);
+            qb_assert(loc.line == 2)
+            qb_assert(loc.column == 3)
+        })
+    })
 });

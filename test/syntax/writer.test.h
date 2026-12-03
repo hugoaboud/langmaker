@@ -178,6 +178,56 @@ qb_suite(test_syntax_writer, "syntax > writer", {
             delete res.schema;
         })
 
+        // a rule the parser can reach again without a character having been read
+        // has no position to go on from: it would call itself forever
+        qb_test("left recursive rule", {
+            auto res = syntax::write_parser("mylang", "grammar ::= term\nterm ::= 'a' | term 'b'\n");
+            qb_assert(res.code == err::Code::EBNF_LEFT_RECURSION)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].kind == diag::Error::Kind::AST)
+            qb_assert(res.errors[0].message() == "Cannot build a parser for syntax rule 'term', it reaches itself without consuming a character")
+            delete res.schema;
+        })
+
+        // and neither does a rule that reaches itself through another one, which
+        // is the shape the calculus of constructions example wrote
+        qb_test("left recursion through another rule", {
+            auto res = syntax::write_parser("mylang",
+                "grammar ::= term\n"
+                "term ::= 'a' | 'b' | application\n"
+                "application ::= term 'c'\n"
+            );
+            qb_assert(res.code == err::Code::EBNF_LEFT_RECURSION)
+            qb_assert(res.errors.size() == 2)
+            qb_assert(res.errors[0].message() == "Cannot build a parser for syntax rule 'application', it reaches itself without consuming a character")
+            qb_assert(res.errors[1].message() == "Cannot build a parser for syntax rule 'term', it reaches itself without consuming a character")
+            delete res.schema;
+        })
+
+        // a term that reads nothing hands the position of the rule to the one
+        // after it, so the rule that follows it is reached at the same position
+        qb_test("left recursion after a term that reads nothing", {
+            auto res = syntax::write_parser("mylang", "grammar ::= term\nterm ::= 'a'? term\n");
+            qb_assert(res.code == err::Code::EBNF_LEFT_RECURSION)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors[0].message() == "Cannot build a parser for syntax rule 'term', it reaches itself without consuming a character")
+            delete res.schema;
+        })
+
+        // a rule that reads a character before it recurses is read as it is
+        qb_test("recursion after a term that reads a character", {
+            auto res = syntax::write_parser("mylang",
+                "grammar ::= term\n"
+                "term ::= 'a' | ('b' | 'c') term\n"
+            );
+            qb_assert(res.code == err::Code::OK)
+
+            auto status = compile("mylang", res.header, res.cpp);
+            qb_assert(status == 0)
+
+            delete res.schema;
+        })
+
         qb_test("syntax errors are reported", {
             auto res = syntax::write_parser("mylang", "grammar ::= 'x");
             qb_assert(res.code == err::Code::EBNF_SYNTAX_ERROR)

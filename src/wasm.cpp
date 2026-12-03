@@ -240,7 +240,7 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "namespace {" << std::endl;
     ss << std::endl;
 
-    ss << "struct FlatError { std::string code; std::string message; uint32_t pos; uint32_t line; uint32_t column; };" << std::endl;
+    ss << "struct FlatError { std::string code; std::string message; uint32_t pos; uint32_t line; uint32_t column; uint32_t start; uint32_t end; };" << std::endl;
     ss << std::endl;
     ss << "/* CST */" << std::endl;
     ss << std::endl;
@@ -252,7 +252,8 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << std::endl;
     ss << "std::vector<FlatError> cst_errors(const CSTNode& node) {" << std::endl;
     ss << "  std::vector<FlatError> out;" << std::endl;
-    ss << "  for (const auto& it : node.errors) out.push_back({ err::name(it.code), it.message(), it.pos, 0, 0 });" << std::endl;
+    // an error of the cst is about the text nothing read, which is not in the tree
+    ss << "  for (const auto& it : node.errors) out.push_back({ err::name(it.code), it.message(), it.pos, 0, 0, it.pos, it.pos });" << std::endl;
     ss << "  return out;" << std::endl;
     ss << '}' << std::endl;
     ss << "std::string cst_text(const CSTNode& node, const std::string& input) { return node.text(input); }" << std::endl;
@@ -276,7 +277,7 @@ static const std::string write_bindings(const std::string& langname, const seman
         ss << "std::vector<FlatError> ast_errors_of(const ASTNode& node, bool all) {" << std::endl;
         ss << "  std::vector<FlatError> out;" << std::endl;
         ss << "  for (const auto& it : (all ? node.all_errors() : node.errors())) {" << std::endl;
-        ss << "    out.push_back({ err::name(it.code), it.message(), 0, it.line, it.column });" << std::endl;
+        ss << "    out.push_back({ err::name(it.code), it.message(), 0, it.line, it.column, it.start, it.end });" << std::endl;
         ss << "  }" << std::endl;
         ss << "  return out;" << std::endl;
         ss << '}' << std::endl;
@@ -371,7 +372,9 @@ static const std::string write_bindings(const std::string& langname, const seman
     ss << "    .field(\"message\", &FlatError::message)" << std::endl;
     ss << "    .field(\"pos\", &FlatError::pos)" << std::endl;
     ss << "    .field(\"line\", &FlatError::line)" << std::endl;
-    ss << "    .field(\"column\", &FlatError::column);" << std::endl;
+    ss << "    .field(\"column\", &FlatError::column)" << std::endl;
+    ss << "    .field(\"start\", &FlatError::start)" << std::endl;
+    ss << "    .field(\"end\", &FlatError::end);" << std::endl;
     ss << std::endl;
 
     // > choice enums
@@ -635,6 +638,9 @@ static const std::string write_ts(const std::string& langname, const semantics::
     ss << "  /** Where the error is, when it was found in the tree. */" << std::endl;
     ss << "  line: number;" << std::endl;
     ss << "  column: number;" << std::endl;
+    ss << "  /** The text the error is about, in bytes: equal when nothing is there. */" << std::endl;
+    ss << "  start: number;" << std::endl;
+    ss << "  end: number;" << std::endl;
     ss << "}" << std::endl;
     ss << std::endl;
 

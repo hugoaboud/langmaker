@@ -1,4 +1,7 @@
+#include <set>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 #include "syntax/writer.h"
 
 // A term is named the way the grammar names it: after its rule or its literal.
@@ -364,6 +367,134 @@ static void check_terms(const syntax::Schema& schema, diag::Errors& errors, cons
     }
 }
 
+/*
+    Left recursion
+
+    The parser written below reads a rule by calling the rules its terms name, at
+    the position its own parse reached. A rule that can reach itself without a
+    character having been read has no position to go on from: it calls itself
+    forever, and the stack of the parser runs out.
+
+    Nullability is what decides it: a term that can match nothing hands the
+    position it was given to whatever comes after it, so a term that matches
+    nothing but reads a rule puts that rule in the place of the one before it.
+*/
+
+// Whether a term can match without reading a character
+static bool is_nullable(const syntax::Term& term, const std::unordered_map<std::string, bool>& nullable) {
+    if (term.modifier == syntax::Term::Modifier::OPTIONAL) return true;
+    if (term.modifier == syntax::Term::Modifier::ZERO_OR_N) return true;
+
+    switch (term.type) {
+        case syntax::Term::Type::LITERAL: return term.content.size() == 0;
+        case syntax::Term::Type::CHARMAP: return false;
+        case syntax::Term::Type::IDENTIFIER: {
+            const auto found = nullable.find(term.content);
+            return found != nullable.end() && found->second;
+        }
+        case syntax::Term::Type::GROUP: {
+            // a group of alternatives matches nothing when one of them does
+            bool empty = true;
+            for (const auto& it : term.children) {
+                if (it.type == syntax::Term::Type::OR) {
+                    if (empty) return true;
+                    empty = true;
+                    continue;
+                }
+                if (!is_nullable(it, nullable)) empty = false;
+            }
+            return empty;
+        }
+        case syntax::Term::Type::OR: return true;
+    }
+    return false;
+}
+
+// Whether every term of a sequence can match nothing, alternatives included
+static bool is_nullable(const std::vector<syntax::Term>& terms, const std::unordered_map<std::string, bool>& nullable) {
+    bool empty = true;
+    for (const auto& it : terms) {
+        if (it.type == syntax::Term::Type::OR) {
+            if (empty) return true;
+            empty = true;
+            continue;
+        }
+        if (!is_nullable(it, nullable)) empty = false;
+    }
+    return empty;
+}
+
+// The rules a sequence can call before a character is read. An alternative ends
+// where a term that reads a character is, since nothing after it can be first.
+static void collect_first(const std::vector<syntax::Term>& terms, const std::unordered_map<std::string, bool>& nullable, std::vector<std::string>& out) {
+    size_t begin = 0;
+    for (size_t end = 0; end <= terms.size(); end++) {
+        if (end < terms.size() && terms[end].type != syntax::Term::Type::OR) continue;
+
+        for (size_t i = begin; i < end; i++) {
+            const auto& it = terms[i];
+            if (it.type == syntax::Term::Type::IDENTIFIER) out.push_back(it.content);
+            else if (it.type == syntax::Term::Type::GROUP) collect_first(it.children, nullable, out);
+            // a term that reads nothing hands the position to the one after it
+            if (!is_nullable(it, nullable)) break;
+        }
+
+        begin = end + 1;
+    }
+}
+
+// The rules each rule can call without a character having been read
+static const std::unordered_map<std::string, std::vector<std::string>> first_rules(const syntax::Schema& schema) {
+    // a rule matches nothing while it is not known to
+    std::unordered_map<std::string, bool> nullable;
+    for (const auto& rule : schema) nullable[rule.first] = false;
+
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto& rule : schema) {
+            if (nullable[rule.first]) continue;
+            if (!is_nullable(rule.second.terms, nullable)) continue;
+            nullable[rule.first] = true;
+            changed = true;
+        }
+    }
+
+    std::unordered_map<std::string, std::vector<std::string>> first;
+    for (const auto& rule : schema) collect_first(rule.second.terms, nullable, first[rule.first]);
+    return first;
+}
+
+// Whether a rule can reach itself without a character having been read
+static bool is_left_recursive(const std::string& name, const std::unordered_map<std::string, std::vector<std::string>>& first) {
+    std::unordered_set<std::string> visited;
+    std::vector<std::string> stack;
+    const auto start = first.find(name);
+    if (start == first.end()) return false;
+    for (const auto& it : start->second) stack.push_back(it);
+
+    while (stack.size() > 0) {
+        const std::string next = stack.back();
+        stack.pop_back();
+        if (next == name) return true;
+        if (!visited.insert(next).second) continue;
+        const auto found = first.find(next);
+        if (found == first.end()) continue;
+        for (const auto& it : found->second) stack.push_back(it);
+    }
+    return false;
+}
+
+// The rules of a grammar the parser written for it cannot read, by name
+static const std::vector<std::string> left_recursive_rules(const syntax::Schema& schema) {
+    const auto first = first_rules(schema);
+    std::set<std::string> names;
+    for (const auto& rule : schema) {
+        if (is_left_recursive(rule.first, first)) names.insert(rule.first);
+    }
+    return { names.begin(), names.end() };
+}
+
 syntax::writer::res_t syntax::write_parser(std::string langname, std::string def, const syntax::writer::Config& config) {
     auto res = syntax::parse(def);
     if (res.code != err::Code::OK) {
@@ -394,6 +525,26 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
         delete res.schema;
         return {
             .code = err::Code::EBNF_INVALID_CST_RULE,
+            .syntax_error_code = err::Code::OK,
+            .errors = errors
+        };
+    }
+
+    // a rule the parser can reach again without a character having been read
+    // cannot be read at all: report it instead of writing a parser that overflows
+    // the stack on the first term of it that does not match
+    const auto recursive = left_recursive_rules(*res.schema);
+    if (recursive.size() > 0) {
+        for (const auto& it : recursive) {
+            errors.push_back({
+                .kind = diag::Error::Kind::AST,
+                .code = err::Code::EBNF_LEFT_RECURSION,
+                .refs = { it }
+            });
+        }
+        delete res.schema;
+        return {
+            .code = err::Code::EBNF_LEFT_RECURSION,
             .syntax_error_code = err::Code::OK,
             .errors = errors
         };
