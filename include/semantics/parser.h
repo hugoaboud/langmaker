@@ -258,6 +258,6 @@ namespace semantics {
       const diag::Errors errors;
   };
 
-  const CSTNode parse(std::string def);
+  const CSTNode parse(std::string def, syntax::Context* context = nullptr);
   const res_t build(const syntax::Schema& syntax, const std::string& def, const bool strict = true);
 }

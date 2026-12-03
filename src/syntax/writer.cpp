@@ -13,6 +13,7 @@ std::string write_term_name(const syntax::Term& term, const std::string& rule) {
         case syntax::Term::Type::IDENTIFIER: return term.content;
         case syntax::Term::Type::CHARMAP:
         case syntax::Term::Type::GROUP: return rule;
+        case syntax::Term::Type::MACRO: return "@" + term.content;
         case syntax::Term::Type::OR: break;
     }
     return rule;
@@ -105,7 +106,7 @@ std::string write_else(const syntax::writer::Config& config, const std::vector<s
     return ss.str();
 }
 
-std::string write_rule(const std::string& name, const std::vector<syntax::Term>& terms, std::string kind, const syntax::writer::Config& config) {
+std::string write_rule(const std::string& name, const std::vector<syntax::Term>& terms, std::string kind, const syntax::writer::Config& config, const bool macro = false) {
     std::ostringstream ss;
     ss << "_STX_RULE(" << name << "," << kind << ",";
 
@@ -199,8 +200,28 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
                 }
                 ss << "  )" << std::endl;
                 break;
+            case syntax::Term::Type::MACRO: {
+                ss << "  if (ti == " << +t << ") _STX_TERM_MACRO(" << +t << ", \"" << term.content << "\", args_" << name << "_" << +t << ", " << term.children.size() << "," << std::endl;
+                if (next_is_or) {
+                    ss << "_STX__AFTER_OR," << std::endl;
+                    ss << "ti += 2; continue;" << std::endl;
+                }
+                else if (has_or_term) {
+                    ss << "_STX__AFTER_OR," << std::endl;
+                    ss << "_STX__ELSE_OR";
+                }
+                else {
+                    // an expansion has no node of its own to raise errors from
+                    ss << write_after(config, term.modifier, t);
+                    ss << write_else(config, terms, t, name);
+                }
+                ss << "  )" << std::endl;
+                break;
+            }
             case syntax::Term::Type::GROUP:
-                ss << "  if (ti == " << +t << ") " << rule_term << "(" << name << "_" << +t << "," << +t << "," << std::endl;
+                // a parameter of a macro is a group the expansions of it fill
+                if (term.parameter) ss << "  if (ti == " << +t << ") _STX_TERM_PARAMETER(" << name << "_" << +t << "," << +t << "," << std::endl;
+                else ss << "  if (ti == " << +t << ") " << rule_term << "(" << name << "_" << +t << "," << +t << "," << std::endl;
                 if (next_is_or) {
                     ss << "_STX__ON_ERROR_OR_CONTINUE," << std::endl;
                     ss << "_STX__AFTER_OR," << std::endl;
@@ -319,6 +340,11 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             ss << " if (ti <= " << +t << ") _STX__ERROR_REQUIRED(\"" << write_term_name(term, name) << "\")" << std::endl;
         }
     }
+    // a rule written `@name` keeps what it matched, so an expansion of its name
+    // reads that text again: the parameters it declares are the ones left out
+    if (macro) {
+        ss << "_STX_ADD_MACRO(\"" << name << "\")" << std::endl;
+    }
     ss << ")\n" << std::endl;
 
     
@@ -329,6 +355,14 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
             subname << name << "_" << +t;
             ss << write_rule(subname.str(), term.children, "GROUP", config);
         }
+        // the arguments of an expansion are a group rule each
+        if (term.type == syntax::Term::Type::MACRO) {
+            for (size_t k = 0; k < term.children.size(); k++) {
+                std::ostringstream subname;
+                subname << name << "_" << +t << "_" << k;
+                ss << write_rule(subname.str(), { term.children[k] }, "GROUP", config);
+            }
+        }
     }
     
     return ss.str();
@@ -336,7 +370,7 @@ std::string write_rule(const std::string& name, const std::vector<syntax::Term>&
 
 std::string write_fwd_declarations(const std::string& name, const std::vector<syntax::Term>& terms) {
     std::ostringstream cpp;
-    cpp << "const CSTNode* parse_" << name << "(const std::string& input, uint32_t n, uint32_t i, uint8_t term);" << std::endl;
+    cpp << "const CSTNode* parse_" << name << "(const std::string& input, uint32_t n, uint32_t i, uint8_t term, syntax::Context& ctx);" << std::endl;
 
     for (uint8_t t = 0; t < terms.size(); t++) {
         auto term = terms[t];
@@ -345,8 +379,37 @@ std::string write_fwd_declarations(const std::string& name, const std::vector<sy
             ss << name << "_" << +t;
             cpp << write_fwd_declarations(ss.str(), term.children);
         }
+        if (term.type == syntax::Term::Type::MACRO) {
+            for (size_t k = 0; k < term.children.size(); k++) {
+                std::ostringstream ss;
+                ss << name << "_" << +t << "_" << k;
+                cpp << write_fwd_declarations(ss.str(), { term.children[k] });
+            }
+        }
     }
 
+    return cpp.str();
+}
+
+std::string write_macro_args(const std::string& name, const std::vector<syntax::Term>& terms) {
+    std::ostringstream cpp;
+    for (uint8_t t = 0; t < terms.size(); t++) {
+        const auto& term = terms[t];
+        if (term.type == syntax::Term::Type::GROUP) {
+            std::ostringstream ss;
+            ss << name << "_" << +t;
+            cpp << write_macro_args(ss.str(), term.children);
+        }
+        if (term.type != syntax::Term::Type::MACRO) continue;
+        // an expansion passes its arguments to the rules written for them
+        cpp << "static const syntax::RuleFn args_" << name << "_" << +t << "[] = {";
+        if (term.children.size() == 0) cpp << " nullptr";
+        for (size_t k = 0; k < term.children.size(); k++) {
+            if (k > 0) cpp << ",";
+            cpp << " parse_" << name << "_" << +t << "_" << k;
+        }
+        cpp << " };" << std::endl;
+    }
     return cpp.str();
 }
 
@@ -355,6 +418,11 @@ static void check_terms(const syntax::Schema& schema, diag::Errors& errors, cons
 
     for (const auto& term : terms) {
         if (term.type == syntax::Term::Type::GROUP) {
+            check_terms(schema, errors, rule, term.children);
+            continue;
+        }
+        // a macro can be declared outside the grammar, so its name is not checked
+        if (term.type == syntax::Term::Type::MACRO) {
             check_terms(schema, errors, rule, term.children);
             continue;
         }
@@ -408,6 +476,7 @@ static bool is_nullable(const syntax::Term& term, const std::unordered_map<std::
             }
             return empty;
         }
+        case syntax::Term::Type::MACRO: return false;
         case syntax::Term::Type::OR: return true;
     }
     return false;
@@ -560,7 +629,7 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     header << "#include \"cst.h\"" << std::endl;
     header << std::endl;
     header << "namespace " << langname << " {" << std::endl;
-    header << "  const CSTNode parse(std::string input);" << std::endl;
+    header << "  const CSTNode parse(std::string input, syntax::Context* context = nullptr);" << std::endl;
     header << "}" << std::endl;
 
     // CPP
@@ -593,20 +662,30 @@ syntax::writer::res_t syntax::write_parser(std::string langname, std::string def
     cpp << std::endl;
 
     for (const auto& rule : *res.schema) {
+        cpp << write_macro_args(rule.first, rule.second.terms);
+    }
+    cpp << std::endl;
+
+    for (const auto& rule : *res.schema) {
         cpp << write_rule(
             rule.first,
             rule.second.terms,
             rule.first == "grammar" ? "GRAMMAR" : "RULE",
-            config
+            config,
+            rule.second.macro
         );
     }   
 
-    cpp << "const CSTNode parse(std::string def) {" << std::endl;
+    cpp << "const CSTNode parse(std::string def, syntax::Context* context) {" << std::endl;
     // a document is a sequence of lines: the last one ends at end of input too,
     // so a grammar that ends rules with `eol` also accepts a missing final eol
     cpp << "  const uint32_t size = (uint32_t) def.size();" << std::endl;
     cpp << "  if (def.size() == 0 || (def.back() != '\\n' && def.back() != '\\r')) def += '\\n';" << std::endl;
-    cpp << "  const CSTNode* node_ptr = parse_grammar(def, def.size(), 0, 0);" << std::endl;
+    // the macros a document declares are its own, unless the parser was handed a
+    // context to read them from and keep them in
+    cpp << "  syntax::Context declared;" << std::endl;
+    cpp << "  syntax::Context& ctx = context == nullptr ? declared : *context;" << std::endl;
+    cpp << "  const CSTNode* node_ptr = parse_grammar(def, def.size(), 0, 0, ctx);" << std::endl;
     if (config.on_error == syntax::writer::Config::OnError::FAIL) {
         cpp << "  if (node_ptr == nullptr) return {" << std::endl;
         cpp << "    .kind = CSTNode::Kind::GRAMMAR," << std::endl;

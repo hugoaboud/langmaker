@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "errors.h"
 
@@ -96,6 +97,10 @@ struct CSTNode {
     // For identation-sensitive languages
     uint8_t tab = 0;
 
+    // A node that stands for a parameter of a macro: the text it matched is the
+    // one an expansion of the macro passes, so the macro does not keep it.
+    bool parameter = false;
+
     const char* kind_str() const {
         switch (this->kind) {
             case Kind::GRAMMAR: return "GRAMMAR";
@@ -187,6 +192,38 @@ struct CSTNode {
         return ss.str();
     }
 };
+
+namespace syntax {
+
+/**
+    A macro as the text it matched: the nodes of that text in order, and where the
+    parameters of the macro were, whose text the expansion that uses it passes.
+*/
+struct MacroStep {
+    enum Kind {
+        TEXT = 0x00,
+        PARAMETER
+    } kind = Kind::TEXT;
+
+    /* What the text matched, kept so an expansion reads it again as the node the
+       macro was written with. A parameter holds no text: the expansion passes it. */
+    CSTNode::Kind node_kind = CSTNode::Kind::LITERAL;
+    uint8_t term = 0;
+    std::string rule = {};
+    std::string text = {};
+};
+
+typedef std::vector<MacroStep> Macro;
+
+/**
+    What a parser holds before it reads: the macros its rules declare as it goes,
+    and the ones it was handed, by the name of the rule they were declared with.
+*/
+struct Context {
+    std::unordered_map<std::string, std::vector<Macro>> macros = {};
+};
+
+}
 
 /** Links every node to its parent; call it once, after parsing. */
 inline void cst_set_parents(CSTNode& node, const CSTNode* parent = nullptr) {

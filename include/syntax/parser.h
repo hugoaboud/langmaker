@@ -18,7 +18,9 @@ namespace syntax {
             CHARMAP,
             IDENTIFIER,
             GROUP,
-            OR
+            OR,
+            /** `@name{...}`: the text the macros of that name matched */
+            MACRO
         } type;
 
         std::string content;
@@ -34,6 +36,12 @@ namespace syntax {
 
         /** A charmap written `[^...]` matches what it does not list. */
         bool negative = false;
+
+        /**
+            A group written `{...}` in a macro: the text it matches is passed by the
+            expansions that use the macro, so it is not part of what it declares.
+        */
+        bool parameter = false;
 
         Term(Type type, std::string content, Modifier modifier = Modifier::NONE)
             : type(type),
@@ -54,6 +62,8 @@ namespace syntax {
     struct Rule {
         std::string name;
         std::vector<Term> terms;
+        /** A rule written `@name`: what it matches is a macro an expansion reads. */
+        bool macro = false;
     };
 
     typedef std::unordered_map<std::string, Rule> Schema;

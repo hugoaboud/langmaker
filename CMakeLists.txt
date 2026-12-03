@@ -76,7 +76,7 @@ target_include_directories(make-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/semantics/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf codegen/make_semantics_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/gsf.ebnf codegen/make_semantics_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/include/syntax/impl.h ${PROJECT_SOURCE_DIR}/include/cst.h
   COMMAND make-semantics
 )
 
@@ -91,7 +91,7 @@ target_include_directories(make-lss-syntax
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/styling/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf codegen/make_lss_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf codegen/make_lss_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/include/syntax/impl.h ${PROJECT_SOURCE_DIR}/include/cst.h
   COMMAND make-lss-syntax
 )
 
@@ -106,7 +106,7 @@ target_include_directories(make-lss-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/styling/ast.cpp ${PROJECT_SOURCE_DIR}/include/styling/nodes.h
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf codegen/make_lss_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lss.ebnf ${PROJECT_SOURCE_DIR}/schema/lss.gsf codegen/make_lss_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/include/syntax/impl.h ${PROJECT_SOURCE_DIR}/include/cst.h ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
   COMMAND make-lss-semantics
 )
 
@@ -121,7 +121,7 @@ target_include_directories(make-lmnft-syntax
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/manifest/impl.cpp
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf codegen/make_manifest_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf codegen/make_manifest_parser.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/include/syntax/impl.h ${PROJECT_SOURCE_DIR}/include/cst.h
   COMMAND make-lmnft-syntax
 )
 
@@ -136,7 +136,7 @@ target_include_directories(make-lmnft-semantics
 add_custom_command(
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
   OUTPUT ${PROJECT_SOURCE_DIR}/src/manifest/ast.cpp ${PROJECT_SOURCE_DIR}/include/manifest/nodes.h
-  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf ${PROJECT_SOURCE_DIR}/schema/lmnft.gsf codegen/make_manifest_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
+  DEPENDS ${PROJECT_SOURCE_DIR}/schema/lmnft.ebnf ${PROJECT_SOURCE_DIR}/schema/lmnft.gsf codegen/make_manifest_semantics.cpp ${PROJECT_SOURCE_DIR}/src/syntax/writer.cpp ${PROJECT_SOURCE_DIR}/include/syntax/impl.h ${PROJECT_SOURCE_DIR}/include/cst.h ${PROJECT_SOURCE_DIR}/src/semantics/writer.cpp
   COMMAND make-lmnft-semantics
 )
 

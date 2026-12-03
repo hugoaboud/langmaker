@@ -92,6 +92,9 @@ const Regex regex_of_term(const syntax::Term& term, const syntax::Schema& schema
         }
         case syntax::Term::Type::OR:
             return { .ok = false, .atom = false, .text = "" };
+        // an expansion reads what the macro of that name declares, so the text it
+        // covers is written the way that rule writes it
+        case syntax::Term::Type::MACRO:
         case syntax::Term::Type::IDENTIFIER: {
             auto it = schema.find(term.content);
             if (it == schema.end()) return { .ok = false, .atom = false, .text = "" };

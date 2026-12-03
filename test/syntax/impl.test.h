@@ -17,6 +17,7 @@
     [[maybe_unused]] uint64_t seen = 0; \
     [[maybe_unused]] std::vector<CSTError> alternative_errors; \
     [[maybe_unused]] uint32_t alternative_end = 0; \
+    syntax::Context ctx; \
     while (!failed && i < n) { \
         FN \
     } \
@@ -182,12 +183,14 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
     qb_describe("Parse Rule", {
     
         qb_test("'a' <-> rule0_fail", {
-            auto out = parse_rule0_fail("a", 1, 0, 0);
+            syntax::Context ctx;
+            auto out = parse_rule0_fail("a", 1, 0, 0, ctx);
             qb_assert(out == nullptr)
         })
 
         qb_test("'a' <-> rule0_stop", {
-            auto out = parse_rule0_stop("a", 1, 0, 0);
+            syntax::Context ctx;
+            auto out = parse_rule0_stop("a", 1, 0, 0, ctx);
             qb_assert(out != nullptr)
             qb_assert(out->children.size() == 0)
             qb_assert(out->errors.size() == 1)
@@ -195,7 +198,8 @@ qb_suite(test_syntax_impl, "syntax > implementation", {
         })
 
         qb_test("'a' <-> rule0_continue", {
-            auto out = parse_rule0_continue("a", 1, 0, 0);
+            syntax::Context ctx;
+            auto out = parse_rule0_continue("a", 1, 0, 0, ctx);
             qb_assert(out != nullptr)
             qb_assert(out->children.size() == 0)
             qb_assert(out->errors.size() == 1)

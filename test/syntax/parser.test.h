@@ -512,6 +512,140 @@ qb_suite(test_syntax_parser, "syntax > parser", {
         
     })
 
+    qb_describe("Macro", {
+
+        qb_test("@verb ::= [a-z]+", {
+            auto res = syntax::parse("@verb ::= [a-z]+");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("verb")
+            qb_assert(res.schema->at("verb").macro)
+            qb_assert(res.schema->at("verb").terms.size() == 1)
+            qb_assert(res.schema->at("verb").terms[0].type == syntax::Term::Type::CHARMAP)
+            delete res.schema;
+        })
+
+        qb_test("a rule written without the sign is no macro", {
+            auto res = syntax::parse("verb ::= [a-z]+");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("verb")
+            qb_assert(!res.schema->at("verb").macro)
+            delete res.schema;
+        })
+
+        qb_test("rule ::= @verb", {
+            auto res = syntax::parse("rule ::= @verb");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 1)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::MACRO)
+            qb_assert(res.schema->at("rule").terms[0].content == "verb")
+            qb_assert(res.schema->at("rule").terms[0].children.size() == 0)
+            delete res.schema;
+        })
+
+        qb_test("rule ::= @verb ' ' [a-z]+", {
+            auto res = syntax::parse("rule ::= @verb ' ' [a-z]+");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 3)
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::MACRO)
+            qb_assert(res.schema->at("rule").terms[0].content == "verb")
+            qb_assert(res.schema->at("rule").terms[1].type == syntax::Term::Type::LITERAL)
+            qb_assert(res.schema->at("rule").terms[2].type == syntax::Term::Type::CHARMAP)
+            delete res.schema;
+        })
+
+        qb_test("rule ::= @verb\n", {
+            auto res = syntax::parse("grammar ::= @verb\nrule ::= [a-z]+\n");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("grammar", "rule")
+            qb_assert(res.schema->at("grammar").terms.size() == 1)
+            qb_assert(res.schema->at("grammar").terms[0].type == syntax::Term::Type::MACRO)
+            qb_assert(res.schema->at("grammar").terms[0].content == "verb")
+            delete res.schema;
+        })
+
+        // a parameter is a group written with braces, whose text an expansion passes
+        qb_test("rule ::= {'A'} [ -~] {'B'}", {
+            auto res = syntax::parse("@op ::= {'A'} [ -~] {'B'}");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("op")
+            qb_assert(res.schema->at("op").macro)
+            qb_assert(res.schema->at("op").terms.size() == 3)
+
+            qb_assert(res.schema->at("op").terms[0].type == syntax::Term::Type::GROUP)
+            qb_assert(res.schema->at("op").terms[0].parameter)
+            qb_assert(res.schema->at("op").terms[0].children.size() == 1)
+            qb_assert(res.schema->at("op").terms[0].children[0].type == syntax::Term::Type::LITERAL)
+            qb_assert(res.schema->at("op").terms[0].children[0].content == "A")
+
+            qb_assert(res.schema->at("op").terms[1].type == syntax::Term::Type::CHARMAP)
+            qb_assert(!res.schema->at("op").terms[1].parameter)
+
+            qb_assert(res.schema->at("op").terms[2].type == syntax::Term::Type::GROUP)
+            qb_assert(res.schema->at("op").terms[2].parameter)
+            qb_assert(res.schema->at("op").terms[2].children[0].content == "B")
+            delete res.schema;
+        })
+
+        // and a group of a rule that is no macro is simply a group
+        qb_test("rule ::= {'A'}", {
+            auto res = syntax::parse("rule ::= {'A'}");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms[0].type == syntax::Term::Type::GROUP)
+            qb_assert(!res.schema->at("rule").terms[0].parameter)
+            delete res.schema;
+        })
+
+        // the braces after an expansion hold one argument per term
+        qb_test("rule ::= @op{[a-z] [a-z]}", {
+            auto res = syntax::parse("rule ::= @op{[a-z] [a-z]} [\\n]");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            qb_assert(res.schema->at("rule").terms.size() == 2)
+
+            auto expansion = res.schema->at("rule").terms[0];
+            qb_assert(expansion.type == syntax::Term::Type::MACRO)
+            qb_assert(expansion.content == "op")
+            qb_assert(expansion.children.size() == 2)
+            qb_assert(expansion.children[0].type == syntax::Term::Type::CHARMAP)
+            qb_assert(expansion.children[1].type == syntax::Term::Type::CHARMAP)
+            qb_assert(res.schema->at("rule").terms[1].type == syntax::Term::Type::CHARMAP)
+            delete res.schema;
+        })
+
+        // an argument name ends where the braces around the arguments do
+        qb_test("rule ::= @op{verb verb}", {
+            auto res = syntax::parse("rule ::= @op{verb verb}");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            auto expansion = res.schema->at("rule").terms[0];
+            qb_assert(expansion.type == syntax::Term::Type::MACRO)
+            qb_assert(expansion.children.size() == 2)
+            qb_assert(expansion.children[0].type == syntax::Term::Type::IDENTIFIER)
+            qb_assert(expansion.children[0].content == "verb")
+            qb_assert(expansion.children[1].type == syntax::Term::Type::IDENTIFIER)
+            qb_assert(expansion.children[1].content == "verb")
+            delete res.schema;
+        })
+
+        // a group inside the braces is one argument, made of several terms
+        qb_test("rule ::= @op{{[a-z] [0-9]} [x]}", {
+            auto res = syntax::parse("rule ::= @op{{[a-z] [0-9]} [x]}");
+            qb_assert(res.code == err::Code::OK);
+            ASSERT_RULES("rule")
+            auto expansion = res.schema->at("rule").terms[0];
+            qb_assert(expansion.type == syntax::Term::Type::MACRO)
+            qb_assert(expansion.children.size() == 2)
+            qb_assert(expansion.children[0].type == syntax::Term::Type::GROUP)
+            qb_assert(expansion.children[0].children.size() == 2)
+            qb_assert(expansion.children[1].type == syntax::Term::Type::CHARMAP)
+            delete res.schema;
+        })
+
+    })
+
     qb_describe("Complex", {
         
         qb_test("rule ::= 'a' | [b] | ('c'|'d') | e", {
@@ -1076,6 +1210,16 @@ qb_suite(test_syntax_parser, "syntax > parser", {
             qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL)
             qb_assert(res.errors[0].message() == "Unexpected end of line, expected a rule")
             qb_assert(diag::locate(def, res.errors[0].pos).line == 1)
+            delete res.schema;
+        })
+
+        // a line the reader cannot make a rule of is an error, not a crash: the
+        // rule read before it is gone by then
+        qb_test("a rule written with '=' after a complete rule", {
+            const std::string def = "grammar ::= 'x'\nrule = 'y'\n";
+            auto res = syntax::parse(def);
+            qb_assert(res.code == err::Code::EBNF_UNEXPECTED_EOL)
+            qb_assert(diag::locate(def, res.errors[0].pos).line == 2)
             delete res.schema;
         })
 

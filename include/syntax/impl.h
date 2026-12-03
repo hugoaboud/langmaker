@@ -1,6 +1,6 @@
 #pragma once
 
-#include "errors.h"
+#include "cst.h"
 
 #include <cstdint>
 #include <string>
@@ -22,7 +22,7 @@
     }); \
 
 #define _STX_RULE(NAME, KIND, FN, GUARD) \
-    const CSTNode* parse_##NAME([[maybe_unused]] const std::string& input, [[maybe_unused]] const uint32_t n, uint32_t i, uint8_t term) { \
+    const CSTNode* parse_##NAME([[maybe_unused]] const std::string& input, [[maybe_unused]] const uint32_t n, uint32_t i, uint8_t term, [[maybe_unused]] syntax::Context& ctx) { \
         std::vector<CSTNode> children; \
         std::vector<CSTError> errors; \
         bool errors_below = false; \
@@ -87,7 +87,7 @@
 
 #define _STX_TERM_RULE(RULE, TERM, ON_ERROR, AFTER, ELSE) { \
     [[maybe_unused]] const uint32_t at = i; \
-    const CSTNode* node = parse_##RULE(input, n, i, TERM); \
+    const CSTNode* node = parse_##RULE(input, n, i, TERM, ctx); \
     ON_ERROR \
     if (!node->failed) { \
         children.push_back(*node); \
@@ -101,11 +101,47 @@
     } \
 }
 
+// A rule written `@name` keeps what it matched, with the text of its parameters
+// left out, so an expansion of its name reads it again.
+#define _STX_ADD_MACRO(NAME) \
+    if (!failed) { syntax::add_macro(ctx, NAME, input, children); }
+
+// A parameter of a macro: a group whose node says so, so the rule that declares
+// the macro leaves its text out and an expansion passes it.
+#define _STX_TERM_PARAMETER(RULE, TERM, ON_ERROR, AFTER, ELSE) { \
+    [[maybe_unused]] const uint32_t at = i; \
+    const CSTNode* node = parse_##RULE(input, n, i, TERM, ctx); \
+    ON_ERROR \
+    if (!node->failed) { \
+        children.push_back(*node); \
+        children.back().parameter = true; \
+        i = node->end; \
+        delete node; \
+        AFTER \
+    } \
+    else { \
+        delete node; \
+        ELSE \
+    } \
+}
+
+// A macro expansion: the text the macros of that name matched, with the arguments
+// this rule passes in place of their parameters.
+#define _STX_TERM_MACRO(TERM, NAME, ARGS, ARGC, AFTER, ELSE) { \
+    [[maybe_unused]] const uint32_t at = i; \
+    if (syntax::read_macro(input, n, i, ctx, NAME, ARGS, ARGC, children, TERM)) { \
+        AFTER \
+    } \
+    else { \
+        ELSE \
+    } \
+}
+
 // A child that matched nothing is simply absent: the terms that follow still get
 // their chance, which is how the rule that required it decides to recover.
 #define _STX_TERM_RULE_STRICT(RULE, TERM, ON_ERROR, AFTER, ELSE) { \
     [[maybe_unused]] const uint32_t at = i; \
-    const CSTNode* node = parse_##RULE(input, n, i, TERM); \
+    const CSTNode* node = parse_##RULE(input, n, i, TERM, ctx); \
     ON_ERROR \
     if (node->end > i) { \
         children.push_back(*node); \
@@ -325,6 +361,102 @@
 
 namespace syntax {
     bool check_literal(std::string input, uint32_t n, uint32_t i, std::string literal);
+
+    /** A rule of the parser written for a grammar. */
+    typedef const CSTNode* (*RuleFn)(const std::string& input, uint32_t n, uint32_t i, uint8_t term, Context& ctx);
+
+    /** Whether a parameter of the macro is somewhere in a node. */
+    inline bool has_parameter(const CSTNode& node) {
+        if (node.parameter) return true;
+        for (const auto& child : node.children) {
+            if (has_parameter(child)) return true;
+        }
+        return false;
+    }
+
+    /** The text a node matched, split where the parameters of the macro were. */
+    inline void add_macro_steps(Macro& macro, const std::string& input, const CSTNode& node) {
+        // a parameter is where an expansion passes text of its own, so the text
+        // this one matched is left out of the macro
+        if (node.parameter) {
+            macro.push_back({ .kind = MacroStep::Kind::PARAMETER });
+            return;
+        }
+        // a node that holds a parameter is split too, so the text around it is kept
+        if (has_parameter(node)) {
+            for (const auto& child : node.children) add_macro_steps(macro, input, child);
+            return;
+        }
+        // a node that matched nothing adds nothing to the text
+        if (node.end <= node.start) return;
+        macro.push_back({
+            .kind = MacroStep::Kind::TEXT,
+            .node_kind = node.kind,
+            .term = node.term,
+            .rule = node.rule,
+            .text = input.substr(node.start, node.end - node.start)
+        });
+    }
+
+    /**
+        Records what a macro rule matched, so an expansion of that name reads the
+        same text again. The nodes a parameter of the macro made say so: the text
+        they matched is the one the expansion passes, so it is not kept.
+    */
+    inline void add_macro(Context& context, const std::string& name, const std::string& input, const std::vector<CSTNode>& children) {
+        Macro macro;
+        for (const auto& child : children) add_macro_steps(macro, input, child);
+        context.macros[name].push_back(macro);
+    }
+
+    /**
+        Reads the text a macro matched: the text it holds as it is, and its
+        parameters with the arguments the expansion passes, in the order they come.
+        The nodes it read are added to `children`, and `i` moves past them.
+    */
+    inline bool read_macro(const std::string& input, const uint32_t n, uint32_t& i, Context& context, const std::string& name, const RuleFn* args, const size_t argc, std::vector<CSTNode>& children, const uint8_t term) {
+        const auto found = context.macros.find(name);
+        if (found == context.macros.end()) return false;
+
+        // any macro of that name may be the one this text was written with
+        for (const auto& macro : found->second) {
+            std::vector<CSTNode> nodes;
+            uint32_t pos = i;
+            size_t arg = 0;
+            bool matched = true;
+
+            for (const auto& step : macro) {
+                if (step.kind == MacroStep::Kind::PARAMETER) {
+                    if (arg >= argc) { matched = false; break; }
+                    const CSTNode* node = args[arg++](input, n, pos, term, context);
+                    if (node->failed) { delete node; matched = false; break; }
+                    // the terms of an argument are the ones the expansion read
+                    for (const auto& child : node->children) nodes.push_back(child);
+                    pos = node->end;
+                    delete node;
+                    continue;
+                }
+                const uint32_t size = (uint32_t) step.text.size();
+                if (pos + size > n || input.compare(pos, size, step.text) != 0) { matched = false; break; }
+                nodes.push_back({
+                    .kind = step.node_kind,
+                    .rule = step.rule,
+                    .term = step.term,
+                    .start = pos,
+                    .end = pos + size
+                });
+                pos += size;
+            }
+
+            // an expansion passes every parameter of the macro, and no more
+            if (!matched || arg != argc) continue;
+
+            for (const auto& node : nodes) children.push_back(node);
+            i = pos;
+            return true;
+        }
+        return false;
+    }
 
     /** Every error a cst node holds, and the ones its children hold. */
     template <typename N, typename E>

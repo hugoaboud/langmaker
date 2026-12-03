@@ -1,16 +1,23 @@
-grammar ::= (ws* (expression | operator)? nl)*
+grammar ::= v nl
 
-expression ::= var ws* ':' ws* term
-term ::= application | e
-application ::= e (ws+ | macro) term
+v ::= w | (v ws+ w)
+w ::= 'X' | 'Y'
 
-// Macros
+// grammar ::= (ws* (expression | operator)? nl)*
 
-macro #= op_template{term term}
+// expression ::= var ws* ':' ws* term
+term ::= e (ws+ term)?
+application ::= term ws+ e
+
+q ::= e | ( '(' ws* term ws* ')' )
+
+// Macros3
+
+macro ::= @op_template{term term}
 
 operator ::= op_kw ws* op_template ws* assign_op ws* term
 op_kw ::= 'op'
-op_template ::= [^AB\n]* #'A' ([^AB\n]+ #'B')?
+@op_template ::= [^AB \n]* {'A'} ([^AB\n]+ {'B'})?
 
 // CoC
 

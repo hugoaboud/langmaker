@@ -12,7 +12,7 @@
     }; \
 
 #define IS_SPACE(CHAR) (CHAR == ' ' | CHAR == '\t')
-#define IS_ALPHANUMERIC(CHAR) (CHAR >= 'A' && CHAR <= 'z') || (CHAR >= '0' && CHAR <= '9')
+#define IS_ALPHANUMERIC(CHAR) ((CHAR >= 'A' && CHAR <= 'z') || (CHAR >= '0' && CHAR <= '9'))
 
 #define _STX_ADD_TERM(TYPE, COL0, LENGTH) \
     stack.front()->children.emplace_back( \
@@ -38,6 +38,9 @@
     } \
     schema->emplace(std::pair(rule->name, *rule)); \
     delete rule; \
+    rule = nullptr; \
+    is_macro = false; \
+    in_macro_args = false; \
     state = ParserState::VOID;
 
 #ifdef DEBUG_SYNTAX
@@ -52,6 +55,7 @@ enum ParserState {
     LITERAL,
     CHARMAP,
     IDENTIFIER,
+    MACRO_NAME,
 };
 
 // The byte a backslash writes: the escapes a text file is written with, and the
@@ -136,6 +140,10 @@ const syntax::res_t syntax::parse(std::string def) {
     size_t name_end = 0;
     size_t pos = 0;
     auto state = ParserState::VOID;
+    // whether the rule being read is a macro, and whether the arguments of an
+    // expansion are being read
+    bool is_macro = false;
+    bool in_macro_args = false;
     
     syntax::Rule* rule = nullptr;
     auto stack = std::list<syntax::Term*>();
@@ -172,6 +180,12 @@ const syntax::res_t syntax::parse(std::string def) {
                 continue;
             }
 
+            // an expansion name ends with its line
+            if (state == ParserState::MACRO_NAME) {
+                stack.front()->children.back().content = def.substr(col0, col - col0);
+                state = ParserState::RULE;
+            }
+
             // If state is not rule, a rule is malformed
             if (state != ParserState::RULE) {
                 _STX_ERROR(EBNF_UNEXPECTED_EOL)
@@ -198,6 +212,17 @@ const syntax::res_t syntax::parse(std::string def) {
 #ifdef DEBUG_SYNTAX
                 std::cout << " " << ch1 << " " << col << std::endl;
                 std::cout << "<start comment>" << std::endl;
+#endif
+                continue;
+            }
+            // [@]: start a rule that is a macro, its name follows the sign
+            if (ch0 == '@') {
+                is_macro = true;
+                state = ParserState::RULE_NAME;
+                name_end = 0;
+                col0 = col+1;
+#ifdef DEBUG_SYNTAX
+                std::cout << "<start macro rule name>" << std::endl;
 #endif
                 continue;
             }
@@ -232,7 +257,8 @@ const syntax::res_t syntax::parse(std::string def) {
             if (ch0 == ':' && ch1 == ':' && ch2 == '=') {
                 auto end = name_end == 0 ? col : name_end;
                 rule = new syntax::Rule({
-                    .name = def.substr(col0, end-col0)
+                    .name = def.substr(col0, end-col0),
+                    .macro = is_macro
                 });
                 stack.push_front(new syntax::Term(syntax::Term::Type::GROUP, (std::vector<syntax::Term>) {}));
                 state = ParserState::RULE;
@@ -261,6 +287,54 @@ const syntax::res_t syntax::parse(std::string def) {
                 state = ParserState::CHARMAP;
 #ifdef DEBUG_SYNTAX
                 std::cout << "<start charmap>" << std::endl;
+#endif
+            }
+            // [@]: start an expansion, the rule name follows the sign
+            else if (ch0 == '@') {
+                stack.front()->children.emplace_back(
+                    syntax::Term::Type::MACRO,
+                    ""
+                );
+                col0 = col+1;
+                state = ParserState::MACRO_NAME;
+#ifdef DEBUG_SYNTAX
+                std::cout << "<start expansion>" << std::endl;
+#endif
+            }
+            // [{]: start a parameter of a macro, or the arguments an expansion passes
+            else if (ch0 == '{') {
+                // the braces after an expansion hold the arguments it passes
+                if (!in_macro_args && stack.front()->children.size() > 0 && stack.front()->children.back().type == syntax::Term::Type::MACRO) {
+                    stack.push_front(&stack.front()->children.back());
+                    in_macro_args = true;
+#ifdef DEBUG_SYNTAX
+                    std::cout << "<start expansion arguments>" << std::endl;
+#endif
+                    continue;
+                }
+                else {
+                    stack.front()->children.emplace_back(
+                        syntax::Term::Type::GROUP,
+                        (std::vector<syntax::Term>) {}
+                    );
+                    // a parameter is a group of a macro rule: an expansion passes
+                    // its text, so what it matched is not part of the macro
+                    stack.front()->children.back().parameter = !in_macro_args && is_macro;
+                    stack.push_front(&stack.front()->children.back());
+#ifdef DEBUG_SYNTAX
+                    std::cout << "<start parameter>" << std::endl;
+#endif
+                    continue;
+                }
+            }
+            // [}]: end them
+            else if (ch0 == '}') {
+                if (stack.size() > 1) {
+                    if (stack.front()->type == syntax::Term::Type::MACRO) in_macro_args = false;
+                    stack.pop_front();
+                }
+#ifdef DEBUG_SYNTAX
+                std::cout << "<end parameter or arguments>" << std::endl;
 #endif
             }
             // [(]: start group
@@ -336,10 +410,28 @@ const syntax::res_t syntax::parse(std::string def) {
             }
         }
 
+        // MACRO_NAME
+
+        else if (state == ParserState::MACRO_NAME) {
+            // the name ends where an identifier does, and where the arguments the
+            // expansion passes start
+            const bool name_ends = ch1 == '\0' || ch1 == '{' || ch1 == '\n' || ch1 == ')' || ch1 == '?' || ch1 == '*' || ch1 == '+' || std::isspace(ch1);
+            if (IS_ALPHANUMERIC(ch0) && !name_ends) continue;
+
+            auto& name = stack.front()->children.back().content;
+            name = IS_ALPHANUMERIC(ch0)
+                ? def.substr(col0, col - col0 + 1)
+                : def.substr(col0, col - col0);
+            state = ParserState::RULE;
+#ifdef DEBUG_SYNTAX
+            std::cout << "<end expansion = " << name << ">" << std::endl;
+#endif
+        }
+
         // IDENTIFIER
         if (state == ParserState::IDENTIFIER) {
             // end identifier
-            if (std::isspace(ch1) || ch1 == '\n' || ch1 == '\0' || ch1 == ')' || ch1 == '?' || ch1 == '*' || ch1 == '+') {
+            if (std::isspace(ch1) || ch1 == '\n' || ch1 == '\0' || ch1 == ')' || ch1 == '?' || ch1 == '*' || ch1 == '+' || ch1 == '{' || ch1 == '}') {
                 _STX_ADD_TERM(IDENTIFIER, col0, col+1-col0)
 #ifdef DEBUG_SYNTAX
                 std::cout << "<end identifier = " << def.substr(col0, col+1-col0) << ">" << std::endl;

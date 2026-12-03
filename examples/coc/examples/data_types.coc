@@ -1,3 +1,0 @@
-op A+B ::= 𝐏
-
-Boolean: ∀A:𝐏.A

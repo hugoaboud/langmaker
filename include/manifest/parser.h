@@ -71,7 +71,7 @@ namespace manifest {
         const diag::Errors errors;
     };
 
-    const CSTNode parse(std::string def);
+    const CSTNode parse(std::string def, syntax::Context* context = nullptr);
     const res_t build(const std::string& def);
 
 }

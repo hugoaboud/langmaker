@@ -13,6 +13,9 @@ A C++ tool for building language toolkits.
 - [Notations](#notations)
   - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
     - [Example](#example)
+    - [Macros](#macros)
+      - [Macro Parameters](#macro-parameters)
+      - [Ordering and External Macros](#ordering-and-external-macros)
   - [Semantics: General Semantics Form (GSF)](#semantics-general-semantics-form-gsf)
     - [Rules](#rules)
     - [Properties](#properties)
@@ -243,6 +246,100 @@ Into the following CST:
     [animal] cat
     [animal] dog
 ```
+
+#### Macros
+
+Langmaker support a non-standard EBNF feature: macros.
+
+Macros allow defining meta-syntax, which parses text from production rules established while parsing the text.
+
+A rule can be a `macro`, by adding a `@` before it's name
+```
+@macro ::= [a-z]+
+```
+
+A _macro_ still acts as a normal production rule, and can be used by other production rules.
+
+```
+macro_decl ::= '#macro ' macro
+```
+
+The parser keeps a map of _macro_ nodes by rule name inside a `Context` object created before parsing starts.
+When a _macro_ is parsed, it's added to the map.
+
+A macro can be "expanded" with the `@` operator.
+When the parser reaches this rule, it attempts to match any of the previously parsed _macros_ for that rule name.
+
+For example:
+```
+grammar ::= (verb_decl | method)+
+
+@verb ::= [a-z]+
+verb_decl ::= '#verb ' verb [\n]
+
+method ::= @verb ' ' [a-z]+ [\n]
+```
+
+Which parses:
+```
+#verb post
+#verb get
+post card
+get card
+```
+
+##### Macro Parameters
+
+A _macro_ can declare parameters:
+```
+@macro ::= '<' {'A'} [ -~] {'B'} '>'
+
+// parses: <A+B>
+```
+
+Parameter rules, inside `{}`, parse as group rules.
+This means a parameter is effectively a group of terms inside the rule, like one defined with `()`.
+
+When a macro with parameters is stored on the map, the text is split so the arguments can be easily filled (they are not stored).
+
+When a macro with parameters is _expanded_, it's arguments must be passed.
+The parser uses these arguments to fill the macros stored on the map for that rule name, and attempts to match it.
+
+```
+grammar ::= (op_decl | expr)+
+
+@op ::= {'A'} [ -~] {'B'}
+op_decl ::= '#op ' op [\n]
+
+expr ::= @op{[a-z] [a-z]} [\n]
+```
+
+Which parses:
+```
+#op A+B
+#op A*B
+q+i
+a*z
+```
+
+A macro expansion replaces the terms with the macro and it's arguments, so in the example above, the resulting CST children would be:
+```
+expr ::= @op{[a-z] [a-z]} [\n]
+
+expr:
+  0 [a-z]
+  1 [ -~]
+  2 [a-z]
+  3 [\n]
+```
+
+##### Ordering and External Macros
+
+Macros are resolved in a single-pass parse.
+This means that a macro expansion can only use macros declared before it.
+
+The parse function allows receiving a `Context` object, with pre-defined macros.
+It's not used for now, but must be implemented as an optional argument to the parse function.
 
 ### Semantics: General Semantics Form (GSF)
 
