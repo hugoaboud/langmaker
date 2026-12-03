@@ -10,11 +10,6 @@ A C++ tool for building language toolkits.
   - [Usage](#usage)
   - [Manifest](#manifest)
   - [CLI](#cli)
-  - [AST Errors](#ast-errors)
-  - [WASM and TypeScript](#wasm-and-typescript)
-  - [VSCode Extension](#vscode-extension)
-    - [Errors](#errors)
-    - [Diagnosing highlighting](#diagnosing-highlighting)
 - [Notations](#notations)
   - [Syntax: Extended Backus-Naur Form (EBNF)](#syntax-extended-backus-naur-form-ebnf)
     - [Example](#example)
@@ -45,6 +40,12 @@ A C++ tool for building language toolkits.
     - [Output](#output)
     - [Meta grammar extension](#meta-grammar-extension)
 - [Examples](#examples)
+- [Description](#description)
+  - [AST Errors](#ast-errors)
+  - [WASM and TypeScript](#wasm-and-typescript)
+  - [VSCode Extension](#vscode-extension)
+    - [Errors](#errors)
+    - [Diagnosing highlighting](#diagnosing-highlighting)
 
 <!-- /TOC -->
 
@@ -56,10 +57,6 @@ This tool generates language parsers, checkers, and toolkits (such as TextMate g
 
 The output of the tool is a self-contained, zero-dependency C++ with CMake project.
 The tool inlines it's thin parser implementation into an efficient parsing algorithm generated from the meta-grammars.
-
-> The generated CST and AST parsers are both macro driven: `_STX_*` macros describe how text becomes a CST, `_SMT_*` macros describe how a CST becomes an AST, and the implementation of every macro lives in the `impl.h` headers, which are inlined.
->
-> Nothing a parser holds is fixed in advance: a field allocates one alternative per transform the GSF writes, and the shared headers hold paths as wide as the widest selector of the project, so a language allocates what it reads and no room to spare.
 
 The resulting CMake project can be built into 5 different artifacts:
 - Static C++ libraries: `lang.h` + `llang.a`
@@ -153,7 +150,7 @@ What do you want to build?
 Choice [1-5]:
 ```
 
-Option `5` requires a [styling sheet](#styling-langmaker-styling-sheet-lss): it builds the WASM parser, assembles the extension in the `vscode` folder and packs it into `build/mylang.vsix`, which is installed with `code --install-extension build/mylang.vsix`.
+> Option `5` requires a [styling sheet](#styling-langmaker-styling-sheet-lss): it builds the WASM parser, assembles the extension in the `vscode` folder and packs it into `build/mylang.vsix`, which is installed with `code --install-extension build/mylang.vsix`.
 
 The choice can also be passed as an argument, which is handy for scripts and CI:
 
@@ -193,10 +190,10 @@ languages:
     style: style/ebnf.lss
 ```
 
-A language with `style` but no `syntax` is highlighted by the patterns of its sheet only, which is how the [EBNF](#notations) meta grammar is styled. The language `id` is its name lowercased and dashed (`Langmaker Manifest` → `langmaker-manifest`), and `file_ext` is what activates it in the editor.
-
-Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
-
+> A language with `style` but no `syntax` is highlighted by the patterns of its sheet only, which is how the [EBNF](#notations) meta grammar is styled. The language `id` is its name lowercased and dashed (`Langmaker Manifest` → `langmaker-manifest`), and `file_ext` is what activates it in the editor.
+>
+> Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
+>
 > The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
 
 ### CLI
@@ -215,166 +212,6 @@ When the input has errors, they are printed to `stderr` and the exit code is non
 | `FAIL` | nothing is built, nothing is printed |
 | `STOP` | the partially built AST is printed |
 | `CONTINUE` | the fully attempted AST is printed |
-
-### AST Errors
-
-An error belongs to the node where it happened, and to that node only: `all_errors()` walks the tree breadth first and gathers the errors of every node once, so an error is never reported by the parents of the node that failed.
-
-```cpp
-auto ast = mylang::build(input);
-
-for (const auto& it : ast.all_errors()) {
-    std::cerr << it.to_str() << std::endl;
-}
-```
-
-An `ASTError` holds a code of [`include/errors.h`](include/errors.h) and where it happened (a line and a column). The text of the message is written from the template the code declares when the error is reported, so a tree never stores an error string, and no parser builds error text of its own:
-
-```cpp
-const auto errors = ast.all_errors();
-
-for (const auto& it : errors) {
-    std::cerr << it.line << ':' << it.column << ' ' << it.code_str() << ' ' << it.message() << std::endl;
-}
-```
-
-The same header declares the codes of every notation — the ones a generated parser reports (`CST_*` and `AST_*`), and the ones `langmaker` reports while it reads an EBNF, a GSF, an LSS or a manifest (`EBNF_*`, `GSF_*`, `LSS_*`, `LMNFT_*`) — with the refs each message interpolates:
-
-```cpp
-errors.push_back(diag::ast_error(err::Code::LSS_MISSING_TYPE, { "cat", "semantics cat: bad" }));
-std::cout << errors.back().message() << std::endl; // Missing LSS type '#cat' referenced by 'semantics cat: bad'
-```
-
-The tree keeps its errors in one list, and a node holds the range it owns, so a node without errors pays 8 bytes for it instead of a vector.
-
-### WASM and TypeScript
-
-The WASM module requires [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (`em++` on the `PATH`). `mylang.ts` declares the module and every CST and AST structure:
-
-```ts
-import load from "./mylang";
-
-const mylang = await load();
-
-const ast = mylang.parse(input);    // AST root
-const cst = mylang.parseCst(input); // CST root
-
-console.log(ast.toJson());
-console.log(cst.toJson(input));
-
-ast.delete(); // objects returned by the module own C++ memory
-cst.delete();
-```
-
-AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()`, `allErrors()`, `rule()`, `start()`/`end()`/`text()` (where the node is, read from the text of the tree), `props()` (its props, with the names the GSF gives them), `nodes()` (the node and all of its children) and — for a `ref` prop — `isRef()`, `refValue()`, `refPath()` and `refTarget()` (the node it resolved to). The tree keeps no CST: it holds the text it was parsed from, and a node knows its range in it. CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
-
-Properties are exposed as properties when they hold a single value, and as accessors when they hold a node or a collection: `pick()`, `entries()`, `bykeyKeys()` and `bykeyAt(key)`. Rulesets expose `kind()` plus one `as<Rule>()` per alternative.
-
-### VSCode Extension
-
-When a [styling sheet](#styling-langmaker-styling-sheet-lss) is given, the generated project also contains a VSCode extension:
-
-```
-vscode/
-    package.json
-    extension.js
-```
-
-The extension is named after the project, published as its manifest says (`version`, and `author` as it is, not as an id), includes the `README.md` of the project when there is one, and covers every language of the manifest: each one claims its `file_ext`, and offers:
-
-- semantic highlighting for everything the language can name, from the `semantics` assignments of its style sheet: a selector starts at a rule and walks the props below it, so `Type.name` colors the `name` of every `Type`, and `ref<Type>` the references that resolved to one;
-- **go to definition**: a reference points at the node it resolved to, so `Ctrl`-clicking (or `F12`) on it jumps to the declaration it names;
-- a tooltip with the node under the cursor: its kind, the node it refers to (`TypeDecl{name:'keyword'}`) when it is a reference, and the tree below it — the AST when the language has one, the CST when it does not;
-- syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
-- the types and modifiers of the LSS declared as semantic token types (`semanticTokenTypes` and `semanticTokenModifiers`), so a theme can color them, and `editor.semanticHighlighting.enabled` for each parsed language;
-- the colors of the types and modifiers as defaults, each in the place where the LSS uses it: a type or a modifier that a `regex` assignment names becomes a rule of `editor.tokenColorCustomizations.textMateRules`, scoped by its name, and a type or a modifier that a `semantics` assignment names becomes a rule of `editor.semanticTokenColorCustomizations.rules`. A type that no assignment uses is declared but not colored. No theme is exported: a color of the LSS is used only where the theme of the user does not define that scope, type or modifier.
-- **Inspect Grammar**, a command that opens a panel beside the editor with both trees of the open document — the CST it was parsed from and the AST built from it — as a tree that folds, filters and follows the file as it changes: a node of the AST is named by the prop that holds it, the way the GSF names it, so a child reads `name: TypeDecl`, and an item of a list or a map prop is named by its index or its key, so it reads `entries[0]: Entry` or `bykey[client]: Section`; the panel opens on the AST when the language has one, and a click on a node reveals the text it holds;
-- **Restart Language Support**, a command that loads the WASM modules again and parses every open document with what came back;
-
-```json
-"editor.tokenColorCustomizations": {
-  "textMateRules": [
-    { "scope": "operator", "settings": { "foreground": "#c678dd" } }
-  ]
-},
-"editor.semanticTokenColorCustomizations": {
-  "rules": { "property": "#d19a66", "*.deprecated": { "strikethrough": true } }
-}
-```
-
-```sh
-sh build.sh 5
-code --install-extension build/mylang.vsix
-```
-
-Option `5` builds `mylang.wasm`, copies the grammar, the styling sheet JSON and the WASM module into the `vscode` folder, and packs it into an installable `build/mylang.vsix`:
-
-```
-vscode/
-    package.json
-    extension.js
-    extension.vsixmanifest
-    [Content_Types].xml
-    syntaxes/mylang.tmLanguage.json
-    style/mylang.lss.json
-    wasm/mylang.mjs
-    wasm/mylang.wasm
-```
-
-The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_Types].xml` at the root, the rest under `extension/`), so no npm package is needed: `python3` packs it, or `zip` when `python3` is missing. To try it without installing, use `code --extensionDevelopmentPath=vscode`.
-
-`extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Both trees are kept in memory and both are styled:
-
-- an AST node, or one of its props, styled by a `semantics` assignment takes its type and modifiers there;
-- the parts of a document the AST does not name are colored by the TextMate patterns of the `regex` assignments, which is also what colors a language that has no AST at all;
-- the longest selector wins, so `key: property` styles every `key` node and `entry.key: property` only the ones inside an `entry`;
-- tokens of the same range are merged (the first type wins, modifiers are combined) and a token nested in another one wins over it, so a `name` inside a `Type` keeps its own color.
-
-#### Errors
-
-When `langmaker` cannot read one of its inputs it prints every error it found, with the position in the file, the offending line and a caret. Errors are tagged `CST` when they come from the parser and `AST` when they come from validating what was parsed:
-
-```
-ERROR: Failed parsing EBNF.
- - Parser error code:EBNF_SYNTAX_ERROR
- - EBNF error code:EBNF_UNEXPECTED_EOL
- - Errors:
-     mylang.ebnf:2:14 (CST) Unexpected end of line, expected a rule
-       word ::= 'abc
-                    ^
-```
-
-An error belongs to the node where the innermost term could not be read, and a node never repeats what one of its children already said: the rule that needed a whole line stays quiet when the literal inside it is what failed. A parser in `continue` mode reads the whole input anyway, so a mistake only costs the text it covers — what no rule can read is reported as `Unexpected text`, once, where the unreadable run starts.
-
-```
-ERROR: Failed parsing LSS.
- - LSS error code:LSS_MISSING_TYPE
- - Errors:
-     mylang.lss (AST) Missing LSS type '#missing' referenced by 'regex flag: missing'
-```
-
-Errors that only make sense for the whole file, like a rule that references a rule that does not exist or a missing root rule, are printed without a position:
-
-```
-ERROR: Failed parsing GSF.
- - Parser error code:GSF_SEMANTICS_ERROR
- - GSF error code:GSF_MISSING_RULE
- - Errors:
-     mylang.gsf (AST) Missing AST rule 'Missing'
-```
-
-#### Diagnosing highlighting
-
-Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a document is opened, so a file is first colored by the grammar and then re-colored by the parser. A semantic token whose type the active theme does not color is painted with the color the LSS declares, since the extension contributes those colors as defaults.
-
-To see what is going on, open the **Output** panel and pick the channel named after the language (`mylang`). The extension logs, for each activation:
-
-- the paths it loaded, and whether they were found;
-- the semantic tokens legend, the number of semantics and regex assignments, and the types that have no color;
-- `editor.semanticHighlighting.enabled`, and the effective `editor.semanticTokenColorCustomizations` (the contributed defaults and your own values) — if the defaults are missing, the extension was not installed correctly;
-
-and, for each parsed document: its size, node count, AST errors, number of tokens emitted and the time it took. Failures and exceptions are reported there instead of silently leaving the file unhighlighted.
-
 
 ## Notations
 
@@ -952,3 +789,166 @@ cd examples/cfg/lang
 sh build.sh 3
 ./build/nesoi-cli cfg ../examples/simple.cfg
 ```
+
+## Description
+
+
+### AST Errors
+
+An error belongs to the node where it happened, and to that node only: `all_errors()` walks the tree breadth first and gathers the errors of every node once, so an error is never reported by the parents of the node that failed.
+
+```cpp
+auto ast = mylang::build(input);
+
+for (const auto& it : ast.all_errors()) {
+    std::cerr << it.to_str() << std::endl;
+}
+```
+
+An `ASTError` holds a code of [`include/errors.h`](include/errors.h) and where it happened (a line and a column). The text of the message is written from the template the code declares when the error is reported, so a tree never stores an error string, and no parser builds error text of its own:
+
+```cpp
+const auto errors = ast.all_errors();
+
+for (const auto& it : errors) {
+    std::cerr << it.line << ':' << it.column << ' ' << it.code_str() << ' ' << it.message() << std::endl;
+}
+```
+
+The same header declares the codes of every notation — the ones a generated parser reports (`CST_*` and `AST_*`), and the ones `langmaker` reports while it reads an EBNF, a GSF, an LSS or a manifest (`EBNF_*`, `GSF_*`, `LSS_*`, `LMNFT_*`) — with the refs each message interpolates:
+
+```cpp
+errors.push_back(diag::ast_error(err::Code::LSS_MISSING_TYPE, { "cat", "semantics cat: bad" }));
+std::cout << errors.back().message() << std::endl; // Missing LSS type '#cat' referenced by 'semantics cat: bad'
+```
+
+The tree keeps its errors in one list, and a node holds the range it owns, so a node without errors pays 8 bytes for it instead of a vector.
+
+### WASM and TypeScript
+
+The WASM module requires [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (`em++` on the `PATH`). `mylang.ts` declares the module and every CST and AST structure:
+
+```ts
+import load from "./mylang";
+
+const mylang = await load();
+
+const ast = mylang.parse(input);    // AST root
+const cst = mylang.parseCst(input); // CST root
+
+console.log(ast.toJson());
+console.log(cst.toJson(input));
+
+ast.delete(); // objects returned by the module own C++ memory
+cst.delete();
+```
+
+AST nodes inherit from `ASTNode`: `toStr()`, `toJson()`, `hasErrors()`, `errors()`, `allErrors()`, `rule()`, `start()`/`end()`/`text()` (where the node is, read from the text of the tree), `props()` (its props, with the names the GSF gives them), `nodes()` (the node and all of its children) and — for a `ref` prop — `isRef()`, `refValue()`, `refPath()` and `refTarget()` (the node it resolved to). The tree keeps no CST: it holds the text it was parsed from, and a node knows its range in it. CST nodes expose `kind`, `rule`, `term`, `start`, `end`, `children()`, `errors()` and `text(input)`.
+
+Properties are exposed as properties when they hold a single value, and as accessors when they hold a node or a collection: `pick()`, `entries()`, `bykeyKeys()` and `bykeyAt(key)`. Rulesets expose `kind()` plus one `as<Rule>()` per alternative.
+
+### VSCode Extension
+
+When a [styling sheet](#styling-langmaker-styling-sheet-lss) is given, the generated project also contains a VSCode extension:
+
+```
+vscode/
+    package.json
+    extension.js
+```
+
+The extension is named after the project, published as its manifest says (`version`, and `author` as it is, not as an id), includes the `README.md` of the project when there is one, and covers every language of the manifest: each one claims its `file_ext`, and offers:
+
+- semantic highlighting for everything the language can name, from the `semantics` assignments of its style sheet: a selector starts at a rule and walks the props below it, so `Type.name` colors the `name` of every `Type`, and `ref<Type>` the references that resolved to one;
+- **go to definition**: a reference points at the node it resolved to, so `Ctrl`-clicking (or `F12`) on it jumps to the declaration it names;
+- a tooltip with the node under the cursor: its kind, the node it refers to (`TypeDecl{name:'keyword'}`) when it is a reference, and the tree below it — the AST when the language has one, the CST when it does not;
+- syntax highlighting before the WASM module is ready, from the TextMate grammar the `regex` assignments produce;
+- the types and modifiers of the LSS declared as semantic token types (`semanticTokenTypes` and `semanticTokenModifiers`), so a theme can color them, and `editor.semanticHighlighting.enabled` for each parsed language;
+- the colors of the types and modifiers as defaults, each in the place where the LSS uses it: a type or a modifier that a `regex` assignment names becomes a rule of `editor.tokenColorCustomizations.textMateRules`, scoped by its name, and a type or a modifier that a `semantics` assignment names becomes a rule of `editor.semanticTokenColorCustomizations.rules`. A type that no assignment uses is declared but not colored. No theme is exported: a color of the LSS is used only where the theme of the user does not define that scope, type or modifier.
+- **Inspect Grammar**, a command that opens a panel beside the editor with both trees of the open document — the CST it was parsed from and the AST built from it — as a tree that folds, filters and follows the file as it changes: a node of the AST is named by the prop that holds it, the way the GSF names it, so a child reads `name: TypeDecl`, and an item of a list or a map prop is named by its index or its key, so it reads `entries[0]: Entry` or `bykey[client]: Section`; the panel opens on the AST when the language has one, and a click on a node reveals the text it holds;
+- **Restart Language Support**, a command that loads the WASM modules again and parses every open document with what came back;
+
+```json
+"editor.tokenColorCustomizations": {
+  "textMateRules": [
+    { "scope": "operator", "settings": { "foreground": "#c678dd" } }
+  ]
+},
+"editor.semanticTokenColorCustomizations": {
+  "rules": { "property": "#d19a66", "*.deprecated": { "strikethrough": true } }
+}
+```
+
+```sh
+sh build.sh 5
+code --install-extension build/mylang.vsix
+```
+
+Option `5` builds `mylang.wasm`, copies the grammar, the styling sheet JSON and the WASM module into the `vscode` folder, and packs it into an installable `build/mylang.vsix`:
+
+```
+vscode/
+    package.json
+    extension.js
+    extension.vsixmanifest
+    [Content_Types].xml
+    syntaxes/mylang.tmLanguage.json
+    style/mylang.lss.json
+    wasm/mylang.mjs
+    wasm/mylang.wasm
+```
+
+The `vsix` is a plain ZIP of that folder (`extension.vsixmanifest` + `[Content_Types].xml` at the root, the rest under `extension/`), so no npm package is needed: `python3` packs it, or `zip` when `python3` is missing. To try it without installing, use `code --extensionDevelopmentPath=vscode`.
+
+`extension.js` loads `style/mylang.lss.json` to build the semantic tokens legend (one token type per LSS type, one token modifier per LSS modifier) and calls `parse()` from the WASM module on every change. Both trees are kept in memory and both are styled:
+
+- an AST node, or one of its props, styled by a `semantics` assignment takes its type and modifiers there;
+- the parts of a document the AST does not name are colored by the TextMate patterns of the `regex` assignments, which is also what colors a language that has no AST at all;
+- the longest selector wins, so `key: property` styles every `key` node and `entry.key: property` only the ones inside an `entry`;
+- tokens of the same range are merged (the first type wins, modifiers are combined) and a token nested in another one wins over it, so a `name` inside a `Type` keeps its own color.
+
+#### Errors
+
+When `langmaker` cannot read one of its inputs it prints every error it found, with the position in the file, the offending line and a caret. Errors are tagged `CST` when they come from the parser and `AST` when they come from validating what was parsed:
+
+```
+ERROR: Failed parsing EBNF.
+ - Parser error code:EBNF_SYNTAX_ERROR
+ - EBNF error code:EBNF_UNEXPECTED_EOL
+ - Errors:
+     mylang.ebnf:2:14 (CST) Unexpected end of line, expected a rule
+       word ::= 'abc
+                    ^
+```
+
+An error belongs to the node where the innermost term could not be read, and a node never repeats what one of its children already said: the rule that needed a whole line stays quiet when the literal inside it is what failed. A parser in `continue` mode reads the whole input anyway, so a mistake only costs the text it covers — what no rule can read is reported as `Unexpected text`, once, where the unreadable run starts.
+
+```
+ERROR: Failed parsing LSS.
+ - LSS error code:LSS_MISSING_TYPE
+ - Errors:
+     mylang.lss (AST) Missing LSS type '#missing' referenced by 'regex flag: missing'
+```
+
+Errors that only make sense for the whole file, like a rule that references a rule that does not exist or a missing root rule, are printed without a position:
+
+```
+ERROR: Failed parsing GSF.
+ - Parser error code:GSF_SEMANTICS_ERROR
+ - GSF error code:GSF_MISSING_RULE
+ - Errors:
+     mylang.gsf (AST) Missing AST rule 'Missing'
+```
+
+#### Diagnosing highlighting
+
+Semantic tokens are drawn *over* the TextMate ones and arrive a moment after a document is opened, so a file is first colored by the grammar and then re-colored by the parser. A semantic token whose type the active theme does not color is painted with the color the LSS declares, since the extension contributes those colors as defaults.
+
+To see what is going on, open the **Output** panel and pick the channel named after the language (`mylang`). The extension logs, for each activation:
+
+- the paths it loaded, and whether they were found;
+- the semantic tokens legend, the number of semantics and regex assignments, and the types that have no color;
+- `editor.semanticHighlighting.enabled`, and the effective `editor.semanticTokenColorCustomizations` (the contributed defaults and your own values) — if the defaults are missing, the extension was not installed correctly;
+
+and, for each parsed document: its size, node count, AST errors, number of tokens emitted and the time it took. Failures and exceptions are reported there instead of silently leaving the file unhighlighted.
+
