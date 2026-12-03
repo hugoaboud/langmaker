@@ -497,8 +497,10 @@ static const std::string write_bindings(const std::string& langname, const seman
         const auto& it = std::get<semantics::Ruleset>(rule);
         ss << "  class_<" << ast_ns << "::" << it.name << ">(\"" << it.name << "\")" << std::endl;
         ss << "    .function(\"kind\", &" << accessor_name(ast_ns, it.name, "kind") << ')' << std::endl;
-        for (const auto& alt : it.rules) {
-            ss << "    .function(\"as" << capitalize(alt.name) << "\", &" << accessor_name(ast_ns, it.name, "as_" + lower(alt.name)) << ", allow_raw_pointers())" << std::endl;
+        // the accessors are those of the rules the ruleset builds, in the order the
+        // union holds them, so a case that names another ruleset is its rules
+        for (const auto& alt : semantics::ruleset_rules(*schema, it)) {
+            ss << "    .function(\"as" << capitalize(alt) << "\", &" << accessor_name(ast_ns, it.name, "as_" + lower(alt)) << ", allow_raw_pointers())" << std::endl;
         }
         ss << "    ;" << std::endl;
         ss << std::endl;

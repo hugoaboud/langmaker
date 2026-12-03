@@ -388,8 +388,28 @@ qb_suite(test_wasm_writer, "wasm > writer", {
             qb_assert(wasm_contains(nested_module.cpp, "case 0: return \"Number\";"))
             qb_assert(wasm_contains(nested_module.cpp, "case 1: return \"Flag\";"))
             qb_assert(wasm_contains(nested_module.cpp, "nlang::Number* nlang_value_as_number(const nlang::Value& node) {"))
+            // the cases it is bound by are those of the rules it builds, not the
+            // ruleset it names: there is no accessor of `ValueDef` to hand out
+            qb_assert(wasm_contains(nested_module.cpp, ".function(\"asNumber\", &nlang_value_as_number, allow_raw_pointers())"))
+            qb_assert(!wasm_contains(nested_module.cpp, "asValueDef"))
             qb_assert(wasm_contains(nested_module.ts, "kind(): \"Number\" | \"Flag\" | \"\";"))
             qb_assert(wasm_contains(nested_module.ts, "asNumber(): Number | null;"))
+
+            // and the bindings compile against the ruleset they name
+            std::filesystem::create_directories("tmp/emscripten");
+            std::ofstream stub("tmp/emscripten/bind.h");
+            stub << EMSCRIPTEN_BIND_STUB;
+            stub.close();
+
+            bundle_runtime("tmp/", "tmp/", semantics::max_ast_path_terms(*nested_semantics.schema), semantics::max_selector_terms(*nested_semantics.schema));
+            bundle("nlang", nested_syntax, &nested_semantics, "tmp/", "tmp/");
+
+            std::ofstream cpp("tmp/wasm_nested.cpp");
+            cpp << nested_module.cpp;
+            cpp.close();
+
+            auto compiled = raymii::Command::exec("g++ -std=c++20 -Itmp -Iinclude tmp/wasm_nested.cpp -fsyntax-only");
+            qb_assert(compiled.exitstatus == 0)
 
             delete nested_syntax.schema;
             delete nested_semantics.schema;
