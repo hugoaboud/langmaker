@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <new>
 #include <vector>
 #include <list>
 #include <string>
@@ -17,6 +18,9 @@ namespace PEG {
     // Charmap: A list of character ranges
     typedef std::vector<std::pair<uint8_t, uint8_t>> charmap_t;
 
+    struct Term;
+    typedef std::pair<std::string, std::vector<Term>> macro_t;
+
     struct Term {
 
         const enum Type {
@@ -24,17 +28,28 @@ namespace PEG {
             CHARMAP,
             IDENTIFIER,
             GROUP,
+            GROUP_MACRO,
             CHOICE,
             MACRO
         } type;
 
         const union Content {
-            const bool empty;
-            const std::string str;
-            const charmap_t charmap;
-            const std::vector<Term> children;
+            std::string str;
+            charmap_t charmap;
+            std::vector<Term> children;
+            macro_t macro;
 
             ~Content() noexcept {}
+            Content(const Content&) = delete;
+
+            Content() noexcept {}
+            Content(const std::string& str) : str(str) {}
+            Content(const charmap_t& charmap) : charmap(charmap) {}
+            
+            Content(const std::vector<Term>& children);
+            Content(const macro_t& macro);
+            Content(const Type type, const Content& other);
+
         } content;
 
         const enum struct Predicate {
@@ -51,10 +66,11 @@ namespace PEG {
         } modifier;
 
         private:
-        
+
+            /** A term is built by its factory, which names the content the type holds. */
             Term():
                 type(CHOICE),
-                content(false),
+                content(),
                 predicate(Predicate::NONE),
                 modifier(Modifier::NONE) {}
 
@@ -75,24 +91,39 @@ namespace PEG {
                 content(children),
                 predicate(predicate),
                 modifier(modifier) {}
-                
+
+            Term(Type type, const macro_t& macro, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE):
+                type(type),
+                content(macro),
+                predicate(predicate),
+                modifier(modifier) {}
+
+        public:
+
+            /** Terms are copied by the rules and grammars that hold them. */
+            Term(const Term& other):
+                type(other.type),
+                content(other.type, other.content),
+                predicate(other.predicate),
+                modifier(other.modifier) {}
+
+            /** Destroys the content the type names, the only member that was built. */
             ~Term() {
                 switch (type) {
                     case LITERAL: content.str.~basic_string<char>(); break;
                     case CHARMAP: content.charmap.~charmap_t(); break;
                     case IDENTIFIER: content.str.~basic_string<char>(); break;
-                    case GROUP: content.str.~basic_string<char>(); break;
+                    case GROUP: content.children.~vector<Term>(); break;
+                    case GROUP_MACRO: content.children.~vector<Term>(); break;
                     case CHOICE: break;
-                    case MACRO: content.str.~basic_string<char>(); break;
+                    case MACRO: content.macro.~macro_t(); break;
                 }
             }
-        
-        public:
 
             static Term literal(const std::string& content, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE) {
                 return Term(LITERAL, content, predicate, modifier);
             }
-            
+
             static Term charmap(const charmap_t& charmap, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE) {
                 return Term(CHARMAP, charmap, predicate, modifier);
             }
@@ -105,14 +136,45 @@ namespace PEG {
                 return Term(GROUP, children, predicate, modifier);
             }
 
+            static Term group_macro(const std::vector<Term>& children, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE) {
+                return Term(GROUP_MACRO, children, predicate, modifier);
+            }
+
             static Term choice() {
                 return Term();
             }
 
-            static Term macro(const std::string& content, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE) {
-                return Term(IDENTIFIER, content, predicate, modifier);
+            static Term macro(macro_t& macro, const Predicate predicate = Predicate::NONE, const Modifier modifier = Modifier::NONE) {
+                return Term(MACRO, macro, predicate, modifier);
             }
     };
+
+    // Content constructors which depend on "Term"
+
+    inline Term::Content::Content(const std::vector<Term>& children) : children(children) {}
+    inline Term::Content::Content(const macro_t& macro) : macro(macro) {}
+    inline Term::Content::Content(const Term::Type type, const Term::Content& other) : Content() {
+        switch (type) {
+            case Term::LITERAL:
+            case Term::IDENTIFIER:
+                new (&str) std::string(other.str);
+                break;
+            case Term::MACRO:
+                new (&macro) macro_t(other.macro);
+                break;
+            case Term::CHARMAP:
+                new (&charmap) charmap_t(other.charmap);
+                break;
+            case Term::GROUP:
+                new (&children) std::vector<Term>(other.children);
+                break;
+            case Term::GROUP_MACRO:
+                new (&children) std::vector<Term>(other.children);
+                break;
+            case Term::CHOICE:
+                break;
+        }
+    }
 
     struct Rule {
         std::string name;

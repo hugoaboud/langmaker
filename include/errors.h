@@ -8,14 +8,14 @@ namespace err {
         
         enum Code : uint8_t {
             OK = 0x00,
-            PEG_UNEXPECTED_EOF,
-            PEG_UNEXPECTED_EOL,
-            PEG_EMPTY_RULE,
-            PEG_EMPTY_LITERAL,
-            PEG_EMPTY_CHARMAP,
-            PEG_INVALID_SYNTAX,
-            PEG_NO_GRAMMAR_RULE,
-            PEG_UNKNOWN_RULE,
+            UNEXPECTED_EOF,
+            UNEXPECTED_EOL,
+            EMPTY_RULE,
+            EMPTY_LITERAL,
+            EMPTY_CHARMAP,
+            INVALID_SYNTAX,
+            NO_GRAMMAR_RULE,
+            UNKNOWN_RULE,
             COUNT
         };
 
