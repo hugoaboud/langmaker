@@ -257,7 +257,7 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "inline Word* parse(const CST::Node& cst, const std::string& input = \"\") {"))
+                qb_assert(holds(code, "inline Word* build(const CST::Node& cst, const std::string& input = \"\") {"))
                 qb_assert(holds(code, "return build_Word(cst, input);"))
             })
 

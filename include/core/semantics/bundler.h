@@ -707,7 +707,7 @@ namespace langmaker::semantics {
         body << "namespace " << name << " {\n\n";
         body << writer.out.str();
         body << "    /** The ast of a document, built out of the cst of it. */\n";
-        body << "    inline " << grammar.root->name << "* parse(const CST::Node& cst, const std::string& input = \"\") {\n";
+        body << "    inline " << grammar.root->name << "* build(const CST::Node& cst, const std::string& input = \"\") {\n";
         body << "        return build_" << grammar.root->name << "(cst, input);\n";
         body << "    }\n";
         body << "}\n";

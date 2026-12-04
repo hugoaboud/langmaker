@@ -9,17 +9,17 @@ project (langmaker)
 # `include/langs/peg.h` and `include/langs/gsf.h`
 # The parsers of the languages langmaker is based on, written by langmaker
 
-add_executable(langmaker_boot src/boot.cpp)
+add_executable(boot src/boot.cpp)
 
-target_include_directories(langmaker_boot
+target_include_directories(boot
     PRIVATE ${PROJECT_SOURCE_DIR}/include
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
 )
 
 add_custom_target(lang_headers
-    COMMAND langmaker_boot
+    COMMAND boot
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    DEPENDS langmaker_boot
+    DEPENDS boot
     COMMENT "Writing the PEG and GSF parsers..."
 )
 
@@ -27,17 +27,17 @@ add_custom_target(lang_headers
 # The headers of a generated parser, bundled as one, and the same text as the asset a
 # language header is written with. Both are read by the build, so both are made first.
 
-add_executable(amalgamate_header src/header.cpp)
+add_executable(amalgamate src/header.cpp)
 
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/assets.cpp
-    COMMAND amalgamate_header
+    COMMAND amalgamate
         ${PROJECT_SOURCE_DIR}/include/langmaker.h
         ${PROJECT_SOURCE_DIR}/include
         ${CMAKE_BINARY_DIR}/langmaker.h
         ${CMAKE_BINARY_DIR}/assets.cpp
     DEPENDS
-        amalgamate_header
+        amalgamate
         ${PROJECT_SOURCE_DIR}/include/langmaker.h
         ${PROJECT_SOURCE_DIR}/include/errors.h
         ${PROJECT_SOURCE_DIR}/include/util/color.h
@@ -70,4 +70,15 @@ target_include_directories(test
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
 )
 
-add_dependencies(test langmaker_header lang_headers)
+add_dependencies(test lang_headers)
+
+# CLI
+
+add_executable(langmaker src/cli/main.cpp)
+
+target_include_directories(langmaker
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
+    PRIVATE ${PROJECT_SOURCE_DIR}/langs
+)
+
+add_dependencies(langmaker langmaker_header lang_headers)
