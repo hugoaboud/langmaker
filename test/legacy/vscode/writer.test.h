@@ -1,7 +1,7 @@
 #pragma once
 #include <fstream>
 #include <string>
-#include "../lib/test.h"
+#include "../test.h"
 #include "util/command.h"
 #include "vscode.h"
 

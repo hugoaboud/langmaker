@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-#include "../lib/test.h"
+#include "../test.h"
 #include "styling/nodes.h"
 #include "styling/parser.h"
 #include "semantics/parser.h"

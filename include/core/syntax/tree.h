@@ -5,8 +5,8 @@
 #include <unordered_map>
 #include <vector>
 #include "errors.h"
-#include "core/color.h"
-#include "core/json.h"
+#include "util/color.h"
+#include "util/json.h"
 
 namespace CST {
 

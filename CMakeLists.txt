@@ -51,9 +51,9 @@ add_custom_command(
         ${PROJECT_SOURCE_DIR}/include/langmaker.h
         ${PROJECT_SOURCE_DIR}/include/core/bundler.h
         ${PROJECT_SOURCE_DIR}/include/errors.h
-        ${PROJECT_SOURCE_DIR}/include/core/error.h
-        ${PROJECT_SOURCE_DIR}/include/core/json.h
-        ${PROJECT_SOURCE_DIR}/include/core/color.h
+        ${PROJECT_SOURCE_DIR}/include/util/error.h
+        ${PROJECT_SOURCE_DIR}/include/util/json.h
+        ${PROJECT_SOURCE_DIR}/include/util/color.h
     COMMENT "Amalgamating langmaker.h..."
 )
 

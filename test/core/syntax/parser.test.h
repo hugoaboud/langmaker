@@ -1,5 +1,5 @@
 #pragma once
-#include "../../lib/test.h"
+#include "../../test.h"
 
 #ifndef RUNTIME_MODE
 #define RUNTIME_MODE

@@ -1,68 +1,8 @@
 #pragma once
 
-#include "core/error.h"
+#include "util/error.h"
 
 namespace err {
-    
-    namespace PEG {
-        
-        enum Code : uint8_t {
-            OK = 0x00,
-            UNEXPECTED_EOF,
-            UNEXPECTED_EOL,
-            EMPTY_RULE,
-            EMPTY_LITERAL,
-            EMPTY_CHARMAP,
-            INVALID_SYNTAX,
-            NO_GRAMMAR_RULE,
-            UNKNOWN_RULE,
-            COUNT
-        };
-
-        inline const Template TEMPLATES[] = {
-            { "OK", "OK", 0 },
-            { "PEG_UNEXPECTED_EOF", "Unexpected end of file, the last rule is incomplete", 0 },
-            { "PEG_UNEXPECTED_EOL", "Unexpected end of line, expected a rule", 0 },
-            { "PEG_EMPTY_RULE", "Rule without terms", 0 },
-            { "PEG_EMPTY_LITERAL", "Empty literal", 0 },
-            { "PEG_EMPTY_CHARMAP", "Empty character map", 0 },
-            { "PEG_SYNTAX_ERROR", "The PEG contains invalid syntax", 0 },
-            { "PEG_NO_GRAMMAR_RULE", "Missing 'grammar' rule", 0 },
-            { "PEG_UNKNOWN_RULE", "Unknown rule '{0}' referenced by '{1}'", 2 }
-        };
-
-        ERROR_FORMAT()
-        ERROR_STRUCT()
-    }
-    
-    namespace GSF {
-        
-        enum Code : uint8_t {
-            OK = 0x00,
-            SYNTAX_ERROR,
-            INVALID_CST_RULE,
-            INVALID_CST_TERM,
-            MISSING_RULE,
-            NO_ROOT_RULE,
-            SEMANTICS_ERROR,
-            REF_WITHOUT_PROP,
-            COUNT
-        };
-
-        inline const Template TEMPLATES[] = {
-            { "OK", "OK", 0 },
-            { "GSF_SYNTAX_ERROR", "The GSF could not be parsed", 0 },
-            { "GSF_INVALID_CST_RULE", "Invalid CST rule '{0}'", 1 },
-            { "GSF_INVALID_CST_TERM", "Invalid CST term '{0}'", 1 },
-            { "GSF_MISSING_RULE", "Missing AST rule '{0}'", 1 },
-            { "GSF_NO_ROOT_RULE", "Missing root rule, mark one with [brackets]", 0 },
-            { "GSF_SEMANTICS_ERROR", "The GSF could not be built", 0 },
-            { "GSF_REF_WITHOUT_PROP", "The reference '{0}' needs a prop, as in ref<Type.prop>", 1 }
-        };
-
-        ERROR_FORMAT()
-        ERROR_STRUCT()
-    }
     
     namespace CST {
         
@@ -128,4 +68,5 @@ namespace err {
         ERROR_FORMAT()
         ERROR_STRUCT_NOPOS()
     }
+    
 }

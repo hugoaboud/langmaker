@@ -1,4 +1,4 @@
-#include "lib/test.h"
+#include "test.h"
 #include "core/syntax/compiler.test.h"
 #include "core/syntax/parser.test.h"
 #include "core/syntax/bundler.test.h"

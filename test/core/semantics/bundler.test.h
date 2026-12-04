@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "../../lib/test.h"
+#include "../../test.h"
 #include "core/bundler.h"
 #include "core/semantics/bundler.h"
 #include "core/semantics/compiler.h"

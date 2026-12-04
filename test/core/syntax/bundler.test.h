@@ -15,7 +15,7 @@
 #include <sstream>
 #include <string>
 
-#include "../../lib/test.h"
+#include "../../test.h"
 #include "core/bundle.h"
 #include "core/syntax/bundler.h"
 #include "core/syntax/parser.h"
