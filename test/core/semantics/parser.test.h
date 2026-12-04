@@ -1,7 +1,15 @@
 #pragma once
 #include "../../test.h"
 
+#include <deque>
+
+#ifndef RUNTIME_MODE
+#define RUNTIME_MODE
+#endif
 #include "core/semantics/parser.h"
+#include "core/syntax/tree.h"
+
+using namespace langmaker;
 
 /*
     Every feature of a semantics schema has its test here: a schema is written in C++, a
@@ -260,7 +268,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             add_child(tree, cst_node("word", 0, 3));
 
             const std::string input = "abc";
-            const semantics::res_t res = semantics::parse(schema.grammar(), tree, input);
+            const auto res = semantics::parse(schema.grammar(), tree, input);
             qb_assert(res.ok == true)
             qb_assert(res.ast != nullptr)
             qb_assert(res.ast->kind == 0)
@@ -299,7 +307,7 @@ qb_suite(semantics_parser, "semantics > parser", {
 
             CST::Node with = cst_node("Root", 0, 1);
             add_child(with, cst_node("opt", 0, 1));
-            const semantics::res_t yes = semantics::parse(grammar, with, "a");
+            const auto yes = semantics::parse(grammar, with, "a");
             qb_assert(yes.ok == true)
             {
                 AST_PROP(yes.ast, "has")
@@ -308,7 +316,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             delete yes.ast;
 
             const CST::Node without = cst_node("Root", 0, 0);
-            const semantics::res_t no = semantics::parse(grammar, without, "");
+            const auto no = semantics::parse(grammar, without, "");
             qb_assert(no.ok == true)
             {
                 AST_PROP(no.ast, "has")

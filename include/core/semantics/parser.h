@@ -2,8 +2,8 @@
 
 #include "tree.h"
 
+#include "schema.h"
 #ifdef RUNTIME_MODE
-    #include "schema.h"
     #include "core/syntax/tree.h"
 #endif
 

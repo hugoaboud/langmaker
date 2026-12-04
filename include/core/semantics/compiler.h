@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "langs/gsf.h"
+#include "gsf.h"
 
 namespace langmaker::semantics {
 
@@ -52,7 +52,7 @@ namespace langmaker::semantics {
         }
 
         /** The terms of a selector, and where they start in the list of them. */
-        uint32_t selector(const GSF::Selector& selector) {
+        uint32_t selector(const gsf::Selector& selector) {
             const uint32_t from = (uint32_t) terms.size();
             for (const auto& it : selector.terms) {
                 if (it.parent) { terms.push_back({ .kind = Term::PARENT }); continue; }
@@ -70,7 +70,7 @@ namespace langmaker::semantics {
         }
 
         /** The props of a shaper, and where they start in the list of them. */
-        uint32_t shape(const GSF::Shaper& shaper) {
+        uint32_t shape(const gsf::Shaper& shaper) {
             const uint32_t from = (uint32_t) shapes.size();
             // the places are reserved first, so a shaper inside a prop stays below it
             shapes.resize(from + shaper.props.size());
@@ -79,11 +79,11 @@ namespace langmaker::semantics {
                 const auto& [key, ref] = shaper.props[i];
                 Shape out = { .key = hold(key) };
                 if (ref.index() == 0) {
-                    out.from = selector(std::get<GSF::Selector>(ref));
+                    out.from = selector(std::get<gsf::Selector>(ref));
                     out.to = (uint32_t) terms.size();
                 }
                 else {
-                    out.from = shape(*std::get<std::shared_ptr<GSF::Shaper>>(ref));
+                    out.from = shape(*std::get<std::shared_ptr<gsf::Shaper>>(ref));
                     out.to = (uint32_t) shapes.size();
                     out.nested = true;
                 }
@@ -99,44 +99,44 @@ namespace langmaker::semantics {
             return from;
         }
 
-        Transform transform(const GSF::Transform& transform) {
+        Transform transform(const gsf::Transform& transform) {
             switch (transform.index()) {
                 case 0: {
-                    const auto& it = std::get<GSF::TextOfTransform>(transform);
+                    const auto& it = std::get<gsf::TextOfTransform>(transform);
                     return { .kind = Transform::TEXT_OF, .from = selector(it.selector), .to = (uint32_t) terms.size() };
                 }
                 case 1: {
-                    const auto& it = std::get<GSF::ValueOfTransform>(transform);
+                    const auto& it = std::get<gsf::ValueOfTransform>(transform);
                     return { .kind = Transform::VALUE_OF, .from = selector(it.selector), .to = (uint32_t) terms.size() };
                 }
                 case 2: {
-                    const auto& it = std::get<GSF::ExistsTransform>(transform);
+                    const auto& it = std::get<gsf::ExistsTransform>(transform);
                     return { .kind = Transform::EXISTS, .from = selector(it.selector), .to = (uint32_t) terms.size() };
                 }
                 case 3: {
-                    const auto& it = std::get<GSF::ChoiceTransform>(transform);
+                    const auto& it = std::get<gsf::ChoiceTransform>(transform);
                     return { .kind = Transform::CHOICE, .from = shape(it.shaper), .to = (uint32_t) shapes.size(), .nested = true };
                 }
                 case 4: {
                     // the rule it names, and the cst node it builds the node of it from
-                    const auto& it = std::get<GSF::RuleTransform>(transform);
+                    const auto& it = std::get<gsf::RuleTransform>(transform);
                     Transform out;
                     out.kind = Transform::RULE;
                     out.name_from = names_of({ it.rule });
                     out.name_to = (uint32_t) names.size();
                     if (it.cst_ref.index() == 0) {
-                        out.from = selector(std::get<GSF::Selector>(it.cst_ref));
+                        out.from = selector(std::get<gsf::Selector>(it.cst_ref));
                         out.to = (uint32_t) terms.size();
                         return out;
                     }
-                    out.from = shape(*std::get<std::shared_ptr<GSF::Shaper>>(it.cst_ref));
+                    out.from = shape(*std::get<std::shared_ptr<gsf::Shaper>>(it.cst_ref));
                     out.to = (uint32_t) shapes.size();
                     out.nested = true;
                     return out;
                 }
                 case 5: {
                     // the path of the reference, and the text it is written with
-                    const auto& it = std::get<GSF::RefTransform>(transform);
+                    const auto& it = std::get<gsf::RefTransform>(transform);
                     Transform out;
                     out.kind = Transform::REF;
                     out.name_from = names_of(it.path);
@@ -149,11 +149,11 @@ namespace langmaker::semantics {
             return {};
         }
 
-        Prop prop(const std::string& key, const GSF::Prop& prop) {
+        Prop prop(const std::string& key, const gsf::Prop& prop) {
             Prop out;
             out.key = hold(key);
-            out.cardinality = prop.cardinality == GSF::Prop::LIST ? Prop::LIST
-                : prop.cardinality == GSF::Prop::MAP ? Prop::MAP
+            out.cardinality = prop.cardinality == gsf::Prop::LIST ? Prop::LIST
+                : prop.cardinality == gsf::Prop::MAP ? Prop::MAP
                 : Prop::SINGLE;
             out.optional = prop.optional;
 
@@ -170,7 +170,7 @@ namespace langmaker::semantics {
         }
 
         /** A rule, and where its props start in the list of them. */
-        uint32_t rule(const GSF::Rule& rule) {
+        uint32_t rule(const gsf::Rule& rule) {
             const uint32_t from = (uint32_t) props.size();
             for (const auto& [key, one] : rule.props) props.push_back(prop(key, one));
             rules.push_back({ .name = hold(rule.name), .from = from, .to = (uint32_t) props.size() });
@@ -178,7 +178,7 @@ namespace langmaker::semantics {
         }
 
         /** A ruleset, and where its cases start in the list of them. */
-        uint32_t ruleset(const GSF::Ruleset& ruleset) {
+        uint32_t ruleset(const gsf::Ruleset& ruleset) {
             const uint32_t from = (uint32_t) cases.size();
             for (const auto& it : ruleset.rules) {
                 Case item = {};
@@ -194,13 +194,13 @@ namespace langmaker::semantics {
         }
 
         /** Compiles every rule, every ruleset, and the props and terms they hold. */
-        Grammar compile(const GSF::Grammar& grammar) {
+        Grammar compile(const gsf::Grammar& grammar) {
             names.push_back("");
             texts.push_back("");
 
             for (const auto& item : grammar.rules) {
-                if (item.index() == 0) rule(std::get<GSF::Rule>(item));
-                else ruleset(std::get<GSF::Ruleset>(item));
+                if (item.index() == 0) rule(std::get<gsf::Rule>(item));
+                else ruleset(std::get<gsf::Ruleset>(item));
             }
 
             const uint32_t root = grammar.root.has_value() ? rule(*grammar.root) : 0xFFFFFFFF;
@@ -226,9 +226,9 @@ namespace langmaker::semantics {
 
         Compiler compiler;
         Grammar grammar = {};
-        GSF::Grammar gsf = {};
+        gsf::Grammar gsf = {};
 
-        Compiled(GSF::Grammar read): gsf(std::move(read)) {
+        Compiled(gsf::Grammar read): gsf(std::move(read)) {
             this->grammar = compiler.compile(this->gsf);
         }
 
@@ -239,7 +239,7 @@ namespace langmaker::semantics {
     };
 
     /** Compiles the ast of a gsf document into the tables a parser reads it by. */
-    inline Compiled compile(GSF::Grammar grammar) {
+    inline Compiled compile(gsf::Grammar grammar) {
         return Compiled(std::move(grammar));
     }
 }
