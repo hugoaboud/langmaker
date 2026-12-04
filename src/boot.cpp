@@ -101,6 +101,18 @@ namespace {
         return "";
     }
 
+    /** The text of every literal a node holds, in the order they are written. */
+    std::vector<std::string> literals(const CST::Node& node, const std::string& input) {
+        std::vector<std::string> out = {};
+        for (const auto& it : node.children) {
+            if (it.kind == CST::Node::Kind::LITERAL) out.push_back(it.text(input));
+            else if (it.kind == CST::Node::Kind::GROUP) {
+                for (std::string& one : literals(it, input)) out.push_back(one);
+            }
+        }
+        return out;
+    }
+
     /** The text of the one name a node holds. */
     std::string name_of(const CST::Node& node, const std::string& input) {
         const CST::Node* name = find(node, "name");
@@ -415,11 +427,24 @@ namespace smt_transform {
         }
     };
 
+    /** The steps of a selector, at any depth: a step is written inside the selector of a
+        cst, and a cst of a shaper entry is written inside the group of the entry. */
+    void steps_of(const CST::Node& node, Nodes& out) {
+        for (const auto& it : node.children) {
+            if (it.kind == CST::Node::Kind::RULE && it.rule == "step") { out.push_back(&it); continue; }
+            if (it.kind == CST::Node::Kind::LITERAL) continue;
+            steps_of(it, out);
+        }
+    }
+
     /** The tables of a selector: a step holds the rule it reads, and its occurrence. */
     uint32_t selector(Tables& tables, const CST::Node& node, const std::string& input) {
         std::vector<semantics::Term> steps = {};
 
-        for (const CST::Node* one : of(node, "step")) {
+        Nodes found_steps = {};
+        steps_of(node, found_steps);
+
+        for (const CST::Node* one : found_steps) {
             // `^` steps to the parent of the node the step before it read
             if (literal_of(*one, input) == "^") {
                 steps.push_back({ .kind = semantics::Term::PARENT });
@@ -448,9 +473,14 @@ namespace smt_transform {
         for (const CST::Node& one : node.children) {
             if (one.kind != CST::Node::Kind::GROUP) continue;
 
+            // an entry of a shaper is a name and the cst it reads, which is one of a
+            // selector, or of the branches of a shaper written inside it
             const CST::Node* name = find(one, "name");
-            const CST::Node* held = find(one, "shaper") != nullptr ? find(one, "shaper") : find(one, "selector");
-            if (name == nullptr || held == nullptr) continue;
+            const CST::Node* cst = find(one, "cst");
+            if (name == nullptr || cst == nullptr) continue;
+
+            const CST::Node* held = find(*cst, "shaper") != nullptr ? find(*cst, "shaper") : find(*cst, "selector");
+            if (held == nullptr) continue;
 
             semantics::Shape shape = {};
             shape.key = tables.hold(name->text(input));
@@ -565,16 +595,12 @@ namespace smt_transform {
         semantics::Prop out = {};
         out.key = tables.hold(name_of(node, input));
 
-        // `name[]` holds a list, `name{}` a map, and `name?` is not required
-        for (const CST::Node& one : node.children) {
-            if (one.kind != CST::Node::Kind::GROUP) continue;
-            for (const CST::Node& held : one.children) {
-                if (held.kind != CST::Node::Kind::LITERAL) continue;
-                const std::string text = held.text(input);
-                if (text == "[") out.cardinality = semantics::Prop::LIST;
-                if (text == "{") out.cardinality = semantics::Prop::MAP;
-                if (text == "?") out.optional = true;
-            }
+        // `name[]` holds a list, `name{}` a map, and `name?` is not required: the brackets
+        // are written in a group of their own, and the question mark stands after it
+        for (const std::string& text : literals(node, input)) {
+            if (text == "[") out.cardinality = semantics::Prop::LIST;
+            if (text == "{") out.cardinality = semantics::Prop::MAP;
+            if (text == "?") out.optional = true;
         }
 
         out.from = (uint32_t) tables.transforms.size();

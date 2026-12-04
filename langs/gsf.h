@@ -345,7 +345,23 @@ namespace gsf {
     /** The rule `Transform` of the gsf. */
     struct Transform : Node {
 
-        AST::Data kind = {};
+        /** The branch of a cst node a `kind` names: */
+        enum class Kind : uint8_t {
+            OP = 0x00,
+            NODE,
+            REFERENCE,
+        };
+
+        static const char* kind_str(Kind value) {
+            switch (value) {
+                case Kind::OP: return "op";
+                case Kind::NODE: return "node";
+                case Kind::REFERENCE: return "reference";
+            }
+            return "";
+        }
+
+        Kind kind = {};
         AST::Data selector = {};
         AST::Data name = {};
         AST::Data reference = {};
@@ -552,13 +568,7 @@ namespace gsf {
             for (uint16_t i = 0; i < depth; i++) ss << " ";
             ss << "Transform" << " [" << this->start << ":" << this->end << "]\n";
             for (uint16_t i = 0; i < depth + 1; i++) ss << " ";
-            ss << "kind" << ": ";
-            switch (this->kind.kind) {
-                case AST::Data::NUMBER: ss << this->kind.value.number; break;
-                case AST::Data::BOOLEAN: ss << (this->kind.value.boolean ? "true" : "false"); break;
-                default: ss << '"' << this->kind.text(file) << '"'; break;
-            }
-            ss << "\n";
+            ss << "kind" << ": " << Transform::kind_str(this->kind) << "\n";
             for (uint16_t i = 0; i < depth + 1; i++) ss << " ";
             ss << "selector" << ": ";
             switch (this->selector.kind) {
@@ -594,7 +604,7 @@ namespace gsf {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "kind" << "\":";
-            ss << '"' << json_escape(this->kind.text(file)) << '"';
+            ss << '"' << Transform::kind_str(this->kind) << '"';
             ss << "," << "selector" << "\":";
             ss << '"' << json_escape(this->selector.text(file)) << '"';
             ss << "," << "name" << "\":";
@@ -610,18 +620,21 @@ namespace gsf {
         using Nodes = std::vector<const CST::Node*>;
 
         /** The nodes which are the rule, the n-th of them when one is named. */
+        void by_rule_in(Nodes& out, const CST::Node& node, const char* rule, const uint16_t index) {
+            uint16_t occurrence = index;
+            for (const auto& it : node.children) {
+                if (it.kind == CST::Node::Kind::GROUP && it.rule != rule) { by_rule_in(out, it, rule, index); continue; }
+                if (it.rule != rule) continue;
+                if (index == 0) { out.push_back(&it); continue; }
+                if (occurrence-- > 0) continue;
+                out.push_back(&it);
+                break;
+            }
+        }
+
         Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {
             Nodes out = {};
-            for (const auto* node : from) {
-                uint16_t occurrence = index;
-                for (const auto& it : node->children) {
-                    if (it.rule != rule) continue;
-                    if (index == 0) { out.push_back(&it); continue; }
-                    if (occurrence-- > 0) continue;
-                    out.push_back(&it);
-                    break;
-                }
-            }
+            for (const auto* node : from) by_rule_in(out, *node, rule, index);
             return out;
         }
 
@@ -739,7 +752,6 @@ namespace gsf {
                     out->root = node;
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "Grammar", "root" } });
             }
 
             return out;
@@ -876,6 +888,30 @@ namespace gsf {
             // Transform.kind
             {
                 bool filled = false;
+                if (!filled) {
+                    Nodes found = { &cst };
+                    found = by_rule(found, "op", 0);
+                    if (!found.empty()) {
+                        out->kind = Transform::Kind::OP;
+                        filled = true;
+                    }
+                }
+                if (!filled) {
+                    Nodes found = { &cst };
+                    found = by_rule(found, "node", 0);
+                    if (!found.empty()) {
+                        out->kind = Transform::Kind::NODE;
+                        filled = true;
+                    }
+                }
+                if (!filled) {
+                    Nodes found = { &cst };
+                    found = by_rule(found, "reference", 0);
+                    if (!found.empty()) {
+                        out->kind = Transform::Kind::REFERENCE;
+                        filled = true;
+                    }
+                }
                 if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "Transform", "kind" } });
             }
 

@@ -1,13 +1,36 @@
 // The semantics of a PEG document: the grammar the cst of it holds.
 
 [Grammar]:
-  rules[] = #Rule(rule)
+  rules[] = #Definition(rule)
 
-Rule:
+// A rule of the grammar: what it is called, and the terms it reads
+Definition:
   name = text_of(name)
   is_macro = exists(predicate)
   terms[] = #Term(alternatives.sequence.term)
 
+// The content of a term: the node of the cst a term of the notation holds, which is one
+// of a literal, a charmap, a macro call, or a rule written by name
+Content<
+  Literal: literal
+  Charmap: charmap
+  Macro: macro
+  Rule: name
+>
+
+Literal:
+  value = text_of()
+
+Charmap:
+  value = text_of()
+
+Macro:
+  name = text_of(macro.name)
+
+Rule:
+  name = text_of(name)
+
+// A term of the grammar: what it is, what it reads, and what it holds
 Term:
   kind = choice({
     literal: literal
@@ -16,10 +39,20 @@ Term:
     macro: macro
     rule: name
   })
-  literal = text_of(literal)
-  charmap = text_of(charmap)
-  predicate = text_of(predicate)
-  modifier = text_of(modifier)
-  terms[] = #Term(group.alternatives.sequence.term)
-  macro = text_of(macro.name)
-  rule = text_of(name)
+  // a term is read before by nothing, or by one of the two predicates, and after by
+  // nothing, or by one of the three modifiers: a branch which reads no node of the cst is
+  // the one a term with neither of them holds
+  predicate? = choice({
+    none: absent
+    and: predicate.and
+    not: predicate.not
+  })
+  modifier? = choice({
+    none: absent
+    optional: modifier.optional
+    zero_or_n: modifier.zero_or_n
+    one_or_n: modifier.one_or_n
+  })
+  content = #Content()
+  // a term holds the terms of a group written inside it, and nothing else
+  terms[]? = #Term(group.alternatives.sequence.term)

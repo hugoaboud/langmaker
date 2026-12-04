@@ -60,6 +60,42 @@ namespace langmaker::semantics {
                 return transform == nullptr || transform->kind != Transform::RULE;
             }
 
+            /** The first transform of a prop, when it names the branch the cst node is of. */
+            const Transform* choice_of(const Prop& prop) const {
+                const Transform* transform = this->first(prop);
+                return transform != nullptr && transform->kind == Transform::CHOICE ? transform : nullptr;
+            }
+
+            /** The enum a choice prop is held by, named after the prop it fills: `kind`, `Kind`. */
+            std::string enum_of(const Prop& prop) const {
+                std::string name = prop.key;
+                if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') name[0] = (char) (name[0] - 32);
+                return name;
+            }
+
+            /** The name of a branch as C++ code writes it: in capitals, which no keyword of
+                the language is, so `and` and `not` are the members `AND` and `NOT`. */
+            static std::string enumerator(const char* key) {
+                std::string out = "";
+                for (const char* ch = key; *ch != '\0'; ch++) {
+                    const char held = *ch;
+                    if (held >= 'a' && held <= 'z') out += (char) (held - 32);
+                    else if ((held >= 'A' && held <= 'Z') || (held >= '0' && held <= '9')) out += held;
+                    else out += '_';
+                }
+                return out;
+            }
+
+            /** The branches of a choice, in the order the gsf writes them. */
+            std::vector<const Shape*> branches(const Transform& choice) const {
+                std::vector<const Shape*> out = {};
+                for (uint32_t at = choice.from; at < choice.to; at++) {
+                    if (this->grammar.shapes[at].nested) continue;
+                    out.push_back(&this->grammar.shapes[at]);
+                }
+                return out;
+            }
+
             /** The rule a transform builds, which is null when it builds the case of a ruleset. */
             const char* built(const Transform& transform) const {
                 if (transform.name_to <= transform.name_from) return "Node";
@@ -69,6 +105,8 @@ namespace langmaker::semantics {
 
             /** The type of the member a prop is held by. */
             std::string type_of(const Prop& prop) const {
+                if (this->choice_of(prop) != nullptr) return this->enum_of(prop);
+
                 const Transform* transform = this->first(prop);
                 const bool nodes = !this->value(prop);
                 const std::string held = nodes ? std::string(this->built(*transform)) + "*" : "AST::Data";
@@ -110,6 +148,7 @@ namespace langmaker::semantics {
 
                     for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
                         const Prop& prop = this->grammar.props[prop_at];
+                        this->choice(prop);
                         out << "        " << this->type_of(prop) << ' ' << prop.key << " = {};\n";
                     }
                     if (rule.to > rule.from) out << "\n";
@@ -117,6 +156,32 @@ namespace langmaker::semantics {
                     this->methods(rule);
                     out << "    };\n\n";
                 }
+            }
+
+            /** The enum a choice prop is held by, written above the member of it. */
+            void choice(const Prop& prop) {
+                const Transform* choice = this->choice_of(prop);
+                if (choice == nullptr) return;
+
+                const std::string type = this->enum_of(prop);
+                const std::vector<const Shape*> held = this->branches(*choice);
+
+                out << "        /** The branch of a cst node a `" << prop.key << "` names: */\n";
+                out << "        enum class " << type << " : uint8_t {\n";
+                for (size_t at = 0; at < held.size(); at++) {
+                    out << "            " << enumerator(held[at]->key) << (at == 0 ? " = 0x00" : "") << ",\n";
+                }
+                out << "        };\n\n";
+
+                // the name of a branch is the one the gsf writes, which is what prints
+                out << "        static const char* " << prop.key << "_str(" << type << " value) {\n";
+                out << "            switch (value) {\n";
+                for (const Shape* one : held) {
+                    out << "                case " << type << "::" << enumerator(one->key) << ": return " << quoted(one->key) << ";\n";
+                }
+                out << "            }\n";
+                out << "            return \"\";\n";
+                out << "        }\n\n";
             }
 
             /** What a node of the ast says of itself, and what it holds: written below it. */
@@ -158,7 +223,7 @@ namespace langmaker::semantics {
                 out << "            for (uint16_t i = 0; i < depth; i++) ss << \" \";\n";
                 out << "            ss << " << quoted(rule.name) << " << \" [\" << this->start << \":\" << this->end << \"]\\n\";\n";
                 for (uint32_t at = rule.from; at < rule.to; at++) {
-                    this->print(this->grammar.props[at]);
+                    this->print(rule.name, this->grammar.props[at]);
                 }
                 out << "            for (const auto& it : this->errors) ss << it.code_str() << \": \" << it.message() << \"\\n\";\n";
                 out << "            return ss.str();\n";
@@ -173,7 +238,7 @@ namespace langmaker::semantics {
                     out << "            ss << \",\\\"props\\\":{\";\n";
                     bool first = true;
                     for (uint32_t at = rule.from; at < rule.to; at++) {
-                        this->json(this->grammar.props[at], first);
+                        this->json(rule.name, this->grammar.props[at], first);
                         first = false;
                     }
                     out << "            ss << '}';\n";
@@ -184,8 +249,13 @@ namespace langmaker::semantics {
             }
 
             /** The line which prints a prop of a node, in the text of the tree. */
-            void print(const Prop& prop) {
+            void print(const std::string& rule, const Prop& prop) {
                 out << "            for (uint16_t i = 0; i < depth + 1; i++) ss << \" \";\n";
+
+                if (this->choice_of(prop) != nullptr) {
+                    out << "            ss << " << quoted(prop.key) << " << \": \" << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << \"\\n\";\n";
+                    return;
+                }
 
                 if (this->value(prop)) {
                     // a value prints as what it is: a text, a number, or a flag
@@ -213,8 +283,13 @@ namespace langmaker::semantics {
             }
 
             /** The line which prints a prop of a node, in the json of the tree. */
-            void json(const Prop& prop, const bool first) {
+            void json(const std::string& rule, const Prop& prop, const bool first) {
                 out << "            ss << " << (first ? "\"\"" : "\",\"") << " << " << quoted(prop.key) << " << \"\\\":\";\n";
+
+                if (this->choice_of(prop) != nullptr) {
+                    out << "            ss << '\"' << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << '\"';\n";
+                    return;
+                }
 
                 if (this->value(prop)) {
                     out << "            ss << '\"' << json_escape(this->" << prop.key << ".text(file)) << '\"';\n";
@@ -251,18 +326,23 @@ namespace langmaker::semantics {
                 out << "        using Nodes = std::vector<const CST::Node*>;\n\n";
 
                 out << "        /** The nodes which are the rule, the n-th of them when one is named. */\n";
+                // a repetition is written as a group, so the rules a selector reads are
+                // looked for inside the groups of a node as well
+                out << "        void by_rule_in(Nodes& out, const CST::Node& node, const char* rule, const uint16_t index) {\n";
+                out << "            uint16_t occurrence = index;\n";
+                out << "            for (const auto& it : node.children) {\n";
+                out << "                if (it.kind == CST::Node::Kind::GROUP && it.rule != rule) { by_rule_in(out, it, rule, index); continue; }\n";
+                out << "                if (it.rule != rule) continue;\n";
+                out << "                if (index == 0) { out.push_back(&it); continue; }\n";
+                out << "                if (occurrence-- > 0) continue;\n";
+                out << "                out.push_back(&it);\n";
+                out << "                break;\n";
+                out << "            }\n";
+                out << "        }\n\n";
+
                 out << "        Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {\n";
                 out << "            Nodes out = {};\n";
-                out << "            for (const auto* node : from) {\n";
-                out << "                uint16_t occurrence = index;\n";
-                out << "                for (const auto& it : node->children) {\n";
-                out << "                    if (it.rule != rule) continue;\n";
-                out << "                    if (index == 0) { out.push_back(&it); continue; }\n";
-                out << "                    if (occurrence-- > 0) continue;\n";
-                out << "                    out.push_back(&it);\n";
-                out << "                    break;\n";
-                out << "                }\n";
-                out << "            }\n";
+                out << "            for (const auto* node : from) by_rule_in(out, *node, rule, index);\n";
                 out << "            return out;\n";
                 out << "        }\n\n";
 
@@ -391,7 +471,7 @@ namespace langmaker::semantics {
             }
 
             /** What one transform of a prop reads, held in the member of the node. */
-            void fill_prop(const Prop& prop, const Transform& transform, const std::string& indent, const char* filled) {
+            void fill_prop(const std::string& rule, const Prop& prop, const Transform& transform, const std::string& indent, const char* filled) {
                 const std::string into = std::string("out->") + prop.key;
                 const bool single = prop.cardinality == Prop::SINGLE;
 
@@ -410,7 +490,7 @@ namespace langmaker::semantics {
                         out << indent << "if (!" << filled << ") {\n";
                         this->selector(shape.from, shape.to, indent + "    ", "found");
                         out << indent << "    if (!found.empty()) {\n";
-                        out << indent << "        " << into << " = as_name(" << quoted(shape.key) << ");\n";
+                        out << indent << "        " << into << " = " << rule << "::" << this->enum_of(prop) << "::" << enumerator(shape.key) << ";\n";
                         out << indent << "        " << filled << " = true;\n";
                         out << indent << "    }\n";
                         out << indent << "}\n";
@@ -476,11 +556,11 @@ namespace langmaker::semantics {
                     for (uint32_t one = 0; one < count; one++) {
                         const Transform& transform = this->grammar.transforms[prop.from + one];
                         if (count == 1) {
-                            this->fill_prop(prop, transform, indent + "    ", "filled");
+                            this->fill_prop(rule.name, prop, transform, indent + "    ", "filled");
                             continue;
                         }
                         out << indent << "    if (!filled) {\n";
-                        this->fill_prop(prop, transform, indent + "        ", "filled");
+                        this->fill_prop(rule.name, prop, transform, indent + "        ", "filled");
                         out << indent << "    }\n";
                     }
 
