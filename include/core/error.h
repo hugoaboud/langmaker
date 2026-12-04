@@ -34,6 +34,24 @@
         bool has_position() const { \
             return this->start != NOPOS; \
         } \
+        const std::string to_json() const { \
+            return "!![LLM] implement me!!"; \
+        } \
+    };
+
+#define ERROR_STRUCT_NOPOS() \
+    struct Error { \
+        Code code; \
+        std::vector<std::string> refs = {}; \
+        const char* code_str() const { \
+            return TEMPLATES[(size_t) code].name; \
+        } \
+        const std::string message() const { \
+            return err::format(TEMPLATES[(size_t) code], this->refs); \
+        } \
+        const std::string to_json() const { \
+            return "!![LLM] implement me!!"; \
+        } \
     };
 
 namespace err {

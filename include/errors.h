@@ -34,4 +34,27 @@ namespace err {
         ERROR_FORMAT()
         ERROR_STRUCT()
     }
+    
+    namespace CST {
+        
+        enum Code : uint8_t {
+            OK = 0x00,
+            REQUIRED_TERM,
+            PARSING_FAILED,
+            PARSING_STOPPED,
+            UNEXPECTED_TEXT,
+            COUNT
+        };
+
+        inline const Template TEMPLATES[] = {
+            { "OK", "OK", 0 },
+            { "CST_REQUIRED_TERM", "{0} is required", 1 },
+            { "CST_PARSING_FAILED", "Parsing failed", 0 },
+            { "CST_PARSING_STOPPED", "Parsing stopped here, the {0} is incomplete", 1 },
+            { "CST_UNEXPECTED_TEXT", "Unexpected text, nothing in the {0} reads it here", 1 },
+        };
+
+        ERROR_FORMAT()
+        ERROR_STRUCT_NOPOS()
+    }
 }
