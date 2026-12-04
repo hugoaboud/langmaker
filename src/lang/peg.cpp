@@ -344,9 +344,9 @@ namespace PEG {
         };
     }
 
-    const res_t parse(std::string ebnf) {
+    const res_t parse(std::string peg) {
         Grammar* grammar = new Grammar();
-        Parser parser(ebnf, *grammar);
+        Parser parser(peg, *grammar);
         parser.run();
 
         if (parser.errors.empty() && !parser.grammar.contains("grammar")) {

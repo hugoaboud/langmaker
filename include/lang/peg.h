@@ -192,6 +192,6 @@ namespace PEG {
         const std::vector<err::PEG::Error> errors;
     };
 
-    const res_t parse(std::string ebnf);
+    const res_t parse(std::string peg);
 
 }

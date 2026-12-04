@@ -32,7 +32,7 @@ namespace test {
 }
 
 #define qb_suite(FN, NAME, CODE) \
-    void test_##FN() { \
+    inline void test_##FN() { \
         std::cout << std::endl << PURPLE << "[" << NAME << "]" << NC << std::endl; \
         CODE \
     }

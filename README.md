@@ -229,8 +229,8 @@ It defines how characters will be grouped into a `Concrete Syntax Tree` (CST).
 #### Example
 
 ```ebnf
-grammar ::= animal+
-animal ::= 'cat'|'dog'
+grammar <- animal+
+animal <- 'cat'|'dog'
 ```
 
 The syntax above allows parsing the following string:
@@ -255,13 +255,13 @@ Macros allow defining meta-syntax, which parses text from production rules estab
 
 A rule can be a `macro`, by adding a `@` before it's name
 ```
-@macro ::= [a-z]+
+@macro <- [a-z]+
 ```
 
 A _macro_ still acts as a normal production rule, and can be used by other production rules.
 
 ```
-macro_decl ::= '#macro ' macro
+macro_decl <- '#macro ' macro
 ```
 
 The parser keeps a map of _macro_ nodes by rule name inside a `Context` object created before parsing starts.
@@ -272,12 +272,12 @@ When the parser reaches this rule, it attempts to match any of the previously pa
 
 For example:
 ```
-grammar ::= (verb_decl | method)+
+grammar <- (verb_decl / method)+
 
-@verb ::= [a-z]+
-verb_decl ::= '#verb ' verb [\n]
+@verb <- [a-z]+
+verb_decl <- '#verb ' verb [\n]
 
-method ::= @verb ' ' [a-z]+ [\n]
+method <- @verb ' ' [a-z]+ [\n]
 ```
 
 Which parses:
@@ -292,7 +292,7 @@ get card
 
 A _macro_ can declare parameters:
 ```
-@macro ::= '<' {'A'} [ -~] {'B'} '>'
+@macro <- '<' {'A'} [ -~] {'B'} '>'
 
 // parses: <A+B>
 ```
@@ -306,12 +306,12 @@ When a macro with parameters is _expanded_, it's arguments must be passed.
 The parser uses these arguments to fill the macros stored on the map for that rule name, and attempts to match it.
 
 ```
-grammar ::= (op_decl | expr)+
+grammar <- (op_decl / expr)+
 
-@op ::= {'A'} [ -~] {'B'}
-op_decl ::= '#op ' op [\n]
+@op <- {'A'} [ -~] {'B'}
+op_decl <- '#op ' op [\n]
 
-expr ::= @op{[a-z] [a-z]} [\n]
+expr <- @op{[a-z] [a-z]} [\n]
 ```
 
 Which parses:
@@ -324,7 +324,7 @@ a*z
 
 A macro expansion replaces the terms with the macro and it's arguments, so in the example above, the resulting CST children would be:
 ```
-expr ::= @op{[a-z] [a-z]} [\n]
+expr <- @op{[a-z] [a-z]} [\n]
 
 expr:
   0 [a-z]
@@ -422,7 +422,7 @@ Rule names start with a letter or `_` and may contain digits and `_`, e.g. `body
 A selector can also name a group the EBNF parser generates for a `( ... )` term: `rule_3` is the group node of the fourth term of rule `rule`. This is how a repeated block is reached, since groups are children of their rule and not of each other:
 
 ```
-grammar ::= (entry | eol)+
+grammar <- (entry | eol)+
 ```
 
 ```
@@ -1014,7 +1014,7 @@ ERROR: Failed parsing EBNF.
  - EBNF error code:EBNF_UNEXPECTED_EOL
  - Errors:
      mylang.ebnf:2:14 (CST) Unexpected end of line, expected a rule
-       word ::= 'abc
+       word <- 'abc
                     ^
 ```
 

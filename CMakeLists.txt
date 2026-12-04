@@ -10,9 +10,13 @@ set(PEG_SOURCES
     src/lang/peg.cpp
 )
 
+set(PARSER_SOURCES
+    src/syntax/parser.cpp
+)
+
 # Static Lib (llangmaker.a)
 
-add_library(langmaker STATIC ${PEG_SOURCES})
+add_library(langmaker STATIC ${PEG_SOURCES} ${PARSER_SOURCES})
 
 target_include_directories(langmaker
     PRIVATE ${INLINE_DIR}

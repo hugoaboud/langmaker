@@ -31,12 +31,12 @@ static std::string line_text(const std::string& def, const uint32_t pos) {
     return def.substr(start, (end == std::string::npos ? def.size() : end) - start);
 }
 
-qb_suite(lang_peg, "syntax > parser", {
+qb_suite(lang_peg, "lang : PEG", {
 
     qb_describe("Comment", {
 
         qb_test("a full line comment", {
-            auto res = PEG::parse("// comment\ngrammar <- 'a'\n");
+            auto res = PEG::parse("// comment\ngrammar <- 'a'");
             qb_assert(res.ok == true);
             qb_assert(res.grammar->size() == 1);
             qb_assert(res.grammar->begin()->first == "grammar");
@@ -44,27 +44,27 @@ qb_suite(lang_peg, "syntax > parser", {
         })
 
         qb_test("a block comment", {
-            auto res = PEG::parse("/* comment */\n");
+            auto res = PEG::parse("/* comment */");
             qb_assert(res.ok == false);
             delete res.grammar;
         })
 
         qb_test("a comment after a rule", {
-            auto res = PEG::parse("grammar <- 'a' // trailing\n");
+            auto res = PEG::parse("grammar <- 'a' // trailing");
             qb_assert(res.ok == true);
             qb_assert(res.grammar->size() == 1);
             delete res.grammar;
         })
 
         qb_test("indented comment", {
-            auto res = PEG::parse("  // indented\ngrammar <- 'a'\n");
+            auto res = PEG::parse("  // indented\ngrammar <- 'a'");
             qb_assert(res.ok == true);
             qb_assert(res.grammar->size() == 1);
             delete res.grammar;
         })
 
         qb_test("a lone slash '/' is not a comment", {
-            auto res = PEG::parse("grammar <- '/' '/' 'x'\n");
+            auto res = PEG::parse("grammar <- '/' '/' 'x'");
             qb_assert(res.ok == true);
             delete res.grammar;
         })
@@ -444,7 +444,7 @@ qb_suite(lang_peg, "syntax > parser", {
         })
 
         qb_test("grammar <- rule1\\n", {
-            auto res = PEG::parse("grammar <- rule1\n");
+            auto res = PEG::parse("grammar <- rule1");
             qb_assert(res.ok == true);
             ASSERT_RULES("grammar")
             qb_assert(res.grammar->at("grammar").terms.size() == 1)
@@ -527,7 +527,7 @@ qb_suite(lang_peg, "syntax > parser", {
         })
 
         qb_test("grammar <- @verb\n", {
-            auto res = PEG::parse("grammar <- @verb\nrule <- [a-z]+\n");
+            auto res = PEG::parse("grammar <- @verb\nrule <- [a-z]+");
             qb_assert(res.ok == true);
             ASSERT_RULES("grammar", "grammar")
             qb_assert(res.grammar->at("grammar").terms.size() == 1)
