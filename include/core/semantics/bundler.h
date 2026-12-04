@@ -257,6 +257,18 @@ namespace langmaker::semantics {
                     return;
                 }
 
+                if (this->value(prop) && prop.cardinality != Prop::SINGLE) {
+                    // a prop of many values prints each of them, as a node of many does
+                    out << "            ss << " << quoted(prop.key) << " << \": \" << this->" << prop.key << ".size() << \" values\\n\";\n";
+                    if (prop.cardinality == Prop::LIST) {
+                        out << "            for (const auto& it : this->" << prop.key << ") { for (uint16_t i = 0; i < depth + 1; i++) ss << \" \"; ss << it.text(file) << \"\\n\"; }\n";
+                    }
+                    else {
+                        out << "            for (const auto& it : this->" << prop.key << ") { for (uint16_t i = 0; i < depth + 1; i++) ss << \" \"; ss << it.first << \": \" << it.second.text(file) << \"\\n\"; }\n";
+                    }
+                    return;
+                }
+
                 if (this->value(prop)) {
                     // a value prints as what it is: a text, a number, or a flag
                     out << "            ss << " << quoted(prop.key) << " << \": \";\n";
@@ -288,6 +300,29 @@ namespace langmaker::semantics {
 
                 if (this->choice_of(prop) != nullptr) {
                     out << "            ss << '\"' << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << '\"';\n";
+                    return;
+                }
+
+                if (this->value(prop) && prop.cardinality != Prop::SINGLE) {
+                    // a prop of many values is an array of them, or an object keyed by them
+                    if (prop.cardinality == Prop::LIST) {
+                        out << "            ss << '[';\n";
+                        out << "            for (size_t i = 0; i < this->" << prop.key << ".size(); i++) {\n";
+                        out << "                if (i > 0) ss << ',';\n";
+                        out << "                ss << '\"' << json_escape(this->" << prop.key << "[i].text(file)) << '\"';\n";
+                        out << "            }\n";
+                        out << "            ss << ']';\n";
+                    }
+                    else {
+                        out << "            ss << '{';\n";
+                        out << "            bool entry = true;\n";
+                        out << "            for (const auto& it : this->" << prop.key << ") {\n";
+                        out << "                ss << (entry ? \"\" : \",\") << '\"' << json_escape(it.first) << \"\\\":\";\n";
+                        out << "                entry = false;\n";
+                        out << "                ss << '\"' << json_escape(it.second.text(file)) << '\"';\n";
+                        out << "            }\n";
+                        out << "            ss << '}';\n";
+                    }
                     return;
                 }
 

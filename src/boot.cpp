@@ -446,20 +446,24 @@ namespace smt_transform {
 
         for (const CST::Node* one : found_steps) {
             // `^` steps to the parent of the node the step before it read
-            if (literal_of(*one, input) == "^") {
+            if (find(*one, "parent") != nullptr) {
                 steps.push_back({ .kind = semantics::Term::PARENT });
                 continue;
             }
 
-            const CST::Node* occurrence = find(*one, "number");
-            const std::string name = name_of(*one, input);
-            if (name.empty()) {
-                steps.push_back({ .kind = semantics::Term::INDEX, .index = (uint16_t) std::stoul(occurrence->text(input)) });
+            // a step of a number reads the n-th term of the node the step before it read
+            if (const CST::Node* at = find(*one, "at")) {
+                const CST::Node* number = find(*at, "number");
+                steps.push_back({ .kind = semantics::Term::INDEX, .index = number == nullptr ? (uint16_t) 0 : (uint16_t) std::stoul(number->text(input)) });
                 continue;
             }
+
+            // a step of a name reads that rule, and the occurrence of it written after the name
+            const CST::Node* named = find(*one, "named");
+            const CST::Node* occurrence = named == nullptr ? nullptr : find(*named, "number");
             steps.push_back({
                 .kind = semantics::Term::RULE,
-                .rule = tables.name_of(name),
+                .rule = tables.name_of(named == nullptr ? "" : name_of(*named, input)),
                 .index = occurrence == nullptr ? (uint16_t) 0 : (uint16_t) std::stoul(occurrence->text(input))
             });
         }
@@ -470,13 +474,11 @@ namespace smt_transform {
     uint32_t shaper(Tables& tables, const CST::Node& node, const std::string& input) {
         std::vector<semantics::Shape> props = {};
 
-        for (const CST::Node& one : node.children) {
-            if (one.kind != CST::Node::Kind::GROUP) continue;
-
-            // an entry of a shaper is a name and the cst it reads, which is one of a
-            // selector, or of the branches of a shaper written inside it
-            const CST::Node* name = find(one, "name");
-            const CST::Node* cst = find(one, "cst");
+        // an entry of a shaper is a name and the cst it reads, which is one of a selector,
+        // or of the branches of a shaper written inside it
+        for (const CST::Node* one : of(node, "entry")) {
+            const CST::Node* name = find(*one, "name");
+            const CST::Node* cst = find(*one, "cst");
             if (name == nullptr || cst == nullptr) continue;
 
             const CST::Node* held = find(*cst, "shaper") != nullptr ? find(*cst, "shaper") : find(*cst, "selector");
@@ -595,12 +597,18 @@ namespace smt_transform {
         semantics::Prop out = {};
         out.key = tables.hold(name_of(node, input));
 
-        // `name[]` holds a list, `name{}` a map, and `name?` is not required: the brackets
-        // are written in a group of their own, and the question mark stands after it
-        for (const std::string& text : literals(node, input)) {
-            if (text == "[") out.cardinality = semantics::Prop::LIST;
-            if (text == "{") out.cardinality = semantics::Prop::MAP;
-            if (text == "?") out.optional = true;
+        // `name[]` holds a list, `name{}` a map, and `name?` is not required: each of the
+        // three markers is a rule of its own in the cst of the prop
+        if (find(node, "list") != nullptr) out.cardinality = semantics::Prop::LIST;
+        out.optional = find(node, "optional") != nullptr;
+
+        // a map reads the key of each entry with the selector it is written with
+        if (const CST::Node* map = find(node, "map")) {
+            out.cardinality = semantics::Prop::MAP;
+            if (const CST::Node* key = find(*map, "selector")) {
+                out.key_from = selector(tables, *key, input);
+                out.key_to = (uint32_t) tables.terms.size();
+            }
         }
 
         out.from = (uint32_t) tables.transforms.size();
@@ -646,14 +654,15 @@ namespace smt_transform {
                 semantics::Case item = {};
                 item.name = tables.hold(name_of(*held, input));
 
-                // a case reads a node of the cst, and the node below the one it read
-                const Nodes found = of(*held, "cst");
-                if (!found.empty()) {
-                    item.cst_from = selector(tables, *found.front(), input);
+                // a case reads a node of the cst it was handed, and the node below it
+                const CST::Node* mapped = find(*held, "mapped");
+                if (const CST::Node* cst = mapped == nullptr ? nullptr : find(*mapped, "cst")) {
+                    item.cst_from = selector(tables, *cst, input);
                     item.cst_to = (uint32_t) tables.terms.size();
                 }
-                if (found.size() > 1) {
-                    item.from = selector(tables, *found.back(), input);
+                const CST::Node* read = find(*held, "read");
+                if (const CST::Node* cst = read == nullptr ? nullptr : find(*read, "cst")) {
+                    item.from = selector(tables, *cst, input);
                     item.to = (uint32_t) tables.terms.size();
                 }
                 tables.cases.push_back(item);

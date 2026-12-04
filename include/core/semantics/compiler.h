@@ -4,13 +4,20 @@
 
 #include <cstdint>
 #include <deque>
-#include <memory>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "gsf.h"
+
+/*
+    Semantics : Compiler
+
+    Reads the ast of a gsf, which the generated parser of `gsf.gsf` builds out of the cst
+    of a document, and writes the tables a parser of it reads: every term of every selector
+    and every prop of every rule takes a place in one list, so a rule, a selector and a
+    shaper are a range of them.
+*/
 
 namespace langmaker::semantics {
 
@@ -27,11 +34,6 @@ namespace langmaker::semantics {
         return true;
     }
 
-    /**
-        Compiles a gsf into the tables a parser reads it by: every term of every
-        selector and every prop of every rule takes a place in one list, so a rule, a
-        selector and a shaper are a range of them.
-    */
     struct Compiler {
 
         std::vector<Term> terms = {};
@@ -46,125 +48,174 @@ namespace langmaker::semantics {
         /** The text of the terms and of the names, kept where a growing list cannot move it. */
         std::deque<std::string> texts = {};
 
+        /** The document the ast was read of: every text of it is a place in this one. */
+        std::string input = {};
+
         const char* hold(const std::string& text) {
             texts.push_back(text);
             return texts.back().c_str();
         }
 
+        /** The text a place of the ast holds. */
+        const char* text_of(const AST::Data& data) {
+            return hold(data.text(this->input));
+        }
+
+        bool given(const AST::Data& data) const {
+            return data.end > data.start;
+        }
+
+        /** Whether a flag of the ast stands: a flag which was not written is not one. */
+        bool flag_of(const AST::Data& data) const {
+            return data.kind == AST::Data::BOOLEAN && data.value.boolean;
+        }
+
+        /** The occurrence a step names, which is the first of them when none is written. */
+        uint16_t index_of(const gsf::Step& step) const {
+            return this->given(step.index) ? (uint16_t) step.index.value.number : (uint16_t) 0;
+        }
+
         /** The terms of a selector, and where they start in the list of them. */
         uint32_t selector(const gsf::Selector& selector) {
             const uint32_t from = (uint32_t) terms.size();
-            for (const auto& it : selector.terms) {
-                if (it.parent) { terms.push_back({ .kind = Term::PARENT }); continue; }
-                if (it.rule.empty()) { terms.push_back({ .kind = Term::INDEX, .index = it.index }); continue; }
 
+            for (const gsf::Step* one : selector.steps) {
+                if (one == nullptr) continue;
+
+                if (one->kind == gsf::Step::Kind::PARENT) {
+                    terms.push_back({ .kind = Term::PARENT });
+                    continue;
+                }
+                if (one->kind == gsf::Step::Kind::INDEX) {
+                    terms.push_back({ .kind = Term::INDEX, .index = this->index_of(*one) });
+                    continue;
+                }
+
+                // `rule_3` is the group a rule writes as its fourth term, and no rule at all
                 std::string rule = "";
-                uint16_t index = it.index;
-                if (split_group(it.rule, rule, index)) {
+                uint16_t index = this->index_of(*one);
+                if (split_group(one->rule.text(this->input), rule, index)) {
                     terms.push_back({ .kind = Term::RULE, .rule = hold(rule), .index = index, .group = true });
                     continue;
                 }
-                terms.push_back({ .kind = Term::RULE, .rule = hold(it.rule), .index = it.index });
+                terms.push_back({ .kind = Term::RULE, .rule = this->text_of(one->rule), .index = index });
             }
             return from;
+        }
+
+        /** What a cst of the ast reads: the terms of a selector, or the props of a shaper. */
+        void cst_of(const gsf::Cst& cst, uint32_t& from, uint32_t& to, bool& nested) {
+            if (cst.shaper != nullptr) {
+                from = this->shape(*cst.shaper);
+                to = (uint32_t) shapes.size();
+                nested = true;
+                return;
+            }
+            if (cst.selector != nullptr) {
+                from = this->selector(*cst.selector);
+                to = (uint32_t) terms.size();
+            }
         }
 
         /** The props of a shaper, and where they start in the list of them. */
         uint32_t shape(const gsf::Shaper& shaper) {
             const uint32_t from = (uint32_t) shapes.size();
-            // the places are reserved first, so a shaper inside a prop stays below it
-            shapes.resize(from + shaper.props.size());
+            // the places are reserved first, so a shaper inside an entry stays below it
+            shapes.resize(from + shaper.entries.size());
 
-            for (size_t i = 0; i < shaper.props.size(); i++) {
-                const auto& [key, ref] = shaper.props[i];
-                Shape out = { .key = hold(key) };
-                if (ref.index() == 0) {
-                    out.from = selector(std::get<gsf::Selector>(ref));
-                    out.to = (uint32_t) terms.size();
-                }
-                else {
-                    out.from = shape(*std::get<std::shared_ptr<gsf::Shaper>>(ref));
-                    out.to = (uint32_t) shapes.size();
-                    out.nested = true;
-                }
+            for (size_t i = 0; i < shaper.entries.size(); i++) {
+                const gsf::Entry* one = shaper.entries[i];
+                if (one == nullptr) continue;
+
+                Shape out = { .key = this->text_of(one->key) };
+                if (one->cst != nullptr) this->cst_of(*one->cst, out.from, out.to, out.nested);
                 shapes[from + i] = out;
             }
             return from;
         }
 
         /** The names of a path, and where they start in the list of them. */
-        uint32_t names_of(const std::vector<std::string>& path) {
+        uint32_t names_of(const std::vector<AST::Data>& path) {
             const uint32_t from = (uint32_t) names.size();
-            for (const auto& it : path) names.push_back(hold(it));
+            for (const auto& it : path) names.push_back(this->text_of(it));
             return from;
         }
 
         Transform transform(const gsf::Transform& transform) {
-            switch (transform.index()) {
-                case 0: {
-                    const auto& it = std::get<gsf::TextOfTransform>(transform);
-                    return { .kind = Transform::TEXT_OF, .from = selector(it.selector), .to = (uint32_t) terms.size() };
-                }
-                case 1: {
-                    const auto& it = std::get<gsf::ValueOfTransform>(transform);
-                    return { .kind = Transform::VALUE_OF, .from = selector(it.selector), .to = (uint32_t) terms.size() };
-                }
-                case 2: {
-                    const auto& it = std::get<gsf::ExistsTransform>(transform);
-                    return { .kind = Transform::EXISTS, .from = selector(it.selector), .to = (uint32_t) terms.size() };
-                }
-                case 3: {
-                    const auto& it = std::get<gsf::ChoiceTransform>(transform);
-                    return { .kind = Transform::CHOICE, .from = shape(it.shaper), .to = (uint32_t) shapes.size(), .nested = true };
-                }
-                case 4: {
-                    // the rule it names, and the cst node it builds the node of it from
-                    const auto& it = std::get<gsf::RuleTransform>(transform);
-                    Transform out;
-                    out.kind = Transform::RULE;
-                    out.name_from = names_of({ it.rule });
-                    out.name_to = (uint32_t) names.size();
-                    if (it.cst_ref.index() == 0) {
-                        out.from = selector(std::get<gsf::Selector>(it.cst_ref));
-                        out.to = (uint32_t) terms.size();
-                        return out;
-                    }
-                    out.from = shape(*std::get<std::shared_ptr<gsf::Shaper>>(it.cst_ref));
-                    out.to = (uint32_t) shapes.size();
-                    out.nested = true;
+            Transform out = {};
+
+            switch (transform.kind) {
+                case gsf::Transform::Kind::TEXT_OF:
+                case gsf::Transform::Kind::VALUE_OF:
+                case gsf::Transform::Kind::EXISTS: {
+                    out.kind = transform.kind == gsf::Transform::Kind::VALUE_OF ? Transform::VALUE_OF
+                        : transform.kind == gsf::Transform::Kind::EXISTS ? Transform::EXISTS
+                        : Transform::TEXT_OF;
+                    if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
                 }
-                case 5: {
-                    // the path of the reference, and the text it is written with
-                    const auto& it = std::get<gsf::RefTransform>(transform);
-                    Transform out;
-                    out.kind = Transform::REF;
-                    out.name_from = names_of(it.path);
+                case gsf::Transform::Kind::CHOICE: {
+                    // the branches of a choice are the entries of a shaper, unless it names
+                    // one selector, which is then the one branch it holds
+                    out.kind = Transform::CHOICE;
+                    out.nested = true;
+                    if (transform.cst != nullptr && transform.cst->shaper != nullptr) {
+                        out.from = this->shape(*transform.cst->shaper);
+                        out.to = (uint32_t) shapes.size();
+                        return out;
+                    }
+
+                    Shape held = { .key = hold("value") };
+                    if (transform.cst != nullptr && transform.cst->selector != nullptr) {
+                        held.from = this->selector(*transform.cst->selector);
+                        held.to = (uint32_t) terms.size();
+                    }
+                    out.from = (uint32_t) shapes.size();
+                    shapes.push_back(held);
+                    out.to = (uint32_t) shapes.size();
+                    return out;
+                }
+                case gsf::Transform::Kind::NODE: {
+                    // the rule it builds, and the cst node it builds the node of it from
+                    out.kind = Transform::RULE;
+                    out.name_from = this->names_of({ transform.rule });
                     out.name_to = (uint32_t) names.size();
-                    out.from = selector(it.selector);
-                    out.to = (uint32_t) terms.size();
+                    if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
+                    return out;
+                }
+                case gsf::Transform::Kind::REFERENCE: {
+                    // the path of the reference, and the text it is written with
+                    out.kind = Transform::REF;
+                    out.name_from = transform.path == nullptr ? (uint32_t) names.size() : this->names_of(transform.path->names);
+                    out.name_to = (uint32_t) names.size();
+                    if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
                 }
             }
-            return {};
+            return out;
         }
 
-        Prop prop(const std::string& key, const gsf::Prop& prop) {
-            Prop out;
-            out.key = hold(key);
-            out.cardinality = prop.cardinality == gsf::Prop::LIST ? Prop::LIST
-                : prop.cardinality == gsf::Prop::MAP ? Prop::MAP
+        Prop prop(const gsf::Prop& prop) {
+            Prop out = {};
+            out.key = this->text_of(prop.key);
+            out.cardinality = prop.cardinality == gsf::Prop::Cardinality::LIST ? Prop::LIST
+                : prop.cardinality == gsf::Prop::Cardinality::MAP ? Prop::MAP
                 : Prop::SINGLE;
-            out.optional = prop.optional;
+            out.optional = this->flag_of(prop.optional);
 
             // a map reads the key of each entry with a selector of its own
-            if (prop.map_selector.has_value()) {
-                out.key_from = selector(*prop.map_selector);
+            if (prop.key_selector != nullptr) {
+                out.key_from = this->selector(*prop.key_selector);
                 out.key_to = (uint32_t) terms.size();
             }
 
             out.from = (uint32_t) transforms.size();
-            for (const auto& it : prop.variant.transforms) transforms.push_back(transform(it));
+            if (prop.variant != nullptr) {
+                for (const gsf::Transform* one : prop.variant->transforms) {
+                    if (one == nullptr) continue;
+                    transforms.push_back(this->transform(*one));
+                }
+            }
             out.to = (uint32_t) transforms.size();
             return out;
         }
@@ -172,38 +223,60 @@ namespace langmaker::semantics {
         /** A rule, and where its props start in the list of them. */
         uint32_t rule(const gsf::Rule& rule) {
             const uint32_t from = (uint32_t) props.size();
-            for (const auto& [key, one] : rule.props) props.push_back(prop(key, one));
-            rules.push_back({ .name = hold(rule.name), .from = from, .to = (uint32_t) props.size() });
+            for (const gsf::Prop* one : rule.props) {
+                if (one == nullptr) continue;
+                props.push_back(this->prop(*one));
+            }
+            rules.push_back({ .name = this->text_of(rule.name), .from = from, .to = (uint32_t) props.size() });
             return (uint32_t) rules.size() - 1;
         }
 
         /** A ruleset, and where its cases start in the list of them. */
         uint32_t ruleset(const gsf::Ruleset& ruleset) {
             const uint32_t from = (uint32_t) cases.size();
-            for (const auto& it : ruleset.rules) {
+
+            for (const gsf::Case* one : ruleset.cases) {
+                if (one == nullptr) continue;
+
                 Case item = {};
-                item.name = hold(it.name);
-                item.cst_from = selector(it.cst_selector);
-                item.cst_to = (uint32_t) terms.size();
-                item.from = selector(it.selector);
-                item.to = (uint32_t) terms.size();
+                item.name = this->text_of(one->name);
+                if (one->mapped != nullptr && one->mapped->selector != nullptr) {
+                    item.cst_from = this->selector(*one->mapped->selector);
+                    item.cst_to = (uint32_t) terms.size();
+                }
+                if (one->read != nullptr && one->read->selector != nullptr) {
+                    item.from = this->selector(*one->read->selector);
+                    item.to = (uint32_t) terms.size();
+                }
                 cases.push_back(item);
             }
-            rulesets.push_back({ .name = hold(ruleset.name), .from = from, .to = (uint32_t) cases.size() });
+            rulesets.push_back({ .name = this->text_of(ruleset.name), .from = from, .to = (uint32_t) cases.size() });
             return (uint32_t) rulesets.size() - 1;
         }
 
         /** Compiles every rule, every ruleset, and the props and terms they hold. */
         Grammar compile(const gsf::Grammar& grammar) {
+            // the first name and the first text are the ones of nothing, which a prop
+            // without a name of its own reads
             names.push_back("");
             texts.push_back("");
 
-            for (const auto& item : grammar.rules) {
-                if (item.index() == 0) rule(std::get<gsf::Rule>(item));
-                else ruleset(std::get<gsf::Ruleset>(item));
+            // the root rule of the gsf is the one written between brackets, and it is
+            // compiled after the others, as the document it reads is built from it
+            const gsf::Rule* root = nullptr;
+            for (const gsf::Rule* one : grammar.rules) {
+                if (one == nullptr) continue;
+                if (this->flag_of(one->is_root)) {
+                    if (root == nullptr) root = one;
+                    continue;
+                }
+                rule(*one);
+            }
+            for (const gsf::Ruleset* one : grammar.rulesets) {
+                if (one != nullptr) ruleset(*one);
             }
 
-            const uint32_t root = grammar.root.has_value() ? rule(*grammar.root) : 0xFFFFFFFF;
+            const uint32_t at = root == nullptr ? 0xFFFFFFFF : rule(*root);
 
             return {
                 .terms = terms.data(),
@@ -216,7 +289,7 @@ namespace langmaker::semantics {
                 .names = names.data(),
                 .rule_count = (uint32_t) rules.size(),
                 .ruleset_count = (uint32_t) rulesets.size(),
-                .root = root == 0xFFFFFFFF ? nullptr : rules.data() + root
+                .root = at == 0xFFFFFFFF ? nullptr : rules.data() + at
             };
         }
     };
@@ -226,10 +299,14 @@ namespace langmaker::semantics {
 
         Compiler compiler;
         Grammar grammar = {};
-        gsf::Grammar gsf = {};
 
-        Compiled(gsf::Grammar read): gsf(std::move(read)) {
-            this->grammar = compiler.compile(this->gsf);
+        /** The ast the gsf was written as, and the document it was read of. */
+        gsf::Grammar gsf = {};
+        std::string input = {};
+
+        Compiled(gsf::Grammar read, std::string input): gsf(read), input(std::move(input)) {
+            this->compiler.input = this->input;
+            this->grammar = this->compiler.compile(this->gsf);
         }
 
         Compiled(const Compiled&) = delete;
@@ -239,7 +316,7 @@ namespace langmaker::semantics {
     };
 
     /** Compiles the ast of a gsf document into the tables a parser reads it by. */
-    inline Compiled compile(gsf::Grammar grammar) {
-        return Compiled(std::move(grammar));
+    inline Compiled compile(gsf::Grammar grammar, std::string input) {
+        return Compiled(grammar, std::move(input));
     }
 }

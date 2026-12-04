@@ -1,28 +1,76 @@
-// The semantics of a GSF document: the gsf the cst of it holds.
+// The ast of a GSF document: every node a compiler of one reads, out of the cst of it.
 
 [Grammar]:
   rules[] = #Rule(rule)
-  root? = #Rule(ast.root)
+  rulesets[] = #Ruleset(ruleset)
 
 Rule:
-  name = text_of(ast.name)
+  name = text_of(ast.name) | text_of(ast.root.name)
+  is_root = exists(ast.root)
   props[] = #Prop(prop)
 
 Prop:
   key = text_of(name)
-  optional = exists(prop.name)
-  entries[] = #Variant(prop.variant)
+  cardinality = choice({
+    single: absent
+    list: list
+    map: map
+  })
+  optional = exists(optional)
+  key_selector? = #Selector(map.selector)
   variant = #Variant(variant)
 
 Variant:
-  transforms[] = #Transform(variant.transform)
+  transforms[] = #Transform(transform)
 
 Transform:
   kind = choice({
-    op: op
-    node: node
-    reference: reference
+    text_of: transformer.op.text_of
+    value_of: transformer.op.value_of
+    exists: transformer.op.exists
+    choice: transformer.op.choice
+    node: transformer.node
+    reference: transformer.reference
   })
-  selector = text_of(transform.cst.selector)
-  name = text_of(node.name)
-  reference = text_of(reference.path)
+  rule? = text_of(transformer.node.name)
+  path? = #Path(transformer.reference.path)
+  cst? = #Cst(cst)
+
+Cst:
+  kind = choice({
+    selector: selector
+    shaper: shaper
+  })
+  selector? = #Selector(selector)
+  shaper? = #Shaper(shaper)
+
+Selector:
+  steps[] = #Step(step)
+
+Step:
+  kind = choice({
+    parent: parent
+    index: at
+    rule: named
+  })
+  rule? = text_of(named.name)
+  index? = value_of(named.number) | value_of(at.number)
+
+Shaper:
+  entries[] = #Entry(entry)
+
+Entry:
+  key = text_of(name)
+  cst = #Cst(cst)
+
+Path:
+  names[] = text_of(name)
+
+Ruleset:
+  name = text_of(name)
+  cases[] = #Case(case)
+
+Case:
+  name = text_of(name)
+  mapped? = #Cst(mapped.cst)
+  read? = #Cst(read.cst)

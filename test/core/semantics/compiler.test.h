@@ -4,96 +4,236 @@
 #include "core/semantics/compiler.h"
 
 /*
-    Every feature of a GSF has its test here: a gsf is written in C++, compiled into the
-    tables a parser reads, and the tables are checked.
+    Every feature of a GSF has its test here: a gsf is written in C++ as the ast the parser
+    of `gsf.gsf` builds out of a document, compiled into the tables a parser reads, and the
+    tables are checked.
 */
 
 namespace semantics_compiler_test {
 
-static GSF::CSTRef cst(const GSF::Selector& selector) {
-    return GSF::CSTRef{ selector };
-}
-
-static GSF::CSTRef cst(const GSF::Shaper& shaper) {
-    return GSF::CSTRef{ std::make_shared<GSF::Shaper>(shaper) };
-}
-
-static GSF::Selector sel(const std::vector<GSF::Term>& terms) {
-    return { .terms = terms };
-}
-
-/** A term of a selector: the rule it names, the occurrence of it, or the parent. */
-static GSF::Term step(const std::string& rule, const uint8_t index = 0) {
-    return { .rule = rule, .index = index };
-}
-
-static GSF::Term step(const uint8_t index) {
-    return { .rule = "", .index = index };
-}
-
-static GSF::Term parent() {
-    return { .rule = "", .index = 0, .parent = true };
-}
-
-static GSF::Transform text_of(const GSF::Selector& selector) {
-    return GSF::Transform{ GSF::TextOfTransform{ .selector = selector } };
-}
-
-static GSF::Transform value_of(const GSF::Selector& selector) {
-    return GSF::Transform{ GSF::ValueOfTransform{ .selector = selector } };
-}
-
-static GSF::Transform exists(const GSF::Selector& selector) {
-    return GSF::Transform{ GSF::ExistsTransform{ .selector = selector } };
-}
-
-static GSF::Transform choice(const GSF::Shaper& shaper) {
-    return GSF::Transform{ GSF::ChoiceTransform{ .shaper = shaper } };
-}
-
-static GSF::Transform node_of(const std::string& rule, const GSF::CSTRef& cst_ref) {
-    return GSF::Transform{ GSF::RuleTransform{ .rule = rule, .cst_ref = cst_ref } };
-}
-
-static GSF::Transform ref(const std::vector<std::string>& path, const GSF::Selector& selector) {
-    return GSF::Transform{ GSF::RefTransform{ .path = path, .selector = selector } };
-}
-
-static GSF::Variant variant(const std::vector<GSF::Transform>& transforms) {
-    return { .transforms = transforms };
-}
-
-/** A prop of a rule: its key, what fills it, and how many times it may. */
-static GSF::Prop prop_of(
-    const std::string& key,
-    const GSF::Variant& value,
-    const GSF::Prop::Cardinality cardinality = GSF::Prop::SINGLE,
-    const bool optional = false,
-    const std::optional<GSF::Selector>& map_selector = std::nullopt
-) {
-    return {
-        .key = key,
-        .cardinality = cardinality,
-        .optional = optional,
-        .map_selector = map_selector,
-        .variant = value
+    /** The nodes a case builds, freed once the program is done with them. The base of a
+        node of an ast has no destructor to call, so each node is freed as what it is. */
+    struct Owned {
+        std::vector<std::pair<void*, void (*)(void*)>> nodes = {};
+        ~Owned() {
+            for (auto& one : this->nodes) one.second(one.first);
+        }
     };
-}
 
-static GSF::Rule rule_of(const std::string& name, const std::vector<std::pair<std::string, GSF::Prop>>& props) {
-    std::unordered_map<std::string, GSF::Prop> held = {};
-    for (const auto& it : props) held.emplace(it.first, it.second);
-    return { .name = name, .props = held };
-}
+    inline Owned& owned() {
+        static Owned held = {};
+        return held;
+    }
 
-static GSF::RulesetRule ruleset_rule_of(const std::string& name, const GSF::Selector& cst_selector, const GSF::Selector& selector) {
-    return { .name = name, .cst_selector = cst_selector, .selector = selector };
-}
+    /** Keeps a node of an ast, which is freed with the others at the end. */
+    template <typename Node>
+    Node* kept(Node* node) {
+        owned().nodes.push_back({ node, [](void* one) { delete (Node*) one; } });
+        return node;
+    }
 
-static GSF::Ruleset ruleset_of(const std::string& name, const std::vector<GSF::RulesetRule>& rules) {
-    return { .name = name, .rules = rules };
-}
+    /** The document a gsf is written in: every text of its ast is a place in it. */
+    inline std::string& source() {
+        static std::string held = "";
+        return held;
+    }
 
+    inline AST::Data text(const std::string& value) {
+        AST::Data out = {};
+        out.kind = AST::Data::STRING;
+        out.start = (uint32_t) source().size();
+        source() += value;
+        out.end = (uint32_t) source().size();
+        return out;
+    }
+
+    inline AST::Data number(const int64_t value) {
+        AST::Data out = {};
+        out.kind = AST::Data::NUMBER;
+        out.value.number = value;
+        out.start = (uint32_t) source().size();
+        source() += std::to_string(value);
+        out.end = (uint32_t) source().size();
+        return out;
+    }
+
+    inline AST::Data flag(const bool value) {
+        AST::Data out = {};
+        out.kind = AST::Data::BOOLEAN;
+        out.value.boolean = value;
+        return out;
+    }
+
+    // The steps of a selector: the rule it names, the occurrence of it, or the parent
+
+    inline gsf::Step* step(const std::string& rule, const int64_t index = 0) {
+        gsf::Step* out = kept(new gsf::Step());
+        out->kind = gsf::Step::Kind::RULE;
+        out->rule = text(rule);
+        if (index != 0) out->index = number(index);
+        return out;
+    }
+
+    inline gsf::Step* at(const int64_t index) {
+        gsf::Step* out = kept(new gsf::Step());
+        out->kind = gsf::Step::Kind::INDEX;
+        out->index = number(index);
+        return out;
+    }
+
+    inline gsf::Step* parent() {
+        gsf::Step* out = kept(new gsf::Step());
+        out->kind = gsf::Step::Kind::PARENT;
+        return out;
+    }
+
+    inline gsf::Selector* sel(const std::vector<gsf::Step*>& steps) {
+        gsf::Selector* out = kept(new gsf::Selector());
+        out->steps = steps;
+        return out;
+    }
+
+    // The cst a transform or an entry reads
+
+    inline gsf::Cst* on(const gsf::Selector* selector) {
+        gsf::Cst* out = kept(new gsf::Cst());
+        out->kind = gsf::Cst::Kind::SELECTOR;
+        out->selector = const_cast<gsf::Selector*>(selector);
+        return out;
+    }
+
+    inline gsf::Cst* on(const gsf::Shaper* shaper) {
+        gsf::Cst* out = kept(new gsf::Cst());
+        out->kind = gsf::Cst::Kind::SHAPER;
+        out->shaper = const_cast<gsf::Shaper*>(shaper);
+        return out;
+    }
+
+    inline gsf::Entry* entry(const std::string& key, const gsf::Cst* cst) {
+        gsf::Entry* out = kept(new gsf::Entry());
+        out->key = text(key);
+        out->cst = const_cast<gsf::Cst*>(cst);
+        return out;
+    }
+
+    inline gsf::Shaper* shaper(const std::vector<gsf::Entry*>& entries) {
+        gsf::Shaper* out = kept(new gsf::Shaper());
+        out->entries = entries;
+        return out;
+    }
+
+    inline gsf::Path* path(const std::vector<std::string>& names) {
+        gsf::Path* out = kept(new gsf::Path());
+        for (const auto& it : names) out->names.push_back(text(it));
+        return out;
+    }
+
+    // The transforms of a variant
+
+    inline gsf::Transform* text_of(const gsf::Selector* selector) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::TEXT_OF;
+        out->cst = on(selector);
+        return out;
+    }
+
+    inline gsf::Transform* value_of(const gsf::Selector* selector) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::VALUE_OF;
+        out->cst = on(selector);
+        return out;
+    }
+
+    inline gsf::Transform* exists(const gsf::Selector* selector) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::EXISTS;
+        out->cst = on(selector);
+        return out;
+    }
+
+    inline gsf::Transform* choice(const gsf::Shaper* shaper) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::CHOICE;
+        out->cst = on(shaper);
+        return out;
+    }
+
+    inline gsf::Transform* node_of(const std::string& rule, const gsf::Cst* cst) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::NODE;
+        out->rule = text(rule);
+        out->cst = const_cast<gsf::Cst*>(cst);
+        return out;
+    }
+
+    inline gsf::Transform* ref(const std::vector<std::string>& names, const gsf::Selector* selector) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::REFERENCE;
+        out->path = path(names);
+        out->cst = on(selector);
+        return out;
+    }
+
+    inline gsf::Variant* variant(const std::vector<gsf::Transform*>& transforms) {
+        gsf::Variant* out = kept(new gsf::Variant());
+        out->transforms = transforms;
+        return out;
+    }
+
+    // The rules of a gsf
+
+    inline gsf::Prop* prop_of(
+        const std::string& key,
+        const gsf::Variant* value,
+        const gsf::Prop::Cardinality cardinality = gsf::Prop::Cardinality::SINGLE,
+        const bool optional = false,
+        const gsf::Selector* key_selector = nullptr
+    ) {
+        gsf::Prop* out = kept(new gsf::Prop());
+        out->key = text(key);
+        out->cardinality = cardinality;
+        out->optional = flag(optional);
+        out->key_selector = const_cast<gsf::Selector*>(key_selector);
+        out->variant = const_cast<gsf::Variant*>(value);
+        return out;
+    }
+
+    inline gsf::Rule* rule_of(const std::string& name, const std::vector<gsf::Prop*>& props, const bool is_root = false) {
+        gsf::Rule* out = kept(new gsf::Rule());
+        out->name = text(name);
+        out->is_root = flag(is_root);
+        out->props = props;
+        return out;
+    }
+
+    inline gsf::Case* case_of(const std::string& name, const gsf::Cst* mapped = nullptr, const gsf::Cst* read = nullptr) {
+        gsf::Case* out = kept(new gsf::Case());
+        out->name = text(name);
+        out->mapped = const_cast<gsf::Cst*>(mapped);
+        out->read = const_cast<gsf::Cst*>(read);
+        return out;
+    }
+
+    inline gsf::Ruleset* ruleset_of(const std::string& name, const std::vector<gsf::Case*>& cases) {
+        gsf::Ruleset* out = kept(new gsf::Ruleset());
+        out->name = text(name);
+        out->cases = cases;
+        return out;
+    }
+
+    inline gsf::Grammar grammar_of(const std::vector<gsf::Rule*>& rules, const std::vector<gsf::Ruleset*>& rulesets = {}) {
+        gsf::Grammar out = {};
+        out.rules = rules;
+        out.rulesets = rulesets;
+        return out;
+    }
+
+    /** A gsf compiled, and the tables it is read by. */
+    struct Compiled {
+        semantics::Compiled held;
+        Compiled(const gsf::Grammar& gsf): held(semantics::compile(gsf, source())) {}
+        operator const semantics::Grammar&() const { return this->held; }
+    };
 }
 
 using namespace semantics_compiler_test;
@@ -136,11 +276,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
     qb_describe("Transforms", {
 
         qb_test("a text_of transform", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "text", prop_of("text", variant({ text_of(sel({ step("word") })) })) } })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("text", variant({ text_of(sel({ step("word") })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
             qb_assert(grammar.root != nullptr)
             qb_assert(grammar.rule_count == 1)
@@ -154,11 +294,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a value_of transform", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "size", prop_of("size", variant({ value_of(sel({ step((uint8_t) 2) })) })) } })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("size", variant({ value_of(sel({ at(2) })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "size")
@@ -170,11 +310,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("an exists transform", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "has", prop_of("has", variant({ exists(sel({ step("opt") })) })) } })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("has", variant({ exists(sel({ step("opt") })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "has")
@@ -185,24 +325,22 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a choice transform", {
-            const GSF::Shaper shaper = {
-                .props = {
-                    { "one", cst(sel({ step("a") })) },
-                    { "two", cst(sel({ step("b") })) }
-                }
-            };
+            const gsf::Shaper* held = shaper({
+                entry("one", on(sel({ step("a") }))),
+                entry("two", on(sel({ step("b") })))
+            });
 
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "kind", prop_of("kind", variant({ choice(shaper) })) } })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("kind", variant({ choice(held) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "kind")
             TRANSFORM_OF(prop, 0)
             TRANSFORM_IS(transform, CHOICE)
-            // the branches of the choice are the props of a shaper
+            // the branches of the choice are the entries of a shaper
             qb_assert(transform.nested == true)
             qb_assert(transform.to - transform.from == 2)
             qb_assert(std::string(grammar.shapes[transform.from].key) == "one")
@@ -210,12 +348,16 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a rule transform", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "node", prop_of("node", variant({ node_of("Word", cst(sel({ step("word") }))) })) } }),
-                .rules = { rule_of("Word", { { "text", prop_of("text", variant({ text_of(sel({ step("letter") })) })) } }) }
-            };
+            const gsf::Grammar gsf = grammar_of({
+                rule_of("Root", {
+                    prop_of("node", variant({ node_of("Word", on(sel({ step("word") }))) }))
+                }, true),
+                rule_of("Word", {
+                    prop_of("text", variant({ text_of(sel({ step("letter") })) }))
+                })
+            });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "node")
@@ -228,13 +370,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a reference transform", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "first", prop_of("first", variant({ ref({ "Word", "text" }, sel({ step((uint8_t) 1) })) })) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("first", variant({ ref({ "Word", "text" }, sel({ at(1) })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "first")
@@ -247,13 +387,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a prop read by the first of its transforms", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "value", prop_of("value", variant({ text_of(sel({ step("a") })), value_of(sel({ step("b") })) })) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("value", variant({ text_of(sel({ step("a") })), value_of(sel({ step("b") })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "value")
@@ -267,11 +405,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
     qb_describe("Props", {
 
         qb_test("a single prop", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "text", prop_of("text", variant({ text_of(sel({ step("word") })) })) } })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("text", variant({ text_of(sel({ step("word") })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "text")
@@ -280,13 +418,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a list prop", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "words", prop_of("words", variant({ text_of(sel({ step("word") })) }), GSF::Prop::LIST) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("words", variant({ text_of(sel({ step("word") })) }), gsf::Prop::Cardinality::LIST)
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "words")
@@ -294,20 +430,20 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a map prop", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "entries", prop_of(
+            const gsf::Grammar gsf = grammar_of({
+                rule_of("Root", {
+                    prop_of(
                         "entries",
-                        variant({ node_of("Entry", cst(sel({ step("entry") }))) }),
-                        GSF::Prop::MAP,
+                        variant({ node_of("Entry", on(sel({ step("entry") }))) }),
+                        gsf::Prop::Cardinality::MAP,
                         false,
                         sel({ step("key") })
-                    ) }
-                }),
-                .rules = { rule_of("Entry", {}) }
-            };
+                    )
+                }, true),
+                rule_of("Entry", {})
+            });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "entries")
@@ -320,13 +456,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("an optional prop", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "maybe", prop_of("maybe", variant({ text_of(sel({ step("word") })) }), GSF::Prop::SINGLE, true) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("maybe", variant({ text_of(sel({ step("word") })) }), gsf::Prop::Cardinality::SINGLE, true)
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "maybe")
@@ -337,13 +471,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
     qb_describe("Selectors", {
 
         qb_test("a path of terms", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "deep", prop_of("deep", variant({ text_of(sel({ step("a"), step("b", 2), parent() })) })) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("deep", variant({ text_of(sel({ step("a"), step("b", 2), parent() })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "deep")
@@ -359,13 +491,11 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a group of a rule", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "inside", prop_of("inside", variant({ text_of(sel({ step("word_3") })) })) }
-                })
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("inside", variant({ text_of(sel({ step("word_3") })) }))
+            }, true) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             PROP_OF(grammar, grammar.root, "inside")
@@ -381,12 +511,14 @@ qb_suite(semantics_compiler, "semantics > compiler", {
     qb_describe("Rules", {
 
         qb_test("the root rule of a gsf", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", { { "text", prop_of("text", variant({ text_of(sel({ step("word") })) })) } }),
-                .rules = { rule_of("Other", {}) }
-            };
+            const gsf::Grammar gsf = grammar_of({
+                rule_of("Root", {
+                    prop_of("text", variant({ text_of(sel({ step("word") })) }))
+                }, true),
+                rule_of("Other", {})
+            });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             qb_assert(grammar.root != nullptr)
@@ -398,11 +530,9 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a rule without props", {
-            GSF::Grammar gsf = {
-                .rules = { rule_of("Empty", {}) }
-            };
+            const gsf::Grammar gsf = grammar_of({ rule_of("Empty", {}) });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             qb_assert(grammar.root == nullptr)
@@ -412,21 +542,23 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a ruleset", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {
-                    { "node", prop_of("node", variant({ node_of("Shape", cst(sel({ step("shape") }))) })) }
-                }),
-                .rules = {
-                    ruleset_of("Shape", {
-                        ruleset_rule_of("Square", sel({}), sel({ step("square") })),
-                        ruleset_rule_of("Circle", sel({ step("inner") }), sel({ step("circle") }))
-                    }),
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Shape", on(sel({ step("shape") }))) }))
+                    }, true),
                     rule_of("Square", {}),
                     rule_of("Circle", {})
+                },
+                {
+                    ruleset_of("Shape", {
+                        case_of("Square", nullptr, on(sel({ step("square") }))),
+                        case_of("Circle", on(sel({ step("inner") })), on(sel({ step("circle") })))
+                    })
                 }
-            };
+            );
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
 
             qb_assert(grammar.ruleset_count == 1)
@@ -450,12 +582,13 @@ qb_suite(semantics_compiler, "semantics > compiler", {
     qb_describe("Indexes", {
 
         qb_test("a rule says the kind of the nodes it builds", {
-            GSF::Grammar gsf = {
-                .root = rule_of("Root", {}),
-                .rules = { rule_of("A", {}), rule_of("B", {}) }
-            };
+            const gsf::Grammar gsf = grammar_of({
+                rule_of("Root", {}, true),
+                rule_of("A", {}),
+                rule_of("B", {})
+            });
 
-            auto compiled = semantics::compile(gsf);
+            const Compiled compiled(gsf);
             const semantics::Grammar& grammar = compiled;
             qb_assert(grammar.rule_count == 3)
 
