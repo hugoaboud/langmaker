@@ -1,0 +1,13 @@
+name: Langmaker
+version: 1.0.0
+author: Hugo Aboud
+
+languages:
+  PEG:
+    file_ext: peg
+    syntax: peg/peg.peg
+    semantics: peg/peg.gsf
+  GSF:
+    file_ext: gsf
+    syntax: gsf/gsf.peg
+    semantics: gsf/gsf.gsf

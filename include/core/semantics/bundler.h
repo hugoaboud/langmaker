@@ -1,0 +1,594 @@
+#pragma once
+
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "core/bundler.h"
+#include "core/semantics/schema.h"
+
+/*
+    Semantics : Bundler
+
+    Writes the parser of a gsf as the code of one, containing:
+    - One struct for each rule of the schema, whose members are the props of the rule with
+      the type of what they read, forward-declared so one may hold another, and a pointer
+      where a rule holds itself. Each node says what it is, and prints itself, as
+      `core/semantics/tree.h` says a node of an ast must.
+    - The code which fills them out of the cst of a document, and the `parse` of it.
+*/
+
+namespace semantics {
+
+    namespace {
+
+        /** The text of a name, as the code of a C++ string. */
+        std::string quoted(const char* text) {
+            std::ostringstream ss;
+            ss << '"';
+            for (const char* at = text; *at != '\0'; at++) {
+                switch (*at) {
+                    case '"': ss << "\\\""; break;
+                    case '\\': ss << "\\\\"; break;
+                    case '\n': ss << "\\n"; break;
+                    case '\t': ss << "\\t"; break;
+                    case '\r': ss << "\\r"; break;
+                    default: ss << *at; break;
+                }
+            }
+            ss << '"';
+            return ss.str();
+        }
+
+        /** The ast of a schema, as the code which builds it again. */
+        struct Writer {
+
+            const Grammar& grammar;
+            std::ostringstream out = {};
+
+            Writer(const Grammar& grammar): grammar(grammar) {}
+
+            // What the schema says of a rule and of a prop
+
+            const Transform* first(const Prop& prop) const {
+                return prop.to > prop.from ? &this->grammar.transforms[prop.from] : nullptr;
+            }
+
+            /** Whether a prop holds a value read of the cst, and not a node of the ast. */
+            bool value(const Prop& prop) const {
+                const Transform* transform = this->first(prop);
+                return transform == nullptr || transform->kind != Transform::RULE;
+            }
+
+            /** The rule a transform builds, which is null when it builds the case of a ruleset. */
+            const char* built(const Transform& transform) const {
+                if (transform.name_to <= transform.name_from) return "Node";
+                const char* name = this->grammar.names[transform.name_from];
+                return this->grammar.find_rule(name) == nullptr ? "Node" : name;
+            }
+
+            /** The type of the member a prop is held by. */
+            std::string type_of(const Prop& prop) const {
+                const Transform* transform = this->first(prop);
+                const bool nodes = !this->value(prop);
+                const std::string held = nodes ? std::string(this->built(*transform)) + "*" : "AST::Data";
+
+                if (prop.cardinality == Prop::LIST) return "std::vector<" + held + ">";
+                if (prop.cardinality == Prop::MAP) return "std::unordered_map<std::string, " + held + ">";
+                return held;
+            }
+
+            // The nodes of the ast
+
+            void base() {
+                out << "    /** The base of every node of this ast. */\n";
+                out << "    struct Node : AST::node_t {\n";
+                out << "        virtual ~Node() = default;\n";
+                out << "        virtual const char* kind_str() const = 0;\n";
+                out << "        virtual void collect_errors(std::vector<err::AST::Error>& out) const = 0;\n";
+                out << "        virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;\n";
+                out << "        virtual std::string to_json(std::string file) const = 0;\n";
+                out << "    };\n\n";
+            }
+
+            /** The structs of the rules, forward declared so one may hold another. */
+            void forwards() {
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
+                    out << "    struct " << this->grammar.rules[at].name << ";\n";
+                }
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
+                    out << "    struct " << this->grammar.rulesets[at].name << ";\n";
+                }
+                out << "\n";
+            }
+
+            void rules() {
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
+                    const Rule& rule = this->grammar.rules[at];
+                    out << "    /** The rule `" << rule.name << "` of the gsf. */\n";
+                    out << "    struct " << rule.name << " : Node {\n\n";
+
+                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                        const Prop& prop = this->grammar.props[prop_at];
+                        out << "        " << this->type_of(prop) << ' ' << prop.key << " = {};\n";
+                    }
+                    if (rule.to > rule.from) out << "\n";
+
+                    this->methods(rule);
+                    out << "    };\n\n";
+                }
+            }
+
+            /** What a node of the ast says of itself, and what it holds: written below it. */
+            void methods(const Rule& rule) {
+                out << "        const char* kind_str() const override;\n\n";
+                out << "        void collect_errors(std::vector<err::AST::Error>& out) const override;\n\n";
+                out << "        std::string to_str(std::string file, uint16_t depth = 0) const override;\n\n";
+                out << "        std::string to_json(std::string file) const override;\n";
+            }
+
+            /** The methods of every node, written once all of them are declared. */
+            void bodies() {
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->body(this->grammar.rules[at]);
+            }
+
+            /** What a node of the ast says of itself, and what it holds. */
+            void body(const Rule& rule) {
+                out << "    inline const char* " << rule.name << "::kind_str() const { return " << quoted(rule.name) << "; }\n\n";
+
+                out << "    inline void " << rule.name << "::collect_errors(std::vector<err::AST::Error>& out) const {\n";
+                out << "            for (const auto& it : this->errors) out.push_back(it);\n";
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    const Prop& prop = this->grammar.props[at];
+                    if (this->value(prop)) continue;
+                    if (prop.cardinality == Prop::SINGLE) {
+                        out << "            if (this->" << prop.key << " != nullptr) this->" << prop.key << "->collect_errors(out);\n";
+                    }
+                    else if (prop.cardinality == Prop::LIST) {
+                        out << "            for (const auto* it : this->" << prop.key << ") if (it != nullptr) it->collect_errors(out);\n";
+                    }
+                    else {
+                        out << "            for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->collect_errors(out);\n";
+                    }
+                }
+                out << "        }\n\n";
+
+                out << "    inline std::string " << rule.name << "::to_str(std::string file, uint16_t depth) const {\n";
+                out << "            std::ostringstream ss;\n";
+                out << "            for (uint16_t i = 0; i < depth; i++) ss << \" \";\n";
+                out << "            ss << " << quoted(rule.name) << " << \" [\" << this->start << \":\" << this->end << \"]\\n\";\n";
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    this->print(this->grammar.props[at]);
+                }
+                out << "            for (const auto& it : this->errors) ss << it.code_str() << \": \" << it.message() << \"\\n\";\n";
+                out << "            return ss.str();\n";
+                out << "        }\n\n";
+
+                out << "    inline std::string " << rule.name << "::to_json(std::string file) const {\n";
+                out << "            std::ostringstream ss;\n";
+                out << "            ss << \"{\\\"kind\\\":\\\"\" << " << quoted(rule.name) << " << '\"';\n";
+                out << "            ss << \",\\\"start\\\":\" << this->start << \",\\\"end\\\":\" << this->end;\n";
+                out << "            ss << \",\\\"text\\\":\\\"\" << json_escape(AST::node_t::text(file)) << '\"';\n";
+                if (rule.to > rule.from) {
+                    out << "            ss << \",\\\"props\\\":{\";\n";
+                    bool first = true;
+                    for (uint32_t at = rule.from; at < rule.to; at++) {
+                        this->json(this->grammar.props[at], first);
+                        first = false;
+                    }
+                    out << "            ss << '}';\n";
+                }
+                out << "            ss << '}';\n";
+                out << "            return ss.str();\n";
+                out << "        }\n";
+            }
+
+            /** The line which prints a prop of a node, in the text of the tree. */
+            void print(const Prop& prop) {
+                out << "            for (uint16_t i = 0; i < depth + 1; i++) ss << \" \";\n";
+
+                if (this->value(prop)) {
+                    // a value prints as what it is: a text, a number, or a flag
+                    out << "            ss << " << quoted(prop.key) << " << \": \";\n";
+                    out << "            switch (this->" << prop.key << ".kind) {\n";
+                    out << "                case AST::Data::NUMBER: ss << this->" << prop.key << ".value.number; break;\n";
+                    out << "                case AST::Data::BOOLEAN: ss << (this->" << prop.key << ".value.boolean ? \"true\" : \"false\"); break;\n";
+                    out << "                default: ss << '\"' << this->" << prop.key << ".text(file) << '\"'; break;\n";
+                    out << "            }\n";
+                    out << "            ss << \"\\n\";\n";
+                    return;
+                }
+                if (prop.cardinality == Prop::SINGLE) {
+                    out << "            ss << " << quoted(prop.key) << " << \":\\n\";\n";
+                    out << "            if (this->" << prop.key << " != nullptr) ss << this->" << prop.key << "->to_str(file, depth + 1);\n";
+                    return;
+                }
+                if (prop.cardinality == Prop::LIST) {
+                    out << "            ss << " << quoted(prop.key) << " << \": \" << this->" << prop.key << ".size() << \" nodes\\n\";\n";
+                    out << "            for (const auto* it : this->" << prop.key << ") if (it != nullptr) ss << it->to_str(file, depth + 1);\n";
+                    return;
+                }
+                out << "            ss << " << quoted(prop.key) << " << \": \" << this->" << prop.key << ".size() << \" entries\\n\";\n";
+                out << "            for (const auto& it : this->" << prop.key << ") { if (it.second == nullptr) continue; ss << it.first << \":\\n\" << it.second->to_str(file, depth + 1); }\n";
+            }
+
+            /** The line which prints a prop of a node, in the json of the tree. */
+            void json(const Prop& prop, const bool first) {
+                out << "            ss << " << (first ? "\"\"" : "\",\"") << " << " << quoted(prop.key) << " << \"\\\":\";\n";
+
+                if (this->value(prop)) {
+                    out << "            ss << '\"' << json_escape(this->" << prop.key << ".text(file)) << '\"';\n";
+                    return;
+                }
+                if (prop.cardinality == Prop::SINGLE) {
+                    out << "            ss << (this->" << prop.key << " == nullptr ? \"null\" : this->" << prop.key << "->to_json(file));\n";
+                    return;
+                }
+                if (prop.cardinality == Prop::LIST) {
+                    out << "            ss << '[';\n";
+                    out << "            for (size_t i = 0; i < this->" << prop.key << ".size(); i++) {\n";
+                    out << "                if (i > 0) ss << ',';\n";
+                    out << "                ss << (this->" << prop.key << "[i] == nullptr ? \"null\" : this->" << prop.key << "[i]->to_json(file));\n";
+                    out << "            }\n";
+                    out << "            ss << ']';\n";
+                    return;
+                }
+                out << "            ss << '{';\n";
+                out << "            bool entry = true;\n";
+                out << "            for (const auto& it : this->" << prop.key << ") {\n";
+                out << "                ss << (entry ? \"\" : \",\") << '\"' << json_escape(it.first) << \"\\\":\";\n";
+                out << "                entry = false;\n";
+                out << "                ss << (it.second == nullptr ? \"null\" : it.second->to_json(file));\n";
+                out << "            }\n";
+                out << "            ss << '}';\n";
+            }
+
+            // The code which fills the nodes out of a cst
+
+            /** The helpers a generated parser reads a cst with, written once for all rules. */
+            void helpers() {
+                out << "    namespace {\n\n";
+                out << "        using Nodes = std::vector<const CST::Node*>;\n\n";
+
+                out << "        /** The nodes which are the rule, the n-th of them when one is named. */\n";
+                out << "        Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {\n";
+                out << "            Nodes out = {};\n";
+                out << "            for (const auto* node : from) {\n";
+                out << "                uint16_t occurrence = index;\n";
+                out << "                for (const auto& it : node->children) {\n";
+                out << "                    if (it.rule != rule) continue;\n";
+                out << "                    if (index == 0) { out.push_back(&it); continue; }\n";
+                out << "                    if (occurrence-- > 0) continue;\n";
+                out << "                    out.push_back(&it);\n";
+                out << "                    break;\n";
+                out << "                }\n";
+                out << "            }\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        /** The nodes of the group a rule writes as its n-th term. */\n";
+                out << "        Nodes by_group(Nodes from, const char* rule, const uint16_t term) {\n";
+                out << "            Nodes out = {};\n";
+                out << "            for (const auto* node : from) {\n";
+                out << "                if (node->rule != rule) continue;\n";
+                out << "                for (const auto& it : node->children) {\n";
+                out << "                    if (it.kind == CST::Node::Kind::GROUP && it.term == term) out.push_back(&it);\n";
+                out << "                }\n";
+                out << "            }\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        /** The children of the nodes which are the n-th term of their rule. */\n";
+                out << "        Nodes by_index(Nodes from, const uint16_t term) {\n";
+                out << "            Nodes out = {};\n";
+                out << "            for (const auto* node : from) {\n";
+                out << "                for (const auto& it : node->children) {\n";
+                out << "                    if (it.term == term) out.push_back(&it);\n";
+                out << "                }\n";
+                out << "            }\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        /** The parent of each node, which `^` names. */\n";
+                out << "        Nodes by_parent(Nodes from) {\n";
+                out << "            Nodes out = {};\n";
+                out << "            for (const auto* node : from) {\n";
+                out << "                if (node->parent != nullptr) out.push_back(node->parent);\n";
+                out << "            }\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        /** What the text of a node reads as a value. */\n";
+                out << "        AST::Data as_text(const CST::Node& node) {\n";
+                out << "            AST::Data out = {};\n";
+                out << "            out.kind = AST::Data::STRING;\n";
+                out << "            out.start = node.start;\n";
+                out << "            out.end = node.end;\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        AST::Data as_number(const CST::Node& node, const std::string& input) {\n";
+                out << "            AST::Data out = as_text(node);\n";
+                out << "            out.kind = AST::Data::NUMBER;\n";
+                out << "            for (uint32_t at = node.start; at < node.end && at < input.size(); at++) {\n";
+                out << "                const char ch = input[at];\n";
+                out << "                if (ch < '0' || ch > '9') continue;\n";
+                out << "                out.value.number = (out.value.number * 10) + (ch - '0');\n";
+                out << "            }\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        AST::Data as_flag(const bool value) {\n";
+                out << "            AST::Data out = {};\n";
+                out << "            out.kind = AST::Data::BOOLEAN;\n";
+                out << "            out.value.boolean = value;\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        AST::Data as_name(const char* name) {\n";
+                out << "            AST::Data out = {};\n";
+                out << "            out.kind = AST::Data::STRING;\n";
+                out << "            out.value.string = name;\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
+                out << "        /** The key of a map entry: the text the key selector of the prop reads. */\n";
+                out << "        std::string key_of(const Nodes& found, const std::string& input) {\n";
+                out << "            if (found.empty()) return \"\";\n";
+                out << "            const CST::Node& node = *found.front();\n";
+                out << "            return node.end > node.start ? input.substr(node.start, node.end - node.start) : \"\";\n";
+                out << "        }\n\n";
+
+                out << "        // the rules of the gsf, built out of the cst of a document\n";
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
+                    const Rule& rule = this->grammar.rules[at];
+                    out << "        " << rule.name << "* build_" << rule.name << "(const CST::Node& cst, const std::string& input);\n";
+                }
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
+                    const char* name = this->grammar.rulesets[at].name;
+                    out << "        Node* build_" << name << "(const CST::Node& cst, const std::string& input);\n";
+                }
+                out << "\n";
+            }
+
+            /** The nodes a selector reads, from the node a rule was given. */
+            void selector(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into) {
+                out << indent << "Nodes " << into << " = { &cst };\n";
+                for (uint32_t at = from; at < to; at++) {
+                    const Term& term = this->grammar.terms[at];
+                    if (term.kind == Term::PARENT) {
+                        out << indent << into << " = by_parent(" << into << ");\n";
+                    }
+                    else if (term.kind == Term::INDEX) {
+                        out << indent << into << " = by_index(" << into << ", " << (uint32_t) term.index << ");\n";
+                    }
+                    else if (term.group) {
+                        out << indent << into << " = by_group(" << into << ", " << quoted(term.rule) << ", " << (uint32_t) term.index << ");\n";
+                    }
+                    else {
+                        out << indent << into << " = by_rule(" << into << ", " << quoted(term.rule) << ", " << (uint32_t) term.index << ");\n";
+                    }
+                }
+            }
+
+            /** The nodes a shaper reads, in the order it writes them. */
+            void shaper(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into) {
+                out << indent << "Nodes " << into << " = {};\n";
+                for (uint32_t at = from; at < to; at++) {
+                    const Shape& shape = this->grammar.shapes[at];
+                    if (shape.nested) {
+                        out << indent << "{\n";
+                        this->shaper(shape.from, shape.to, indent + "    ", "one");
+                        out << indent << "    " << into << ".insert(" << into << ".end(), one.begin(), one.end());\n";
+                        out << indent << "}\n";
+                        continue;
+                    }
+                    out << indent << "{\n";
+                    this->selector(shape.from, shape.to, indent + "    ", "one");
+                    out << indent << "    " << into << ".insert(" << into << ".end(), one.begin(), one.end());\n";
+                    out << indent << "}\n";
+                }
+            }
+
+            /** What one transform of a prop reads, held in the member of the node. */
+            void fill_prop(const Prop& prop, const Transform& transform, const std::string& indent, const char* filled) {
+                const std::string into = std::string("out->") + prop.key;
+                const bool single = prop.cardinality == Prop::SINGLE;
+
+                if (transform.kind == Transform::EXISTS) {
+                    this->selector(transform.from, transform.to, indent, "found");
+                    out << indent << into << " = as_flag(!found.empty());\n";
+                    out << indent << filled << " = true;\n";
+                    return;
+                }
+
+                // a choice names the first branch of its shaper which reads something
+                if (transform.kind == Transform::CHOICE) {
+                    for (uint32_t branch = transform.from; branch < transform.to; branch++) {
+                        const Shape& shape = this->grammar.shapes[branch];
+                        if (shape.nested) continue;
+                        out << indent << "if (!" << filled << ") {\n";
+                        this->selector(shape.from, shape.to, indent + "    ", "found");
+                        out << indent << "    if (!found.empty()) {\n";
+                        out << indent << "        " << into << " = as_name(" << quoted(shape.key) << ");\n";
+                        out << indent << "        " << filled << " = true;\n";
+                        out << indent << "    }\n";
+                        out << indent << "}\n";
+                    }
+                    return;
+                }
+
+                if (transform.nested) this->shaper(transform.from, transform.to, indent, "found");
+                else this->selector(transform.from, transform.to, indent, "found");
+
+                // a node of the ast is built out of the node of the cst it reads
+                if (transform.kind == Transform::RULE) {
+                    const std::string builder = std::string("build_") + this->grammar.names[transform.name_from];
+                    out << indent << "for (const auto* one : found) {\n";
+                    if (single) out << indent << "    if (" << filled << ") break;\n";
+                    out << indent << "    " << this->built(transform) << "* node = " << builder << "(*one, input);\n";
+                    out << indent << "    if (node == nullptr) continue;\n";
+                    out << indent << "    node->parent = out;\n";
+                    if (single) out << indent << "    " << into << " = node;\n";
+                    else if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(node);\n";
+                    else out << indent << "    " << into << "[key_of({ one }, input)] = node;\n";
+                    out << indent << "    " << filled << " = true;\n";
+                    out << indent << "}\n";
+                    return;
+                }
+
+                const bool number = transform.kind == Transform::VALUE_OF;
+                const char* value = number ? "as_number(*one, input)" : "as_text(*one)";
+
+                if (single) {
+                    out << indent << "if (!found.empty()) {\n";
+                    out << indent << "    " << into << " = " << (number ? "as_number(*found.front(), input)" : "as_text(*found.front())") << ";\n";
+                    out << indent << "    " << filled << " = true;\n";
+                    out << indent << "}\n";
+                    return;
+                }
+
+                out << indent << "for (const auto* one : found) {\n";
+                if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(" << value << ");\n";
+                else out << indent << "    " << into << "[key_of({ one }, input)] = as_text(*one);\n";
+                out << indent << "    " << filled << " = true;\n";
+                out << indent << "}\n";
+            }
+
+            /** The code which fills the node of a rule, from the cst node it was given. */
+            void builder(const Rule& rule) {
+                const std::string indent = "            ";
+
+                out << "        " << rule.name << "* build_" << rule.name << "(const CST::Node& cst, const std::string& input) {\n";
+                out << indent << rule.name << "* out = new " << rule.name << "();\n";
+                out << indent << "out->start = cst.start;\n";
+                out << indent << "out->end = cst.end;\n\n";
+
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    const Prop& prop = this->grammar.props[at];
+
+                    out << indent << "// " << rule.name << '.' << prop.key << "\n";
+                    out << indent << "{\n";
+                    out << indent << "    bool filled = false;\n";
+
+                    // the first transform of a prop which reads something fills it
+                    const uint32_t count = prop.cardinality == Prop::SINGLE ? 1 : prop.to - prop.from;
+                    for (uint32_t one = 0; one < count; one++) {
+                        const Transform& transform = this->grammar.transforms[prop.from + one];
+                        if (count == 1) {
+                            this->fill_prop(prop, transform, indent + "    ", "filled");
+                            continue;
+                        }
+                        out << indent << "    if (!filled) {\n";
+                        this->fill_prop(prop, transform, indent + "        ", "filled");
+                        out << indent << "    }\n";
+                    }
+
+                    if (!prop.optional) {
+                        out << indent << "    if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "
+                            << quoted(rule.name) << ", " << quoted(prop.key) << " } });\n";
+                    }
+                    out << indent << "}\n\n";
+                }
+
+                out << indent << "return out;\n";
+                out << "        }\n\n";
+            }
+
+            /** The code which builds the case of a ruleset a cst node is a case of. */
+            void builder(const Ruleset& ruleset) {
+                const std::string indent = "            ";
+
+                out << "        Node* build_" << ruleset.name << "(const CST::Node& cst, const std::string& input) {\n";
+
+                for (uint32_t at = ruleset.from; at < ruleset.to; at++) {
+                    const Case& item = this->grammar.cases[at];
+
+                    out << indent << "// " << ruleset.name << " -> " << item.name << "\n";
+                    out << indent << "{\n";
+
+                    // the case reads the node itself, or the nodes a selector reads of it
+                    const bool mapped = item.cst_to > item.cst_from;
+                    const bool read = item.to > item.from;
+
+                    if (mapped) {
+                        this->selector(item.cst_from, item.cst_to, indent + "    ", "mapped");
+                        out << indent << "    for (const auto* from : mapped) {\n";
+                        out << indent << "        const CST::Node& cst_of_case = *from;\n";
+                    }
+                    else {
+                        out << indent << "    {\n";
+                        out << indent << "        const CST::Node& cst_of_case = cst;\n";
+                    }
+
+                    if (read) {
+                        out << indent << "        {\n";
+                        this->selector(item.from, item.to, indent + "            ", "read");
+                        out << indent << "            for (const auto* target : read) {\n";
+                        out << indent << "                Node* node = build_" << item.name << "(*target, input);\n";
+                        out << indent << "                if (node != nullptr) return node;\n";
+                        out << indent << "            }\n";
+                        out << indent << "        }\n";
+                    }
+                    else {
+                        out << indent << "        Node* node = build_" << item.name << "(cst_of_case, input);\n";
+                        out << indent << "        if (node != nullptr) return node;\n";
+                    }
+
+                    if (mapped) out << indent << "    }\n";
+                    else out << indent << "    }\n";
+                    out << indent << "}\n\n";
+                }
+
+                out << indent << "return nullptr;\n";
+                out << "        }\n\n";
+            }
+
+            /** The builders of every rule, and of every ruleset of the schema. */
+            void builders() {
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->builder(this->grammar.rules[at]);
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) this->builder(this->grammar.rulesets[at]);
+            }
+
+            void close() {
+                out << "    }\n\n";
+            }
+        };
+    }
+
+    /** The parser of a gsf, as the code of one: the ast of it, and what fills it. */
+    inline const bundler::res_t write_semantics_parser(const char* name, const Grammar& grammar) {
+        // a document is built from the root rule of a gsf, so a gsf without one has no parser
+        if (grammar.root == nullptr) {
+            return {
+                .ok = false,
+                .parser = nullptr,
+                .errors = { { .code = err::Bundle::NO_ROOT_RULE } }
+            };
+        }
+
+        Writer writer(grammar);
+        writer.base();
+        writer.forwards();
+        writer.rules();
+        writer.bodies();
+        writer.helpers();
+        writer.builders();
+        writer.close();
+
+        std::ostringstream body;
+        body << "// The ast of a document, written by langmaker: do not edit.\n\n";
+        body << "#include \"langmaker.h\"\n\n";
+        body << "using namespace langmaker;\n\n";
+        body << "namespace " << name << " {\n\n";
+        body << writer.out.str();
+        body << "    /** The ast of a document, built out of the cst of it. */\n";
+        body << "    inline " << grammar.root->name << "* parse(const CST::Node& cst, const std::string& input = \"\") {\n";
+        body << "        return build_" << grammar.root->name << "(cst, input);\n";
+        body << "    }\n";
+        body << "}\n";
+
+        bundler::Parser* parser = new bundler::Parser({ bundler::LANGMAKER_HEADER, body.str() });
+        return { .ok = true, .parser = parser, .errors = {} };
+    }
+}

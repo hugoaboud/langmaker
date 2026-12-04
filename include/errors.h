@@ -35,6 +35,35 @@ namespace err {
         ERROR_STRUCT()
     }
     
+    namespace GSF {
+        
+        enum Code : uint8_t {
+            OK = 0x00,
+            SYNTAX_ERROR,
+            INVALID_CST_RULE,
+            INVALID_CST_TERM,
+            MISSING_RULE,
+            NO_ROOT_RULE,
+            SEMANTICS_ERROR,
+            REF_WITHOUT_PROP,
+            COUNT
+        };
+
+        inline const Template TEMPLATES[] = {
+            { "OK", "OK", 0 },
+            { "GSF_SYNTAX_ERROR", "The GSF could not be parsed", 0 },
+            { "GSF_INVALID_CST_RULE", "Invalid CST rule '{0}'", 1 },
+            { "GSF_INVALID_CST_TERM", "Invalid CST term '{0}'", 1 },
+            { "GSF_MISSING_RULE", "Missing AST rule '{0}'", 1 },
+            { "GSF_NO_ROOT_RULE", "Missing root rule, mark one with [brackets]", 0 },
+            { "GSF_SEMANTICS_ERROR", "The GSF could not be built", 0 },
+            { "GSF_REF_WITHOUT_PROP", "The reference '{0}' needs a prop, as in ref<Type.prop>", 1 }
+        };
+
+        ERROR_FORMAT()
+        ERROR_STRUCT()
+    }
+    
     namespace CST {
         
         enum Code : uint8_t {
@@ -58,17 +87,42 @@ namespace err {
         ERROR_STRUCT_NOPOS()
     }
     
-    namespace Bundle {
+    namespace AST {
         
         enum Code : uint8_t {
             OK = 0x00,
-            INVALID_GRAMMAR,
+            MISSING_PROP,
+            REQUIRED_PROPS,
+            UNRESOLVED_REF,
             COUNT
         };
 
         inline const Template TEMPLATES[] = {
             { "OK", "OK", 0 },
-            { "BUNDLE_INVALID_GRAMMAR", "The grammar of this parser is not valid: {0}", 1 }
+            { "AST_MISSING_PROP", "{0}.{1}: no match", 2 },
+            { "AST_REQUIRED_PROPS", "{0}: required props did not resolve", 1 },
+            { "AST_UNRESOLVED_REF", "Unresolved reference '{0}', no {1} is named that", 2 },
+        };
+
+        ERROR_FORMAT()
+        ERROR_STRUCT_NOPOS()
+    }
+    
+    namespace Bundle {
+        
+        enum Code : uint8_t {
+            OK = 0x00,
+            INVALID_GRAMMAR,
+            NO_GRAMMAR_RULE,
+            NO_ROOT_RULE,
+            COUNT
+        };
+
+        inline const Template TEMPLATES[] = {
+            { "OK", "OK", 0 },
+            { "BUNDLE_INVALID_GRAMMAR", "The grammar of this parser is not valid: {0}", 1 },
+            { "BUNDLE_NO_GRAMMAR_RULE", "The grammar names no 'grammar' rule, so there is no document to parse", 0 },
+            { "BUNDLE_NO_ROOT_RULE", "The gsf names no root rule, so there is no document to build", 0 }
         };
 
         ERROR_FORMAT()

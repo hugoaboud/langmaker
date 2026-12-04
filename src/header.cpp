@@ -303,8 +303,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     asset << "// Written by write_syntax_assets: do not edit.\n\n"
-          << "#include \"bundle/lib.h\"\n\n"
-          << "const char* const bundle::LANGMAKER_HEADER = R\"LANGMAKER(\n";
+          << "#include \"core/bundler.h\"\n\n"
+          << "const char* const bundler::LANGMAKER_HEADER = R\"LANGMAKER(\n";
     asset << text;
     asset << ")LANGMAKER\";\n";
     asset.close();

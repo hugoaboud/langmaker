@@ -8,8 +8,6 @@
     same the parser in memory reads — over a grammar of each shape, not over all of them.
 */
 
-#define RUNTIME_GRAMMAR
-
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -17,9 +15,10 @@
 #include <sstream>
 #include <string>
 
-#include "../lib/test.h"
-#include "bundle/lib.h"
-#include "syntax/parser.h"
+#include "../../lib/test.h"
+#include "core/bundle.h"
+#include "core/syntax/bundler.h"
+#include "core/syntax/parser.h"
 
 /** The lines a command prints, and whether it ended well. */
 static std::string shell(const std::string& command, bool& ok) {
@@ -76,7 +75,11 @@ static const std::string& program(const std::string& def, bool& ok, std::string&
     std::string header;
     header_written(header);
 
-    const auto written = bundle::write_syntax_parser("test", def);
+    const auto read = PEG::parse(def);
+    const auto schema = syntax::compile(*read.grammar);
+    const auto written = syntax::write_syntax_parser("test", schema);
+    delete read.grammar;
+
     if (!written.ok || written.parser == nullptr) {
         why = "the grammar is not one a parser can be written of";
         delete written.parser;
@@ -162,7 +165,7 @@ qb_suite(syntax_bundler, "syntax > bundler", {
         })
 
         // the notation is bundled under the guard which turns it on, the bundling errors are not
-        qb_test("the bundled header holds the grammar notation, guarded", {
+        qb_test("the bundled header holds the grammar compiler, guarded", {
             const std::string header = bundle::LANGMAKER_HEADER;
 
             qb_assert(header.find("namespace langmaker") != std::string::npos)
@@ -170,18 +173,18 @@ qb_suite(syntax_bundler, "syntax > bundler", {
             qb_assert(header.find("namespace CST") != std::string::npos)
             qb_assert(header.find("namespace err") != std::string::npos)
 
-            qb_assert(header.find("#ifdef RUNTIME_GRAMMAR") != std::string::npos)
+            qb_assert(header.find("#ifdef RUNTIME_MODE") != std::string::npos)
             qb_assert(header.find("namespace Bundle") == std::string::npos)
         })
 
         // the same header declares a parser of a grammar read at run time, once the guard
         // is turned on: the notation, the compiler of it, and the parser of the tables
-        qb_test("the bundled header can be read with RUNTIME_GRAMMAR", {
+        qb_test("the bundled header can be read with RUNTIME_MODE", {
             std::string path;
             header_written(path);
 
             std::ofstream source("tmp/bundle/runtime.cpp");
-            source << "#define RUNTIME_GRAMMAR\n";
+            source << "#define RUNTIME_MODE\n";
             source << "#include \"langmaker.h\"\n";
             source << "int main() {\n";
             source << "    const auto grammar = langmaker::PEG::parse(\"grammar <- 'a'\");\n";
@@ -258,15 +261,18 @@ qb_suite(syntax_bundler, "syntax > bundler", {
 
     qb_describe("Grammar", {
 
-        // a grammar a parser cannot be written of says so, and names why
-        qb_test("a grammar that is not valid is not bundled", {
-            const auto res = bundle::write_syntax_parser("test", "grammar <-");
+        // a parser reads a document from its `grammar` rule, so a schema without one says so
+        qb_test("a schema that names no grammar rule is not bundled", {
+            const auto read = PEG::parse("rule <- 'a'");
+            const auto schema = syntax::compile(*read.grammar);
+            const auto res = syntax::write_syntax_parser("test", schema);
+            delete read.grammar;
 
             qb_assert(res.ok == false)
             qb_assert(res.parser == nullptr)
             qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].code == err::Bundle::INVALID_GRAMMAR)
-            qb_assert(res.errors[0].message().find("Rule without terms") != std::string::npos)
+            qb_assert(res.errors[0].code == err::Bundle::NO_GRAMMAR_RULE)
+            qb_assert(res.errors[0].message() == "The grammar names no 'grammar' rule, so there is no document to parse")
         })
 
     })

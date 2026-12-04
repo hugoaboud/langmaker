@@ -1,0 +1,28 @@
+// The semantics of a GSF document: the gsf the cst of it holds.
+
+[Grammar]:
+  rules[] = #Rule(rule)
+  root? = #Rule(ast.root)
+
+Rule:
+  name = text_of(ast.name)
+  props[] = #Prop(prop)
+
+Prop:
+  key = text_of(name)
+  optional = exists(prop.name)
+  entries[] = #Variant(prop.variant)
+  variant = #Variant(variant)
+
+Variant:
+  transforms[] = #Transform(variant.transform)
+
+Transform:
+  kind = choice({
+    op: op
+    node: node
+    reference: reference
+  })
+  selector = text_of(transform.cst.selector)
+  name = text_of(node.name)
+  reference = text_of(reference.path)

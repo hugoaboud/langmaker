@@ -1,0 +1,27 @@
+// The syntax of GSF, written in PEG. A declaration is read a line at a time.
+
+grammar <- (ws / eol)* ((ruleset / rule) (ws / eol)*)*
+rule <- ast (ws / eol)* (prop (ws / eol)*)*
+ast <- (root / name) ws* ':' ws* comment? eol
+root <- '[' ws* name ws* ']'
+ruleset <- name ws* '<' ws* comment? eol (ws / eol)* (case (ws / eol)*)* ws* '>' ws* comment? eol
+case <- name (ws* '(' ws* cst ws* ')')? (ws* ':' ws* cst)?
+prop <- name (ws* '[' ws* ']' / ws* '{' ws* '}')? ws* '?'? ws* '=' ws* variant ws* comment? eol
+variant <- transform (ws* '|' ws* transform)*
+transform <- transformer ws* '(' ws* cst? ws* ')'
+transformer <- op / node / reference
+op <- 'text_of' / 'value_of' / 'exists' / 'choice'
+node <- '#' ws* name
+reference <- 'ref' ws* '<' ws* path ws* '>'
+path <- name (ws* '.' ws* name)*
+cst <- shaper / selector
+shaper <- '{' (ws / eol)* (name ws* ':' ws* cst (ws / eol)*)* '}'
+selector <- step (ws* '.' ws* step)*
+step <- '^' / number / name (ws* '[' ws* number ws* ']')?
+name <- (letter / '_') (letter / digit / '_' / '-')*
+letter <- [a-zA-Z]
+digit <- [0-9]
+number <- digit+
+comment <- '//' [\t -~]*
+eol <- '\r'? '\n' / '\r'
+ws <- [\t ] / comment

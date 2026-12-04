@@ -6,46 +6,59 @@ set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}" )
 set(CMAKE_BUILD_TYPE Debug)
 project (langmaker)
 
-set(SYNTAX_SOURCES
-    src/lang/peg.cpp
-    src/syntax/bundler.cpp
+# `include/langs/peg.h` and `include/langs/csf.h`
+# The parsers of the languages langmaker is based on, written by langmaker
+
+add_executable(langmaker_boot langs/boot.cpp)
+
+target_include_directories(langmaker_boot
+    PRIVATE ${PROJECT_SOURCE_DIR}
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
 )
 
+target_link_libraries(langmaker_boot
+    PRIVATE langmaker
+)
+
+add_custom_target(langs_headers
+    COMMAND langmaker_boot
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    DEPENDS langmaker_boot
+    COMMENT "Writing the PEG and GSF parsers..."
+)
+
+# `build/langmaker.h` + `build/assets.h`
 # The headers of a generated parser, bundled as one before the library is built
 
-add_executable(write_syntax_assets src/syntax/assets.cpp)
+add_executable(amalgamate_header src/header.cpp)
 
 add_custom_command(
-    OUTPUT ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/assets.cpp
-    COMMAND write_syntax_assets
-        ${PROJECT_SOURCE_DIR}/include/syntax/parser.h
+    OUTPUT ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/assets.h
+    COMMAND amalgamate_header
+        ${PROJECT_SOURCE_DIR}/include/langmaker.h
         ${PROJECT_SOURCE_DIR}/include
         ${CMAKE_BINARY_DIR}/langmaker.h
-        ${CMAKE_BINARY_DIR}/assets.cpp
+        ${CMAKE_BINARY_DIR}/assets.h
     DEPENDS
-        write_syntax_assets
-        ${PROJECT_SOURCE_DIR}/include/syntax/parser.h
-        ${PROJECT_SOURCE_DIR}/include/syntax/cst.h
+        amalgamate_header
+        ${PROJECT_SOURCE_DIR}/include/langmaker.h
+        ${PROJECT_SOURCE_DIR}/include/core/syntax/parser.h
+        ${PROJECT_SOURCE_DIR}/include/core/syntax/schema.h
+        ${PROJECT_SOURCE_DIR}/include/core/syntax/tree.h
+        ${PROJECT_SOURCE_DIR}/include/core/semantics/parser.h
+        ${PROJECT_SOURCE_DIR}/include/core/semantics/schema.h
+        ${PROJECT_SOURCE_DIR}/include/core/semantics/tree.h
+        ${PROJECT_SOURCE_DIR}/include/langmaker.h
+        ${PROJECT_SOURCE_DIR}/include/core/bundler.h
         ${PROJECT_SOURCE_DIR}/include/errors.h
         ${PROJECT_SOURCE_DIR}/include/core/error.h
         ${PROJECT_SOURCE_DIR}/include/core/json.h
         ${PROJECT_SOURCE_DIR}/include/core/color.h
-    COMMENT "Bundling syntax assets..."
+    COMMENT "Amalgamating langmaker.h..."
 )
 
 add_custom_target(langmaker_header
     DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/assets.cpp
-)
-
-# Static Lib (llangmaker.a)
-
-add_library(langmaker STATIC ${SYNTAX_SOURCES} ${CMAKE_BINARY_DIR}/assets.cpp)
-
-add_dependencies(langmaker langmaker_header)
-
-target_include_directories(langmaker
-    PRIVATE ${INLINE_DIR}
-    PRIVATE ${PROJECT_SOURCE_DIR}/include
 )
 
 # Tests

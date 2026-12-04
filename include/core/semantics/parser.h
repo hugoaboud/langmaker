@@ -1,0 +1,389 @@
+#pragma once
+#include "tree.h"
+#include "core/syntax/tree.h"
+
+#ifdef RUNTIME_MODE
+    #include "schema.h"
+#endif
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+/*
+    Semantics : Spider parser
+
+    Builds the ast of a document out of the cst of it, with the tables a gsf was
+    compiled into. A prop of a rule is filled by the first transform of it which
+    reads something of the cst node the rule was given.
+*/
+
+/*
+    What a prop of a node holds, and where it was read from. A generated semantics
+    embeds these in the rule it was generated for; the parser of a gsf in memory uses
+    them as they are.
+*/
+
+// The node a rule of the schema builds out of the node of the cst it was given
+#define __SEMANTICS_NODE(KIND, START, END) \
+    [&] { \
+        AST::Node __node; \
+        __node.kind = (uint8_t) (KIND); \
+        __node.start = (uint32_t) (START); \
+        __node.end = (uint32_t) (END); \
+        return __node; \
+    }()
+
+// A prop holding a value: a text read, a number, a flag, or the name a choice picked
+#define __SEMANTICS_DATA(KIND, START, END) \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.data) AST::Data(); \
+        __prop.kind = AST::Prop::DATA; \
+        __prop.value.data.kind = AST::Data::KIND; \
+        __prop.value.data.start = (uint32_t) (START); \
+        __prop.value.data.end = (uint32_t) (END); \
+        return __prop; \
+    }()
+
+#define __SEMANTICS_TEXT(START, END) __SEMANTICS_DATA(STRING, START, END)
+#define __SEMANTICS_REF(START, END) __SEMANTICS_DATA(STRING, START, END)
+
+#define __SEMANTICS_NUMBER(VALUE, START, END) \
+    [&] { \
+        AST::Prop __prop = __SEMANTICS_DATA(NUMBER, START, END); \
+        __prop.value.data.value.number = (int64_t) (VALUE); \
+        return __prop; \
+    }()
+
+#define __SEMANTICS_FLAG(VALUE) \
+    [&] { \
+        AST::Prop __prop = __SEMANTICS_DATA(BOOLEAN, 0, 0); \
+        __prop.value.data.value.boolean = (VALUE); \
+        return __prop; \
+    }()
+
+// A name the gsf interned, such as the branch a choice picked: its text is the name
+#define __SEMANTICS_NAME(NAME) \
+    [&] { \
+        AST::Prop __prop = __SEMANTICS_DATA(STRING, 0, 0); \
+        __prop.value.data.value.string = (NAME); \
+        return __prop; \
+    }()
+
+// A prop holding a node of the schema, which the prop owns
+#define __SEMANTICS_NODE_PROP(CHILD) \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.node) AST::Node*(new AST::Node(std::move(CHILD))); \
+        __prop.kind = AST::Prop::NODE; \
+        return __prop; \
+    }()
+
+// A prop holding the nodes of a list, or those of a map by their key
+#define __SEMANTICS_VECTOR_PROP() \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.vector) AST::Prop::Nodes(); \
+        __prop.kind = AST::Prop::VECTOR; \
+        return __prop; \
+    }()
+
+#define __SEMANTICS_MAP_PROP() \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.map) AST::Prop::Entries(); \
+        __prop.kind = AST::Prop::MAP; \
+        return __prop; \
+    }()
+
+#ifdef RUNTIME_MODE
+// On runtime mode, the parser walks the tables a gsf was compiled into. A generated
+// semantics embeds the macros above in the rules it was generated for, and holds its
+// own nodes, so it needs no parser of tables.
+
+namespace semantics {
+
+    struct res_t {
+        const bool ok = false;
+        const AST::Node* ast = nullptr;
+        const std::vector<err::AST::Error> errors = {};
+    };
+
+    /** The parser of a compiled gsf: the spider of a document, from the cst of it. */
+    struct Parser {
+
+        const Grammar& grammar;
+        const std::string& input;
+
+        Parser(const Grammar& grammar, const std::string& input): grammar(grammar), input(input) {}
+
+        /** The node a rule builds out of the cst node it was given. */
+        AST::Node build(const Rule& rule, const CST::Node& node) {
+            AST::Node out = __SEMANTICS_NODE(rule_index(rule), node.start, node.end);
+
+            for (uint32_t at = rule.from; at < rule.to; at++) {
+                const Prop& prop = grammar.props[at];
+                if (fill(prop, node, out)) continue;
+                // a prop nothing filled is an error, unless the gsf says it is optional
+                if (prop.optional) continue;
+                out.errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { rule.name, prop.key } });
+            }
+            return out;
+        }
+
+        /** Fills a prop with the first transform of it which reads something. */
+        bool fill(const Prop& prop, const CST::Node& node, AST::Node& out) {
+            for (uint32_t at = prop.from; at < prop.to; at++) {
+                if (apply(prop, grammar.transforms[at], node, out)) return true;
+            }
+            return false;
+        }
+
+        bool apply(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+            switch (transform.kind) {
+                case Transform::TEXT_OF:
+                case Transform::VALUE_OF:
+                case Transform::REF: return read(prop, transform, node, out);
+                case Transform::EXISTS: return exists(prop, transform, node, out);
+                case Transform::CHOICE: return choose(prop, transform, node, out);
+                case Transform::RULE: return build_prop(prop, transform, node, out);
+            }
+            return false;
+        }
+
+        // Props which hold a value
+
+        /** The text, the value, or the reference of every node a selector reads. */
+        bool read(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+            std::vector<const CST::Node*> found;
+            select(transform.from, transform.to, node, found);
+            if (found.empty()) return false;
+
+            if (prop.cardinality == Prop::SINGLE) {
+                out.props[prop.key] = value(transform, *found.front());
+                return true;
+            }
+
+            // a list or a map of values holds a node for each of them, its value inside
+            AST::Prop items = prop.cardinality == Prop::LIST ? __SEMANTICS_VECTOR_PROP() : __SEMANTICS_MAP_PROP();
+
+            for (const auto* one : found) {
+                AST::Node item = __SEMANTICS_NODE(0, one->start, one->end);
+                item.props[prop.key] = value(transform, *one);
+
+                if (items.kind == AST::Prop::VECTOR) items.value.vector.push_back(std::move(item));
+                else items.value.map[key_of(prop, *one)] = std::move(item);
+            }
+
+            out.props[prop.key] = std::move(items);
+            return true;
+        }
+
+        /** The value a node holds, read the way the transform reads it. */
+        AST::Prop value(const Transform& transform, const CST::Node& node) {
+            switch (transform.kind) {
+                case Transform::VALUE_OF: return __SEMANTICS_NUMBER(number_of(node), node.start, node.end);
+                case Transform::REF: return __SEMANTICS_REF(node.start, node.end);
+                default: return __SEMANTICS_TEXT(node.start, node.end);
+            }
+        }
+
+        /** Whether a selector reads anything at all. */
+        bool exists(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+            std::vector<const CST::Node*> found;
+            select(transform.from, transform.to, node, found);
+            out.props[prop.key] = __SEMANTICS_FLAG(found.size() > 0);
+            return true;
+        }
+
+        /** The name of the first prop of a shaper which reads something. */
+        bool choose(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+            std::vector<const CST::Node*> found;
+
+            for (uint32_t at = transform.from; at < transform.to; at++) {
+                const Shape& shape = grammar.shapes[at];
+                if (shape.nested) continue;
+                found.clear();
+                select(shape.from, shape.to, node, found);
+                if (found.empty()) continue;
+                out.props[prop.key] = __SEMANTICS_NAME(shape.key);
+                return true;
+            }
+            return false;
+        }
+
+        // Props which hold nodes
+
+        /** The node a rule, or a case of a ruleset, builds out of what a selector reads. */
+        bool build_prop(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+            std::vector<const CST::Node*> found;
+            if (transform.nested) shape(transform.from, transform.to, node, found);
+            else select(transform.from, transform.to, node, found);
+            if (found.empty()) return false;
+
+            const char* name = grammar.names[transform.name_from];
+
+            AST::Prop nodes = prop.cardinality == Prop::LIST ? __SEMANTICS_VECTOR_PROP()
+                : prop.cardinality == Prop::MAP ? __SEMANTICS_MAP_PROP()
+                : __SEMANTICS_NODE_PROP(AST::Node());
+
+            bool built = false;
+            for (const auto* one : found) {
+                AST::Node node_of;
+                if (!build_case(name, *one, node_of)) continue;
+
+                built = true;
+                if (nodes.kind == AST::Prop::NODE) { *nodes.value.node = std::move(node_of); break; }
+                if (nodes.kind == AST::Prop::VECTOR) nodes.value.vector.push_back(std::move(node_of));
+                else nodes.value.map[key_of(prop, *one)] = std::move(node_of);
+            }
+
+            if (!built) return false;
+            out.props[prop.key] = std::move(nodes);
+            return true;
+        }
+
+        /** The node a rule, or the case of a ruleset which reads something, builds. */
+        bool build_case(const char* name, const CST::Node& node, AST::Node& out) {
+            const Rule* rule = grammar.find_rule(name);
+            if (rule != nullptr) {
+                out = build(*rule, node);
+                return true;
+            }
+
+            const Ruleset* ruleset = grammar.find_ruleset(name);
+            if (ruleset == nullptr) return false;
+
+            for (uint32_t at = ruleset->from; at < ruleset->to; at++) {
+                const Case& item = grammar.cases[at];
+
+                std::vector<const CST::Node*> mapped = {};
+                if (item.cst_to > item.cst_from) select(item.cst_from, item.cst_to, node, mapped);
+                else mapped.push_back(&node);
+
+                for (const auto* one : mapped) {
+                    std::vector<const CST::Node*> read = {};
+                    if (item.to > item.from) select(item.from, item.to, *one, read);
+                    else read.push_back(one);
+
+                    for (const auto* target : read) {
+                        if (build_case(item.name, *target, out)) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** A shaper: the nodes its props read, in the order it writes them. */
+        void shape(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
+            for (uint32_t at = from; at < to; at++) {
+                const Shape& prop = grammar.shapes[at];
+                if (prop.nested) { shape(prop.from, prop.to, node, out); continue; }
+                select(prop.from, prop.to, node, out);
+            }
+        }
+
+        // Selectors
+
+        /** Every cst node a path of terms reads, in the order they appear. */
+        void select(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
+            out.push_back(&node);
+
+            std::vector<const CST::Node*> path = {};
+            for (uint32_t at = from; at < to; at++) {
+                path.clear();
+                for (const auto* one : out) select(grammar.terms[at], *one, path);
+                out.swap(path);
+                if (out.empty()) return;
+            }
+        }
+
+        /** The nodes a term of a selector reads out of the children of a node. */
+        static void select(const Term& term, const CST::Node& node, std::vector<const CST::Node*>& out) {
+            if (term.kind == Term::PARENT) {
+                if (node.parent != nullptr) out.push_back(node.parent);
+                return;
+            }
+
+            // an occurrence other than the first reads that one, and only that one; the
+            // index of a group is the term it is, not an occurrence of the rule
+            const bool once = term.kind == Term::RULE && term.index > 0 && !term.group;
+            uint16_t occurrence = term.index;
+
+            for (const auto& it : node.children) {
+                if (!matches(term, node, it)) continue;
+                if (!once) { out.push_back(&it); continue; }
+                if (occurrence-- > 0) continue;
+                out.push_back(&it);
+                return;
+            }
+        }
+
+        static bool matches(const Term& term, const CST::Node& parent, const CST::Node& child) {
+            switch (term.kind) {
+                case Term::INDEX: return child.term == term.index;
+                case Term::RULE:
+                    // `rule_3` names the group of the fourth term of `rule`
+                    if (term.group) {
+                        return child.kind == CST::Node::Kind::GROUP
+                            && child.term == term.index
+                            && std::string(parent.rule) == term.rule;
+                    }
+                    return std::string(child.rule) == term.rule;
+                case Term::PARENT: return false;
+            }
+            return false;
+        }
+
+        /** The key of a map entry: the text the key selector reads. */
+        std::string key_of(const Prop& prop, const CST::Node& node) {
+            if (prop.key_to <= prop.key_from) return "";
+
+            std::vector<const CST::Node*> found = {};
+            select(prop.key_from, prop.key_to, node, found);
+            if (found.empty()) return "";
+            return found.front()->text(this->input);
+        }
+
+        // Helpers
+
+        /** The index of a rule of the schema, which is the kind of the nodes it builds. */
+        uint8_t rule_index(const Rule& rule) const {
+            return (uint8_t) (&rule - this->grammar.rules);
+        }
+
+        /** The number a cst node holds, zero when it holds none. */
+        int64_t number_of(const CST::Node& node) const {
+            int64_t value = 0;
+
+            for (uint32_t at = node.start; at < node.end && at < this->input.size(); at++) {
+                const char ch = this->input[at];
+                if (ch < '0' || ch > '9') continue;
+                value = (value * 10) + (ch - '0');
+            }
+            return value;
+        }
+    };
+
+    /** Reads the cst of a document with a compiled gsf, and builds the ast of it. */
+    inline const res_t parse(const Grammar& grammar, const CST::Node& cst, const std::string& input) {
+        if (grammar.root == nullptr) return { .ok = false, .ast = nullptr, .errors = {} };
+
+        Parser parser(grammar, input);
+        AST::Node* ast = new AST::Node(parser.build(*grammar.root, cst));
+        ast->link_parents();
+
+        std::vector<err::AST::Error> errors = {};
+        ast->collect_errors(errors);
+
+        return {
+            .ok = errors.empty(),
+            .ast = ast,
+            .errors = std::move(errors)
+        };
+    }
+}
+
+#endif

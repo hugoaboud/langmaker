@@ -1,17 +1,21 @@
-#include "bundle/lib.h"
+#pragma once
 
-#define RUNTIME_GRAMMAR
-
-#include "lang/peg.h"
-#include "syntax/parser.h"
-
-#include <cstdint>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace bundle {
+#include "core/bundler.h"
+#include "core/syntax/schema.h"
+
+/*
+    Syntax : Bundler
+
+    Writes the parser of a grammar as the code of one: the tables the compiler made of it,
+    as the arrays a generated parser is written with.
+*/
+
+namespace syntax {
 
     namespace {
 
@@ -68,22 +72,49 @@ namespace bundle {
             return "syntax::Term::ONCE";
         }
 
-        /** The tables a grammar was compiled into, as the code which writes them again. */
+        /** The tables of a schema, as the code which writes them again. */
         struct Encoder {
 
-            const syntax::Compiler& compiler;
             const syntax::Grammar& grammar;
 
-            Encoder(const syntax::Compiler& compiler, const syntax::Grammar& grammar):
-                compiler(compiler),
-                grammar(grammar) {}
+            /** The ranges of the charmaps, kept in the order the terms name them. */
+            std::vector<syntax::Range> ranges = {};
+            /** Where the ranges of each term start, by the place of the term. */
+            std::vector<uint32_t> range_from = {};
 
             std::ostringstream body = {};
 
-            void ranges() {
+            Encoder(const syntax::Grammar& grammar): grammar(grammar) {}
+
+            /** Holds the ranges of every charmap of the schema, before they are written. */
+            void hold() {
+                const uint32_t count = this->terms_count();
+                range_from.resize(count);
+
+                for (uint32_t at = 0; at < count; at++) {
+                    const syntax::Term& term = grammar.terms[at];
+                    range_from[at] = (uint32_t) ranges.size();
+                    for (uint32_t one = 0; one < term.range_count; one++) ranges.push_back(term.ranges[one]);
+                }
+            }
+
+            /** How many terms the schema holds: they are one list, and a group holds more. */
+            uint32_t terms_count() const {
+                uint32_t count = 0;
+                for (uint32_t at = 0; at < grammar.rule_count; at++) {
+                    if (grammar.rules[at].to > count) count = grammar.rules[at].to;
+                }
+                // the terms a group or an expansion holds come after the ones of the rules
+                for (uint32_t at = 0; at < count; at++) {
+                    if (grammar.terms[at].to > count) count = grammar.terms[at].to;
+                }
+                return count;
+            }
+
+            void ranges_table() {
                 body << "    const syntax::Range GRAMMAR_RANGES[] = {\n";
-                if (compiler.ranges.empty()) body << "        { .from = 0, .to = 0 },\n";
-                for (const auto& range : compiler.ranges) {
+                if (ranges.empty()) body << "        { .from = 0, .to = 0 },\n";
+                for (const auto& range : ranges) {
                     body << "        { .from = " << (uint32_t) range.from << ", .to = " << (uint32_t) range.to << " },\n";
                 }
                 body << "    };\n\n";
@@ -91,11 +122,13 @@ namespace bundle {
 
             void terms() {
                 body << "    const syntax::Term GRAMMAR_TERMS[] = {\n";
-                if (compiler.terms.empty()) body << "        { },\n";
-                for (const auto& term : compiler.terms) {
+                if (this->terms_count() == 0) body << "        { },\n";
+                for (uint32_t at = 0; at < this->terms_count(); at++) {
+                    const syntax::Term& term = grammar.terms[at];
+
                     // a charmap knows its ranges as a place in the list the code holds
                     std::ostringstream ranges;
-                    if (term.ranges != nullptr) ranges << "GRAMMAR_RANGES + " << (size_t) (term.ranges - compiler.ranges.data());
+                    if (term.range_count > 0) ranges << "GRAMMAR_RANGES + " << range_from[at];
                     else ranges << "nullptr";
 
                     body << "        { .kind = " << written(term.kind)
@@ -135,26 +168,24 @@ namespace bundle {
         };
     }
 
-    const res_t write_syntax_parser(std::string name, std::string peg) {
-        const PEG::res_t read = PEG::parse(peg);
-
-        std::vector<err::Bundle::Error> errors = {};
-        for (const auto& error : read.errors) {
-            errors.push_back({ .code = err::Bundle::INVALID_GRAMMAR, .refs = { error.message() } });
+    /** The parser of a schema, as the code of one, and the errors of a schema to write. */
+    inline const bundler::res_t write_syntax_parser(std::string name, const syntax::Grammar& grammar) {
+        // a parser reads a document from its `grammar` rule, so a schema without one is refused
+        bool root = false;
+        for (uint32_t at = 0; at < grammar.rule_count; at++) {
+            root = root || std::string(grammar.rules[at].name) == "grammar";
         }
-        if (!errors.empty()) {
-            delete read.grammar;
-            return { .ok = false, .parser = nullptr, .errors = std::move(errors) };
+        if (!root) {
+            return {
+                .ok = false,
+                .parser = nullptr,
+                .errors = { { .code = err::Bundle::NO_GRAMMAR_RULE } }
+            };
         }
 
-        // the grammar is compiled as the parser of a grammar in memory compiles it, and the
-        // tables it made are written again as the code of a parser
-        syntax::Compiler compiler;
-        const syntax::Grammar grammar = compiler.compile(*read.grammar);
-        delete read.grammar;
-
-        Encoder encoder(compiler, grammar);
-        encoder.ranges();
+        Encoder encoder(grammar);
+        encoder.hold();
+        encoder.ranges_table();
         encoder.terms();
         encoder.rules();
         encoder.grammar_table();
@@ -167,13 +198,14 @@ namespace bundle {
         body << "  namespace {\n\n";
         body << encoder.body.str();
         body << "  }\n";
-        body << "  const syntax::res_t parse(std::string input, syntax::Context context = {}) {\n";
+        body << "  /** The tables of the syntax of this parser, which a grammar of it is read with. */\n";
+        body << "  inline const syntax::Grammar& grammar() { return GRAMMAR; }\n";
+        body << "  inline const syntax::res_t parse(std::string input, syntax::Context context = {}) {\n";
         body << "      return syntax::parse(GRAMMAR, std::move(input), std::move(context));\n";
         body << "  }\n";
         body << "}\n\n";
 
-        Parser* parser = new Parser({ LANGMAKER_HEADER, body.str() });
+        bundler::Parser* parser = new bundler::Parser({ bundler::LANGMAKER_HEADER, body.str() });
         return { .ok = true, .parser = parser, .errors = {} };
     }
-
 }

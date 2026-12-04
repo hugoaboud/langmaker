@@ -11,6 +11,8 @@
 namespace CST {
 
     struct Node {
+
+        // Kind of CST node
         enum Kind : uint8_t {
             GRAMMAR = 0x00,
             LITERAL,
@@ -21,6 +23,8 @@ namespace CST {
                the ones the parser could not place on a node of the grammar. */
             SYNTAX_ERROR
         } kind;
+
+        // Name of CST rule
         std::string rule = {};
     
         // The term position on the PEG production rule which generated it

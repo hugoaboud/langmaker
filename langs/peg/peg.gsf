@@ -1,0 +1,25 @@
+// The semantics of a PEG document: the grammar the cst of it holds.
+
+[Grammar]:
+  rules[] = #Rule(rule)
+
+Rule:
+  name = text_of(name)
+  is_macro = exists(predicate)
+  terms[] = #Term(alternatives.sequence.term)
+
+Term:
+  kind = choice({
+    literal: literal
+    charmap: charmap
+    group: group
+    macro: macro
+    rule: name
+  })
+  literal = text_of(literal)
+  charmap = text_of(charmap)
+  predicate = exists(predicate)
+  modifier = exists(modifier)
+  terms[] = #Term(group.alternatives.sequence.term)
+  macro = text_of(macro.name)
+  rule = text_of(name)
