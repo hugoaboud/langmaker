@@ -1,11 +1,11 @@
-#ifndef LANGMAKER_ERRORS_H
-#define LANGMAKER_ERRORS_H
+#pragma once
 
 #include <cstdint>
 #include <initializer_list>
 #include <sstream>
 #include <string>
 #include <vector>
+#include "json.h"
 
 #define ERROR_FORMAT() \
     static_assert( \
@@ -35,7 +35,12 @@
             return this->start != NOPOS; \
         } \
         const std::string to_json() const { \
-            return "!![LLM] implement me!!"; \
+            std::ostringstream ss; \
+            ss << "{\"code\":\"" << this->code_str() << '"'; \
+            ss << ",\"message\":\"" << json_escape(this->message()) << '"'; \
+            if (this->has_position()) ss << ",\"start\":" << this->start << ",\"end\":" << this->end; \
+            ss << '}'; \
+            return ss.str(); \
         } \
     };
 
@@ -50,7 +55,11 @@
             return err::format(TEMPLATES[(size_t) code], this->refs); \
         } \
         const std::string to_json() const { \
-            return "!![LLM] implement me!!"; \
+            std::ostringstream ss; \
+            ss << "{\"code\":\"" << this->code_str() << '"'; \
+            ss << ",\"message\":\"" << json_escape(this->message()) << '"'; \
+            ss << "}"; \
+            return ss.str(); \
         } \
     };
 
@@ -94,5 +103,3 @@ namespace err {
     }
 
 }
-
-#endif

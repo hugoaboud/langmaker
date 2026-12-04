@@ -2,9 +2,11 @@
 #include "test.h"
 #include "../lang/peg.test.h"
 #include "../syntax/parser.test.h"
+#include "../bundle/syntax.test.h"
 
 // #include "../errors.test.h"
 // #include "../syntax/parser.test.h"
+#include "../bundle/syntax.test.h"
 // #include "../syntax/impl.test.h"
 // #include "../syntax/writer.test.h"
 
@@ -25,6 +27,7 @@ int main(int argc, char* argv[]) {
     
     test_lang_peg();
     test_syntax_parser();
+    test_bundle_syntax();
 
     // test_errors();
     // test_syntax_parser();

@@ -1,5 +1,6 @@
 #pragma once
 #include "../lib/test.h"
+#define RUNTIME_GRAMMAR
 #include "syntax/parser.h"
 
 /*

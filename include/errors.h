@@ -57,4 +57,21 @@ namespace err {
         ERROR_FORMAT()
         ERROR_STRUCT_NOPOS()
     }
+    
+    namespace Bundle {
+        
+        enum Code : uint8_t {
+            OK = 0x00,
+            INVALID_GRAMMAR,
+            COUNT
+        };
+
+        inline const Template TEMPLATES[] = {
+            { "OK", "OK", 0 },
+            { "BUNDLE_INVALID_GRAMMAR", "The grammar of this parser is not valid: {0}", 1 }
+        };
+
+        ERROR_FORMAT()
+        ERROR_STRUCT_NOPOS()
+    }
 }

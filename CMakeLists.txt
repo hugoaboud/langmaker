@@ -14,9 +14,40 @@ set(PARSER_SOURCES
     src/syntax/parser.cpp
 )
 
+set(BUNDLE_SOURCES
+    src/bundle/syntax.cpp
+)
+
+# The headers of a generated parser, bundled as one before the library is built
+
+add_executable(write_langmaker_header src/bundle/write_langmaker_header.cpp)
+
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/langmaker_asset.cpp
+    COMMAND write_langmaker_header
+        ${PROJECT_SOURCE_DIR}/include/syntax/parser.h
+        ${PROJECT_SOURCE_DIR}/include
+        ${CMAKE_BINARY_DIR}/langmaker.h
+        ${CMAKE_BINARY_DIR}/langmaker_asset.cpp
+    DEPENDS
+        ${PROJECT_SOURCE_DIR}/include/syntax/parser.h
+        ${PROJECT_SOURCE_DIR}/include/syntax/cst.h
+        ${PROJECT_SOURCE_DIR}/include/errors.h
+        ${PROJECT_SOURCE_DIR}/include/core/error.h
+        ${PROJECT_SOURCE_DIR}/include/core/json.h
+        ${PROJECT_SOURCE_DIR}/include/core/color.h
+    COMMENT "Bundling the headers of a generated parser"
+)
+
+add_custom_target(langmaker_header
+    DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/langmaker_asset.cpp
+)
+
 # Static Lib (llangmaker.a)
 
-add_library(langmaker STATIC ${PEG_SOURCES} ${PARSER_SOURCES})
+add_library(langmaker STATIC ${PEG_SOURCES} ${PARSER_SOURCES} ${BUNDLE_SOURCES} ${CMAKE_BINARY_DIR}/langmaker_asset.cpp)
+
+add_dependencies(langmaker langmaker_header)
 
 target_include_directories(langmaker
     PRIVATE ${INLINE_DIR}
