@@ -14,6 +14,9 @@ namespace syntax {
         struct Match {
             bool ok = false;
             size_t len = 0;
+
+            /** How many terms of the rule the reading stands for: a macro inlines its own. */
+            size_t terms = 1;
             std::vector<CST::Node> nodes = {};
         };
 
@@ -34,6 +37,9 @@ namespace syntax {
             const std::string& input;
             const size_t len;
 
+            /** The macros the rules declare as they are read, by the rule that declared them. */
+            Context context;
+
             /** The rules, at the index the memo of a rule is kept by. */
             std::vector<const PEG::Rule*> rules = {};
             std::unordered_map<std::string, size_t> index = {};
@@ -42,9 +48,10 @@ namespace syntax {
             /** The version of the memo of a position: growing a left recursion bumps it. */
             std::vector<uint32_t> depth = {};
 
-            Parser(const PEG::Grammar& grammar, const std::string& input):
+            Parser(const PEG::Grammar& grammar, const std::string& input, Context context):
                 input(input),
-                len(input.size()) {
+                len(input.size()),
+                context(std::move(context)) {
                 depth.resize(len + 1);
                 for (const auto& [name, rule] : grammar) {
                     index.emplace(name, rules.size());
@@ -80,10 +87,107 @@ namespace syntax {
                             entry.cycle_depth = ++depth[pos];
                         }
                         entry.in_rec_path = false;
+                        // a rule written `@name` keeps what it read, for the expansions of it
+                        if (entry.match.ok && rules[rule]->is_macro) add_macro(*rules[rule], entry.match);
                     }
                     entry.cycle_depth = depth[pos];
                 }
                 return entry.match;
+            }
+
+            // Macros
+
+            /** Keeps the text a macro rule read, split where the parameters of it are. */
+            void add_macro(const PEG::Rule& rule, const Match& match) {
+                Macro macro;
+                add_steps(macro, rule.terms, match.nodes);
+                context.macros[rule.name].push_back(std::move(macro));
+            }
+
+            void add_steps(Macro& macro, const std::vector<PEG::Term>& terms, const std::vector<CST::Node>& nodes) {
+                for (const auto& node : nodes) {
+                    // a node an expansion of another macro left stands for the terms it read
+                    const PEG::Term* term = node.term < terms.size() ? &terms[node.term] : nullptr;
+
+                    // a parameter is where an expansion passes text of its own
+                    if (term != nullptr && term->type == PEG::Term::GROUP_MACRO) {
+                        macro.push_back({ .kind = MacroStep::PARAMETER, .term = node.term });
+                        continue;
+                    }
+                    // a node that holds a parameter is split, so the text around it is kept
+                    if (term != nullptr && term->type == PEG::Term::GROUP && holds_parameter(term->content.children)) {
+                        add_steps(macro, term->content.children, node.children);
+                        continue;
+                    }
+                    // a node that read nothing adds no text
+                    if (node.end <= node.start) continue;
+                    macro.push_back({
+                        .kind = MacroStep::TEXT,
+                        .node_kind = node.kind,
+                        .term = node.term,
+                        .rule = node.rule,
+                        .text = input.substr(node.start, node.end - node.start)
+                    });
+                }
+            }
+
+            /** Whether the terms of a rule or of a group write a parameter. */
+            static bool holds_parameter(const std::vector<PEG::Term>& terms) {
+                for (const auto& term : terms) {
+                    if (term.type == PEG::Term::GROUP_MACRO) return true;
+                    if (term.type == PEG::Term::GROUP && holds_parameter(term.content.children)) return true;
+                }
+                return false;
+            }
+
+            /** A macro name expanded: the text it kept, read again with the arguments passed. */
+            Match expand(const std::string& name, const std::vector<PEG::Term>& args, const size_t pos) {
+                const auto found = context.macros.find(name);
+                if (found == context.macros.end()) return Match{};
+
+                // any of the macros that name kept may be the text this expansion was written for
+                for (const auto& macro : found->second) {
+                    const Match match = replay(macro, args, pos);
+                    if (match.ok) return match;
+                }
+                return Match{};
+            }
+
+            /** The text of a macro, read again: what it kept as it is, and its parameters
+                with the arguments the expansion passes, in the order they come. */
+            Match replay(const Macro& macro, const std::vector<PEG::Term>& args, const size_t pos) {
+                size_t at = pos;
+                size_t arg = 0;
+
+                Match out;
+                out.ok = true;
+                // an expansion stands for the terms the macro it read was written with
+                out.terms = macro.size();
+
+                for (const auto& step : macro) {
+                    if (step.kind == MacroStep::PARAMETER) {
+                        if (arg >= args.size()) return Match{};
+                        Match read = match_term(args[arg], arg, at);
+                        if (!read.ok) return Match{};
+                        // the terms of an argument are read where the parameter of the macro was
+                        for (auto& node : read.nodes) {
+                            node.term = step.term;
+                            out.nodes.push_back(std::move(node));
+                        }
+                        at += read.len;
+                        arg++;
+                        continue;
+                    }
+                    const size_t size = step.text.size();
+                    if (at + size > len || input.compare(at, size, step.text) != 0) return Match{};
+                    out.nodes.push_back(__SYNTAX_STEP_NODE(step, at, at + size));
+                    at += size;
+                }
+
+                // an expansion passes one argument per parameter of the macro
+                if (arg != args.size()) return Match{};
+                out.len = at - pos;
+                return out;
             }
 
             // Grammar
@@ -105,11 +209,16 @@ namespace syntax {
             Match match_sequence(const std::vector<PEG::Term>& terms, const size_t pos, const size_t from, const size_t to) {
                 Match out;
                 out.ok = true;
+                size_t at = pos;
+                size_t index = from;
+
                 for (size_t i = from; i < to; i++) {
-                    const Match one = match_term(terms[i], i, pos + out.len);
+                    const Match one = match_term(terms[i], index, at);
                     if (!one.ok) return Match{};
                     out.len += one.len;
                     out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
+                    at += one.len;
+                    index += one.terms;
                 }
                 return out;
             }
@@ -124,6 +233,7 @@ namespace syntax {
                 while (true) {
                     const Match one = match_once(term, index, at);
                     if (!one.ok) break;
+                    out.terms = one.terms;
                     out.len += one.len;
                     out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
                     at += one.len;
@@ -140,6 +250,7 @@ namespace syntax {
                 it leaves there. */
             Match match_once(const PEG::Term& term, const size_t index, const size_t pos) {
                 size_t it = pos;
+                size_t terms = 1;
                 std::vector<CST::Node> nodes;
                 bool matched = true;
 
@@ -176,10 +287,28 @@ namespace syntax {
                         it += read.len;
                         break;
                     }
-                    // a choice is where an alternative ends, and a macro is not read yet
-                    case PEG::Term::CHOICE:
-                    case PEG::Term::MACRO:
+                    case PEG::Term::MACRO: {
+                        // an expansion reads the text a macro of that name kept
+                        Match read = expand(term.content.macro.first, term.content.macro.second, pos);
+                        matched = read.ok;
+                        if (!matched) break;
+                        terms = read.terms;
+                        for (auto& node : read.nodes) nodes.push_back(std::move(node));
+                        it += read.len;
+                        break;
+                    }
                     case PEG::Term::GROUP_MACRO: {
+                        // out of an expansion, a parameter reads what it holds, as a group does
+                        Match read = match_alternatives(term.content.children, pos);
+                        matched = read.ok;
+                        if (!matched) break;
+                        nodes.push_back(__SYNTAX_GROUP_NODE(index, pos, pos + read.len));
+                        nodes.back().children = std::move(read.nodes);
+                        it += read.len;
+                        break;
+                    }
+                    // a choice is where an alternative ends
+                    case PEG::Term::CHOICE: {
                         matched = false;
                         break;
                     }
@@ -188,13 +317,13 @@ namespace syntax {
                 __SYNTAX_PREDICATE(term.predicate)
 
                 if (!matched) return Match{};
-                return { .ok = true, .len = it - pos, .nodes = std::move(nodes) };
+                return { .ok = true, .len = it - pos, .terms = terms, .nodes = std::move(nodes) };
             }
         };
     }
 
-    const res_t parse(const PEG::Grammar& grammar, std::string input) {
-        Parser parser(grammar, input);
+    const res_t parse(const PEG::Grammar& grammar, std::string input, Context context) {
+        Parser parser(grammar, input, std::move(context));
         Match match = parser.match("grammar", 0);
 
         std::vector<err::CST::Error> errors = {};

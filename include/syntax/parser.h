@@ -15,7 +15,7 @@ namespace syntax {
         const std::vector<err::CST::Error> errors;
     };
 
-    const res_t parse(const PEG::Grammar& grammar, std::string input);
+    const res_t parse(const PEG::Grammar& grammar, std::string input, Context context = {});
 
 }
 
@@ -74,3 +74,13 @@ namespace syntax {
 #define __SYNTAX_TEXT_NODE(TERM, START, END) __SYNTAX_NODE(LITERAL, "", TERM, START, END)
 #define __SYNTAX_GROUP_NODE(TERM, START, END) __SYNTAX_NODE(GROUP, "", TERM, START, END)
 #define __SYNTAX_RULE_NODE(NAME, TERM, START, END) __SYNTAX_NODE(RULE, NAME, TERM, START, END)
+
+// The node of a text a macro kept, read again as the node the macro was written with
+#define __SYNTAX_STEP_NODE(STEP, START, END) \
+    CST::Node { \
+        .kind = (STEP).node_kind, \
+        .rule = (STEP).rule, \
+        .term = (STEP).term, \
+        .start = (uint32_t) (START), \
+        .end = (uint32_t) (END), \
+    }

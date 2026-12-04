@@ -23,7 +23,7 @@
 
 int main(int argc, char* argv[]) {
     
-    // test_lang_peg();
+    test_lang_peg();
     test_syntax_parser();
 
     // test_errors();
