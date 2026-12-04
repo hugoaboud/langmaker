@@ -8,7 +8,7 @@
 #include "util/color.h"
 #include "util/json.h"
 
-namespace CST {
+namespace langmaker::CST {
 
     struct Node {
 

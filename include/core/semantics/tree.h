@@ -18,7 +18,7 @@
     the map of nodes, or the value which the transform of it read.
 */
 
-namespace AST {
+namespace langmaker::AST {
 
     /** A value a prop holds: a text, a number, or a boolean. */
     struct Data {

@@ -1,7 +1,5 @@
 #pragma once
 
-#ifdef RUNTIME_MODE
-
 #include "tree.h"
 
 #include <cstdint>
@@ -18,7 +16,7 @@
     Semantics schema, compiled from a GSF or manually written.
 */
 
-namespace semantics {
+namespace langmaker::semantics {
 
     /**
         A step of a cst selector: a rule of the cst, an occurrence of it, the index of a
@@ -161,5 +159,3 @@ namespace semantics {
     };
 
 }
-
-#endif

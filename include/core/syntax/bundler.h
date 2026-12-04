@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "schema.h"
-#include "../bundler.h"
 
 /*
     Syntax : Bundler
@@ -14,8 +13,7 @@
     Writes the parser of a grammar as the code of one: the tables the compiler made of it,
     as the arrays a generated parser is written with.
 */
-
-namespace syntax {
+namespace langmaker::syntax {
 
     namespace {
 
@@ -132,14 +130,14 @@ namespace syntax {
                     else ranges << "nullptr";
 
                     body << "        { .kind = " << written(term.kind)
-                         << ", .predicate = " << written(term.predicate)
-                         << ", .modifier = " << written(term.modifier)
-                         << ", .text = " << written(term.text)
-                         << ", .ranges = " << ranges.str()
-                         << ", .range_count = " << term.range_count
-                         << ", .from = " << term.from
-                         << ", .to = " << term.to
-                         << " },\n";
+                        << ", .predicate = " << written(term.predicate)
+                        << ", .modifier = " << written(term.modifier)
+                        << ", .text = " << written(term.text)
+                        << ", .ranges = " << ranges.str()
+                        << ", .range_count = " << term.range_count
+                        << ", .from = " << term.from
+                        << ", .to = " << term.to
+                        << " },\n";
                 }
                 body << "    };\n\n";
             }
@@ -150,10 +148,10 @@ namespace syntax {
                 for (uint32_t at = 0; at < grammar.rule_count; at++) {
                     const syntax::Rule& rule = grammar.rules[at];
                     body << "        { .name = " << written(rule.name)
-                         << ", .from = " << rule.from
-                         << ", .to = " << rule.to
-                         << ", .is_macro = " << (rule.is_macro ? "true" : "false")
-                         << " },\n";
+                        << ", .from = " << rule.from
+                        << ", .to = " << rule.to
+                        << ", .is_macro = " << (rule.is_macro ? "true" : "false")
+                        << " },\n";
                 }
                 body << "    };\n\n";
             }
@@ -165,6 +163,14 @@ namespace syntax {
                 body << "        .rule_count = " << grammar.rule_count << "u,\n";
                 body << "    };\n\n";
             }
+        };
+    }
+
+    namespace bundler {
+        struct res_t {
+            const bool ok;
+            const std::string parser = nullptr;
+            const std::vector<err::Bundle::Error> errors;
         };
     }
 
@@ -205,7 +211,6 @@ namespace syntax {
         body << "  }\n";
         body << "}\n\n";
 
-        bundler::Parser* parser = new bundler::Parser({ bundler::LANGMAKER_HEADER, body.str() });
-        return { .ok = true, .parser = parser, .errors = {} };
+        return { .ok = true, .parser = body.str(), .errors = {} };
     }
 }

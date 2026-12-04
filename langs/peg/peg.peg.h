@@ -7,7 +7,7 @@
     the bundler, and is held here instead: a parser of the notation is what writes a parser.
 */
 
-namespace peg_syntax {
+namespace langmaker::peg {
 
     const syntax::Range GRAMMAR_RANGES[] = {
         { .from = 9, .to = 9 },

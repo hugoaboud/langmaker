@@ -12,7 +12,7 @@
 
 #include "langs/gsf.h"
 
-namespace semantics {
+namespace langmaker::semantics {
 
     /** A group of a rule is named `rule_3` in a selector, and holds no rule of its own. */
     inline bool split_group(const std::string& name, std::string& rule, uint16_t& index) {

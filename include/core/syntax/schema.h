@@ -14,7 +14,7 @@
     Syntax schema, compiled from a PEG or manually written.
 */
 
-namespace syntax {
+namespace langmaker::syntax {
 
     /** A range of bytes a charmap holds. */
     struct Range {

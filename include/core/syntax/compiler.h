@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "langs/peg.h"
+#include "peg.h"
 
 
 /*
@@ -18,7 +18,7 @@
     Compile a PEG into a syntax table
 */
 
-namespace syntax {
+namespace langmaker::syntax {
 
     /**
         Compiles a grammar into the tables a parser reads: every term of every rule
@@ -45,7 +45,7 @@ namespace syntax {
         }
 
         /** Reserves a place for every term of a list, and fills them. */
-        uint32_t hold(const std::vector<PEG::Term>& list) {
+        uint32_t hold(const std::vector<peg::Term>& list) {
             const uint32_t from = (uint32_t) terms.size();
             terms.resize(from + list.size());
             range_from.resize(from + list.size());
@@ -57,17 +57,17 @@ namespace syntax {
             Writes a term of the list, holding the terms inside it first: holding them
             may move the list, so the term is a place in it, not a reference to one.
         */
-        void write(const PEG::Term& term, const uint32_t at) {
+        void write(const peg::Term& term, const uint32_t at) {
             Term out;
             out.predicate = held(term.predicate);
             out.modifier = held(term.modifier);
 
             switch (term.type) {
-                case PEG::Term::LITERAL:
+                case peg::Term::LITERAL:
                     out.kind = Term::LITERAL;
                     out.text = hold(term.content.str);
                     break;
-                case PEG::Term::CHARMAP:
+                case peg::Term::CHARMAP:
                     out.kind = Term::CHARMAP;
                     out.range_count = (uint32_t) term.content.charmap.size();
                     range_from[at] = (uint32_t) ranges.size();
@@ -75,24 +75,24 @@ namespace syntax {
                         ranges.push_back({ .from = range.first, .to = range.second });
                     }
                     break;
-                case PEG::Term::IDENTIFIER:
+                case peg::Term::IDENTIFIER:
                     out.kind = Term::RULE;
                     out.text = hold(term.content.str);
                     break;
-                case PEG::Term::GROUP:
+                case peg::Term::GROUP:
                     out.kind = Term::GROUP;
                     out.from = hold(term.content.children);
                     out.to = (uint32_t) (out.from + term.content.children.size());
                     break;
-                case PEG::Term::GROUP_MACRO:
+                case peg::Term::GROUP_MACRO:
                     out.kind = Term::PARAMETER;
                     out.from = hold(term.content.children);
                     out.to = (uint32_t) (out.from + term.content.children.size());
                     break;
-                case PEG::Term::CHOICE:
+                case peg::Term::CHOICE:
                     out.kind = Term::CHOICE;
                     break;
-                case PEG::Term::MACRO:
+                case peg::Term::MACRO:
                     out.kind = Term::MACRO;
                     out.text = hold(term.content.macro.first);
                     out.from = hold(term.content.macro.second);
@@ -103,27 +103,27 @@ namespace syntax {
             terms[at] = out;
         }
 
-        static Term::Predicate held(const PEG::Term::Predicate predicate) {
+        static Term::Predicate held(const peg::Term::Predicate predicate) {
             switch (predicate) {
-                case PEG::Term::Predicate::AND: return Term::AND;
-                case PEG::Term::Predicate::NOT: return Term::NOT;
-                case PEG::Term::Predicate::NONE: return Term::NONE;
+                case peg::Term::Predicate::AND: return Term::AND;
+                case peg::Term::Predicate::NOT: return Term::NOT;
+                case peg::Term::Predicate::NONE: return Term::NONE;
             }
             return Term::NONE;
         }
 
-        static Term::Modifier held(const PEG::Term::Modifier modifier) {
+        static Term::Modifier held(const peg::Term::Modifier modifier) {
             switch (modifier) {
-                case PEG::Term::Modifier::OPTIONAL: return Term::OPTIONAL;
-                case PEG::Term::Modifier::ZERO_OR_N: return Term::ZERO_OR_N;
-                case PEG::Term::Modifier::ONE_OR_N: return Term::ONE_OR_N;
-                case PEG::Term::Modifier::NONE: return Term::ONCE;
+                case peg::Term::Modifier::OPTIONAL: return Term::OPTIONAL;
+                case peg::Term::Modifier::ZERO_OR_N: return Term::ZERO_OR_N;
+                case peg::Term::Modifier::ONE_OR_N: return Term::ONE_OR_N;
+                case peg::Term::Modifier::NONE: return Term::ONCE;
             }
             return Term::ONCE;
         }
 
         /** Compiles every rule of a grammar, and the terms of every group of them. */
-        Grammar compile(const PEG::Grammar& grammar) {
+        Grammar compile(const peg::Grammar& grammar) {
             texts.push_back("");
 
             for (const auto& [name, rule] : grammar) {
@@ -158,7 +158,7 @@ namespace syntax {
         Compiler compiler;
         Grammar grammar = {};
 
-        Compiled(const PEG::Grammar& read) {
+        Compiled(const peg::Grammar& read) {
             this->grammar = compiler.compile(read);
         }
 
@@ -169,7 +169,7 @@ namespace syntax {
     };
 
     /** Compiles a grammar into the tables a parser reads it by. */
-    inline Compiled compile(const PEG::Grammar& grammar) {
+    inline Compiled compile(const peg::Grammar& grammar) {
         return Compiled(grammar);
     }
 

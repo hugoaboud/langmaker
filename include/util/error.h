@@ -63,43 +63,48 @@
         } \
     };
 
-namespace err {
+namespace langmaker {
 
-    constexpr uint32_t NOPOS = 0xFFFFFFFF;
-
-    struct Template {
-        /** The name of the code, for logs and for the tests. */
-        const char* name;
-        /** The message, with the refs it interpolates written `{0}`, `{1}`, ... */
-        const char* tmpl;
-        /** How many refs the message interpolates. */
-        uint8_t refs;
-    };
-
-    /** The message of a code, its refs interpolated in the template. */
-    template <typename R>
-    inline std::string format(const Template& tmpl_obj, const R& refs) {
-        const std::string tmpl = tmpl_obj.tmpl;
-        std::ostringstream ss;
-        for (size_t i = 0; i < tmpl.size(); i++) {
-            if (tmpl[i] != '{') {
-                ss << tmpl[i];
-                continue;
+    namespace err {
+    
+        constexpr uint32_t NOPOS = 0xFFFFFFFF;
+    
+        struct Template {
+            /** The name of the code, for logs and for the tests. */
+            const char* name;
+            /** The message, with the refs it interpolates written `{0}`, `{1}`, ... */
+            const char* tmpl;
+            /** How many refs the message interpolates. */
+            uint8_t refs;
+        };
+    
+        /** The message of a code, its refs interpolated in the template. */
+        template <typename R>
+        inline std::string format(const Template& tmpl_obj, const R& refs) {
+            const std::string tmpl = tmpl_obj.tmpl;
+            std::ostringstream ss;
+            for (size_t i = 0; i < tmpl.size(); i++) {
+                if (tmpl[i] != '{') {
+                    ss << tmpl[i];
+                    continue;
+                }
+                size_t end = i + 1;
+                size_t index = 0;
+                while (end < tmpl.size() && tmpl[end] >= '0' && tmpl[end] <= '9') {
+                    index = index * 10 + (size_t) (tmpl[end] - '0');
+                    end++;
+                }
+                if (end >= tmpl.size() || tmpl[end] != '}') {
+                    ss << tmpl[i];
+                    continue;
+                }
+                if (index < refs.size()) ss << refs[index];
+                i = end;
             }
-            size_t end = i + 1;
-            size_t index = 0;
-            while (end < tmpl.size() && tmpl[end] >= '0' && tmpl[end] <= '9') {
-                index = index * 10 + (size_t) (tmpl[end] - '0');
-                end++;
-            }
-            if (end >= tmpl.size() || tmpl[end] != '}') {
-                ss << tmpl[i];
-                continue;
-            }
-            if (index < refs.size()) ss << refs[index];
-            i = end;
+            return ss.str();
         }
-        return ss.str();
+    
     }
-
+    
 }
+

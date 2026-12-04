@@ -1,7 +1,7 @@
 // This file is a tool which calls "bundle.h" "bundle" function for each languague on the `langs/` folder (peg and gsf).
 // It's run by CMake, wher syntax/assets.cpp was called.
 
-// The files are output to the `include/langs/` folder, a single header each ("peg.h", "gsf.h").
+// The files are output to the `langs/` folder, a single header each ("peg.h", "gsf.h").
 
 // The tool reads grammars in runtime mode, and writes parsers for precompile mode: the
 // tables of a schema are the ones a runtime parser reads, and the code written holds them.
@@ -12,20 +12,21 @@
 #define RUNTIME_MODE
 #endif
 
-#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <utility>
 #include <vector>
+#include <deque>
 
+#include "core/syntax/schema.h"
 #include "core/bundler.h"
 #include "core/semantics/schema.h"
 #include "core/syntax/parser.h"
-#include "core/syntax/schema.h"
-#include "langs/peg/peg.peg.h"
+#include "peg/peg.peg.h"
+
+using namespace langmaker;
 
 namespace {
 
@@ -645,8 +646,8 @@ int main(int argc, char* argv[]) {
     // The syntax of PEG is held as the tables of a parser, which is the parser of PEG: it
     // is the parser written of the peg of a peg, which reads a grammar of the notation.
     // It is kept as a header of the project, since the parser it is the tables of is what
-    // would write it: a build has no `include/langs` before it writes one.
-    const syntax::Grammar& PEG_stx_Grammar = peg_syntax::GRAMMAR;
+    // would write it: a build has no `langs` before it writes one.
+    const syntax::Grammar& PEG_stx_Grammar = peg::GRAMMAR;
 
     // Step 2: PEG_stx_parser + `langs/gsf/gsf.peg` -> GSF_stx_CST
     // The parser of PEG reads the peg of GSF, which is a grammar of the notation of GSF.
@@ -713,27 +714,24 @@ int main(int argc, char* argv[]) {
         // The parser of the syntax of a language, and the ast of its semantics, as one header.
         const syntax::Grammar& syntax = std::string(one.name) == "peg" ? PEG_stx_Grammar : GSF_stx_Grammar;
         const bundler::res_t written = bundler::bundle(one.name, syntax, semantics);
-        if (!written.ok || written.parser == nullptr) {
+        if (!written.ok) {
             std::cerr << "langs: the " << one.name << " parser was not written" << std::endl;
             for (const auto& error : written.errors) std::cerr << "    " << error.message() << std::endl;
-            delete written.parser;
             return 1;
         }
 
         // Step 11: PEG_parser_header + GSF_parser_header -> lang_header
         // The header of a language is the header of this build, written where a generated
-        // parser is read: `include/langs/peg.h`, and `include/langs/gsf.h`.
+        // parser is read: `langs/peg.h`, and `langs/gsf.h`.
         // the header of the language includes the core it reads, as its output lives
         // beside it: the text of the core is written only when it is asked for
-        const bundler::Parser& lang_header = *written.parser;
-        const std::string path = std::string("include/langs/") + one.name + ".h";
+        const std::string& lang_header = written.parser;
+        const std::string path = std::string("langs/") + one.name + ".h";
         std::filesystem::create_directories(std::filesystem::path(path).parent_path());
-        if (!write_file(path, lang_header.body)) {
+        if (!write_file(path, lang_header)) {
             std::cerr << "langs: cannot write " << path << std::endl;
-            delete written.parser;
             return 1;
         }
-        delete written.parser;
     }
 
     return 0;

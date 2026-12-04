@@ -1,10 +1,10 @@
 #pragma once
 
 #include "tree.h"
-#include "core/syntax/tree.h"
 
 #ifdef RUNTIME_MODE
     #include "schema.h"
+    #include "core/syntax/tree.h"
 #endif
 
 #include <cstdint>
@@ -104,7 +104,7 @@
 // semantics embeds the macros above in the rules it was generated for, and holds its
 // own nodes, so it needs no parser of tables.
 
-namespace semantics {
+namespace langmaker::semantics {
 
     struct res_t {
         const bool ok = false;

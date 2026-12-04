@@ -6,6 +6,8 @@
 #endif
 #include "core/syntax/parser.h"
 
+using namespace langmaker;
+
 /*
     Every feature of a syntax schema has its test here: a schema is written in C++, a
     parser is set with it, and the CSTs of the texts it reads are checked. No peg is

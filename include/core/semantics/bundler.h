@@ -1,11 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "schema.h"
-#include "../bundler.h"
 
 /*
     Semantics : Bundler
@@ -18,7 +18,7 @@
     - The code which fills them out of the cst of a document, and the `parse` of it.
 */
 
-namespace semantics {
+namespace langmaker::semantics {
 
     namespace {
 
@@ -556,6 +556,14 @@ namespace semantics {
         };
     }
 
+    namespace bundler {
+        struct res_t {
+            const bool ok;
+            const std::string parser = nullptr;
+            const std::vector<err::Bundle::Error> errors;
+        };
+    }
+
     /** The parser of a gsf, as the code of one: the ast of it, and what fills it. */
     inline const bundler::res_t write_semantics_parser(const char* name, const Grammar& grammar) {
         // a document is built from the root rule of a gsf, so a gsf without one has no parser
@@ -588,7 +596,6 @@ namespace semantics {
         body << "    }\n";
         body << "}\n";
 
-        bundler::Parser* parser = new bundler::Parser({ bundler::LANGMAKER_HEADER, body.str() });
-        return { .ok = true, .parser = parser, .errors = {} };
+        return { .ok = true, .parser = body.str(), .errors = {} };
     }
 }

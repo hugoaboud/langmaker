@@ -54,8 +54,8 @@ qb_suite(syntax_compiler, "syntax > compiler", {
     qb_describe("Terms", {
 
         qb_test("a literal", {
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::literal("abc") } } }
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::literal("abc") } } }
             };
 
             auto compiled = syntax::compile(peg);
@@ -69,8 +69,8 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a charmap", {
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::charmap({ { 'a', 'z' }, { '0', '9' } }) } } }
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::charmap({ { 'a', 'z' }, { '0', '9' } }) } } }
             };
 
             auto compiled = syntax::compile(peg);
@@ -87,9 +87,9 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a rule reference", {
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::identifier("digit") } } },
-                { "digit", { .name = "digit", .terms = { PEG::Term::charmap({ { '0', '9' } }) } } }
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::identifier("digit") } } },
+                { "digit", { .name = "digit", .terms = { peg::Term::charmap({ { '0', '9' } }) } } }
             };
 
             auto compiled = syntax::compile(peg);
@@ -102,9 +102,9 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a group", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::group({ PEG::Term::literal("a"), PEG::Term::literal("b") })
+                    peg::Term::group({ peg::Term::literal("a"), peg::Term::literal("b") })
                 } } }
             };
 
@@ -120,12 +120,12 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a choice", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::group({
-                        PEG::Term::literal("a"),
-                        PEG::Term::choice(),
-                        PEG::Term::literal("b")
+                    peg::Term::group({
+                        peg::Term::literal("a"),
+                        peg::Term::choice(),
+                        peg::Term::literal("b")
                     })
                 } } }
             };
@@ -139,11 +139,11 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a nested group", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::group({
-                        PEG::Term::literal("a"),
-                        PEG::Term::group({ PEG::Term::literal("b") })
+                    peg::Term::group({
+                        peg::Term::literal("a"),
+                        peg::Term::group({ peg::Term::literal("b") })
                     })
                 } } }
             };
@@ -163,10 +163,10 @@ qb_suite(syntax_compiler, "syntax > compiler", {
     qb_describe("Predicates and modifiers", {
 
         qb_test("a predicate", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::literal("a", PEG::Term::Predicate::AND),
-                    PEG::Term::literal("b", PEG::Term::Predicate::NOT)
+                    peg::Term::literal("a", peg::Term::Predicate::AND),
+                    peg::Term::literal("b", peg::Term::Predicate::NOT)
                 } } }
             };
 
@@ -179,11 +179,11 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a modifier", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::literal("a", PEG::Term::Predicate::NONE, PEG::Term::Modifier::OPTIONAL),
-                    PEG::Term::literal("b", PEG::Term::Predicate::NONE, PEG::Term::Modifier::ZERO_OR_N),
-                    PEG::Term::literal("c", PEG::Term::Predicate::NONE, PEG::Term::Modifier::ONE_OR_N)
+                    peg::Term::literal("a", peg::Term::Predicate::NONE, peg::Term::Modifier::OPTIONAL),
+                    peg::Term::literal("b", peg::Term::Predicate::NONE, peg::Term::Modifier::ZERO_OR_N),
+                    peg::Term::literal("c", peg::Term::Predicate::NONE, peg::Term::Modifier::ONE_OR_N)
                 } } }
             };
 
@@ -197,9 +197,9 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a predicate on a group", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::group({ PEG::Term::literal("a") }, PEG::Term::Predicate::AND, PEG::Term::Modifier::OPTIONAL)
+                    peg::Term::group({ peg::Term::literal("a") }, peg::Term::Predicate::AND, peg::Term::Modifier::OPTIONAL)
                 } } }
             };
 
@@ -215,10 +215,10 @@ qb_suite(syntax_compiler, "syntax > compiler", {
     qb_describe("Macros", {
 
         qb_test("a macro rule", {
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::identifier("@verb") } } },
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::identifier("@verb") } } },
                 { "@verb", { .name = "@verb", .terms = {
-                    PEG::Term::charmap({ { 'a', 'z' } }, PEG::Term::Predicate::NONE, PEG::Term::Modifier::ONE_OR_N)
+                    peg::Term::charmap({ { 'a', 'z' } }, peg::Term::Predicate::NONE, peg::Term::Modifier::ONE_OR_N)
                 }, .is_macro = true } }
             };
 
@@ -231,10 +231,10 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a parameter", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "@op", { .name = "@op", .terms = {
-                    PEG::Term::group_macro({ PEG::Term::charmap({ { 'a', 'z' } }) }),
-                    PEG::Term::literal("-")
+                    peg::Term::group_macro({ peg::Term::charmap({ { 'a', 'z' } }) }),
+                    peg::Term::literal("-")
                 }, .is_macro = true } }
             };
 
@@ -248,10 +248,10 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("a macro expansion", {
-            PEG::macro_t expandable = { "op", { PEG::Term::group({ PEG::Term::charmap({ { 'a', 'z' } }) }) } };
+            peg::macro_t expandable = { "op", { peg::Term::group({ peg::Term::charmap({ { 'a', 'z' } }) }) } };
 
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::macro(expandable) } } }
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::macro(expandable) } } }
             };
 
             auto compiled = syntax::compile(peg);
@@ -269,10 +269,10 @@ qb_suite(syntax_compiler, "syntax > compiler", {
     qb_describe("Rules", {
 
         qb_test("every rule of a grammar is compiled", {
-            PEG::Grammar peg = {
-                { "grammar", { .name = "grammar", .terms = { PEG::Term::identifier("word") } } },
-                { "word", { .name = "word", .terms = { PEG::Term::literal("w") } } },
-                { "other", { .name = "other", .terms = { PEG::Term::literal("o") } } }
+            peg::Grammar peg = {
+                { "grammar", { .name = "grammar", .terms = { peg::Term::identifier("word") } } },
+                { "word", { .name = "word", .terms = { peg::Term::literal("w") } } },
+                { "other", { .name = "other", .terms = { peg::Term::literal("o") } } }
             };
 
             auto compiled = syntax::compile(peg);
@@ -288,11 +288,11 @@ qb_suite(syntax_compiler, "syntax > compiler", {
         })
 
         qb_test("the terms of a rule are kept in the order it writes them", {
-            PEG::Grammar peg = {
+            peg::Grammar peg = {
                 { "grammar", { .name = "grammar", .terms = {
-                    PEG::Term::literal("a"),
-                    PEG::Term::identifier("b"),
-                    PEG::Term::charmap({ { '0', '9' } })
+                    peg::Term::literal("a"),
+                    peg::Term::identifier("b"),
+                    peg::Term::charmap({ { '0', '9' } })
                 } } }
             };
 

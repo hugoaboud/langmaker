@@ -6,6 +6,23 @@ set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}" )
 set(CMAKE_BUILD_TYPE Debug)
 project (langmaker)
 
+# `include/langs/peg.h` and `include/langs/gsf.h`
+# The parsers of the languages langmaker is based on, written by langmaker
+
+add_executable(langmaker_boot src/boot.cpp)
+
+target_include_directories(langmaker_boot
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
+    PRIVATE ${PROJECT_SOURCE_DIR}/langs
+)
+
+add_custom_target(lang_headers
+    COMMAND langmaker_boot
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    DEPENDS langmaker_boot
+    COMMENT "Writing the PEG and GSF parsers..."
+)
+
 # `build/langmaker.h` and `build/assets.cpp`
 # The headers of a generated parser, bundled as one, and the same text as the asset a
 # language header is written with. Both are read by the build, so both are made first.
@@ -41,40 +58,16 @@ add_custom_command(
 )
 
 add_custom_target(langmaker_header
-    DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h ${CMAKE_BINARY_DIR}/assets.cpp
-)
-
-# `include/langs/peg.h` and `include/langs/gsf.h`
-# The parsers of the languages langmaker is based on, written by langmaker
-
-# the tool writes the text of a header, which is the asset of the build
-add_executable(langmaker_boot src/boot.cpp ${CMAKE_BINARY_DIR}/assets.cpp)
-
-target_include_directories(langmaker_boot
-    PRIVATE ${PROJECT_SOURCE_DIR}
-    PRIVATE ${PROJECT_SOURCE_DIR}/include
-)
-
-add_dependencies(langmaker_boot langmaker_header)
-
-add_custom_target(langs_headers
-    COMMAND langmaker_boot
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    DEPENDS langmaker_boot
-    COMMENT "Writing the PEG and GSF parsers..."
+    DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h
 )
 
 # Tests
 
-add_executable(test test/main.cpp ${CMAKE_BINARY_DIR}/assets.cpp)
+add_executable(test test/main.cpp)
 
 target_include_directories(test
-    PRIVATE ${PROJECT_SOURCE_DIR}
     PRIVATE ${PROJECT_SOURCE_DIR}/include
-    PRIVATE ${CMAKE_BINARY_DIR}
+    PRIVATE ${PROJECT_SOURCE_DIR}/langs
 )
 
-# the tests read a grammar in memory, and write parsers of it
-target_compile_definitions(test PRIVATE RUNTIME_MODE)
-
-add_dependencies(test langmaker_header langs_headers)
+add_dependencies(test langmaker_header lang_headers)

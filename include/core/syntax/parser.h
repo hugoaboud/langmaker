@@ -80,8 +80,7 @@
         .end = (uint32_t) (END), \
     }
 
-    
-namespace syntax {
+namespace langmaker::syntax {
 
     /** What a reading of a rule took: the text, the errors of it, and the nodes it left. */
     struct Match {
