@@ -4,15 +4,19 @@
 
     Every `#include "name"` of the root header is replaced by the contents of the header
     it names, and so are the includes of that header, and so on. Every include is bundled,
-    the ones a parser of a grammar in memory needs as well: the `#ifdef RUNTIME_GRAMMAR`
+    the ones a parser of a grammar in memory needs as well: the `#ifdef RUNTIME_MODE`
     blocks of the headers are kept, so a parser which reads a grammar at run time is had by
-    defining RUNTIME_GRAMMAR before the header.
+    defining RUNTIME_MODE before the header.
+
+    The asset a language header is written with is the same text without the blocks of
+    RUNTIME_MODE: a generated parser is written to be embedded, which is the opposite of
+    reading a grammar at run time.
 
     The namespaces a generated parser has no use for are left out of the bundle: the errors
     of the bundling itself name things a generated parser never holds. A namespace is added
     to that list by naming it in REMOVED.
 
-    usage: write_syntax_assets <root header> <include dir> <header out> <asset out>
+    usage: amalgamate_header <root header> <include dir> <header out> <asset out>
 */
 
 #include <cstring>
@@ -154,13 +158,12 @@ namespace {
     struct Bundler {
 
         /** The bundle as it is written: the includes of the standard library, once each,
-            then the headers, under the namespace a parser is written in. */
+            then the headers, each in the namespace it declares. */
         std::string text() const {
             std::string text = "";
             for (const auto& include : this->includes) text += include + "\n";
-            text += "\nnamespace langmaker {\n\n";
+            text += "\n";
             text += this->out;
-            text += "\n}\n";
             return text;
         }
 
@@ -176,13 +179,17 @@ namespace {
         /** The headers being written, which a header may not include again. */
         Guard writing = {};
 
-        Bundler(const std::string& root): root(root) {}
+        /** Whether the blocks of RUNTIME_MODE are kept: the asset of a header is embedded,
+            which is the opposite of reading a grammar at run time. */
+        const bool runtime;
+
+        Bundler(const std::string& root, const bool runtime = true): root(root), runtime(runtime) {}
 
         /** Writes a header and the headers it includes. */
         bool add(const std::string& path) {
             for (const auto& it : this->writing) {
                 if (it == path) {
-                    std::cerr << "write_syntax_assets: " << path << " includes itself" << std::endl;
+                    std::cerr << "amalgamate_header: " << path << " includes itself" << std::endl;
                     return false;
                 }
             }
@@ -192,7 +199,7 @@ namespace {
 
             const std::string text = read(path);
             if (text.empty()) {
-                std::cerr << "write_syntax_assets: cannot read " << path << std::endl;
+                std::cerr << "amalgamate_header: cannot read " << path << std::endl;
                 return false;
             }
 
@@ -200,6 +207,7 @@ namespace {
             this->writing.push_back(path);
 
             if (!this->lines(text, path)) return false;
+            this->out += "\n";
 
             this->writing.pop_back();
             return true;
@@ -215,7 +223,30 @@ namespace {
             int removed = 0;
             bool comment = false;
 
+            /** The conditionals being read, and how many of them are of RUNTIME_MODE. */
+            std::vector<bool> conditions = {};
+            uint32_t guarded = 0;
+
             while (std::getline(stream, line)) {
+                const std::string held = trimmed(line);
+                const bool opening = held.rfind("#if", 0) == 0;
+                const bool closing = held.rfind("#endif", 0) == 0;
+
+                // an embedded bundle holds no block of the mode it is not in
+                if (opening) {
+                    const bool mode = held.find("RUNTIME_MODE") != std::string::npos;
+                    conditions.push_back(mode);
+                    if (mode) guarded++;
+                    if (!this->runtime && guarded > 0) continue;
+                }
+                else if (closing) {
+                    const bool mode = !conditions.empty() && conditions.back();
+                    if (!conditions.empty()) conditions.pop_back();
+                    if (mode) guarded--;
+                    if (!this->runtime && (mode || guarded > 0)) continue;
+                }
+                else if (!this->runtime && guarded > 0) continue;
+
                 if (removed > 0 || removed == -1) {
                     const int depth = depth_of(line, comment);
                     if (removed == -1) {
@@ -247,7 +278,7 @@ namespace {
                 if (!pragma && include && included(line, name)) {
                     const std::string found = resolve(path, name, this->root);
                     if (found.empty()) {
-                        std::cerr << "write_syntax_assets: " << path << " includes " << name
+                        std::cerr << "amalgamate_header: " << path << " includes " << name
                                   << ", which is nowhere to be found" << std::endl;
                         return false;
                     }
@@ -265,47 +296,57 @@ namespace {
 
 int main(int argc, char* argv[]) {
     if (argc < 5) {
-        std::cerr << "usage: write_syntax_assets <root header> <include dir> <header out> <asset out>" << std::endl;
+        std::cerr << "usage: amalgamate_header <root header> <include dir> <header out> <asset out>" << std::endl;
         return 1;
     }
 
-    Bundler bundler(argv[2]);
+    // the header of a build holds the parsers of the syntax and of the semantics of a
+    // grammar, and the compilers of both, which a program in runtime mode reads one with
+    Bundler held(argv[2], true);
+
+    // the asset of it is embedded in the header of a language, which is never a program
+    // reading a grammar: it holds no block of RUNTIME_MODE
+    Bundler embedded(argv[2], false);
+
     for (const char* first : FIRST) {
         const std::string found = resolve(argv[1], first, argv[2]);
         if (found.empty()) {
-            std::cerr << "write_syntax_assets: " << first << " is nowhere to be found" << std::endl;
+            std::cerr << "amalgamate_header: " << first << " is nowhere to be found" << std::endl;
             return 1;
         }
-        if (!bundler.add(found)) return 1;
+        if (!held.add(found)) return 1;
+        if (!embedded.add(found)) return 1;
     }
-    if (!bundler.add(argv[1])) return 1;
+    if (!held.add(argv[1])) return 1;
+    if (!embedded.add(argv[1])) return 1;
+
+    const std::string text = LANGMAKER_BANNER + held.text();
+    const std::string asset_text = LANGMAKER_BANNER + embedded.text();
 
     std::ofstream header(argv[3]);
     if (!header.is_open()) {
-        std::cerr << "write_syntax_assets: cannot write " << argv[3] << std::endl;
+        std::cerr << "amalgamate_header: cannot write " << argv[3] << std::endl;
         return 1;
     }
-    const std::string text = LANGMAKER_BANNER + bundler.text();
-
     header << text;
     header.close();
 
-    // the same text, as the asset a runtime function writes a parser header from
+    // the same text, as the asset a language header is written from
     const std::string delimiter = ")LANGMAKER\"";
-    if (text.find(delimiter) != std::string::npos) {
-        std::cerr << "write_syntax_assets: the bundled headers hold " << delimiter << std::endl;
+    if (asset_text.find(delimiter) != std::string::npos) {
+        std::cerr << "amalgamate_header: the bundled headers hold " << delimiter << std::endl;
         return 1;
     }
 
     std::ofstream asset(argv[4]);
     if (!asset.is_open()) {
-        std::cerr << "write_syntax_assets: cannot write " << argv[4] << std::endl;
+        std::cerr << "amalgamate_header: cannot write " << argv[4] << std::endl;
         return 1;
     }
-    asset << "// Written by write_syntax_assets: do not edit.\n\n"
+    asset << "// Written by amalgamate_header: do not edit.\n\n"
           << "#include \"core/bundler.h\"\n\n"
           << "const char* const bundler::LANGMAKER_HEADER = R\"LANGMAKER(\n";
-    asset << text;
+    asset << asset_text;
     asset << ")LANGMAKER\";\n";
     asset.close();
 

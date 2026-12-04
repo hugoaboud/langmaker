@@ -1,4 +1,5 @@
 #pragma once
+
 #include "tree.h"
 #include "core/syntax/tree.h"
 
@@ -387,3 +388,4 @@ namespace semantics {
 }
 
 #endif
+

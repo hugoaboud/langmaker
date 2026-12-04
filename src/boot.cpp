@@ -13,6 +13,7 @@
 #endif
 
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -24,7 +25,7 @@
 #include "core/semantics/schema.h"
 #include "core/syntax/parser.h"
 #include "core/syntax/schema.h"
-#include "langs/peg.h"
+#include "langs/peg/peg.peg.h"
 
 namespace {
 
@@ -640,10 +641,12 @@ namespace smt_transform {
 }
 
 int main(int argc, char* argv[]) {
-    // Step 1: `include/langs/peg.h` PEG_stx_Grammar -> PEG_stx_parser
+    // Step 1: `langs/peg/peg.peg.h` PEG_stx_Grammar -> PEG_stx_parser
     // The syntax of PEG is held as the tables of a parser, which is the parser of PEG: it
     // is the parser written of the peg of a peg, which reads a grammar of the notation.
-    const syntax::Grammar& PEG_stx_Grammar = peg::grammar();
+    // It is kept as a header of the project, since the parser it is the tables of is what
+    // would write it: a build has no `include/langs` before it writes one.
+    const syntax::Grammar& PEG_stx_Grammar = peg_syntax::GRAMMAR;
 
     // Step 2: PEG_stx_parser + `langs/gsf/gsf.peg` -> GSF_stx_CST
     // The parser of PEG reads the peg of GSF, which is a grammar of the notation of GSF.
@@ -652,7 +655,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "langs: no langs/gsf/gsf.peg to read" << std::endl;
         return 1;
     }
-    const syntax::res_t read_gsf = peg::parse(peg_of_gsf);
+    const syntax::res_t read_gsf = syntax::parse(PEG_stx_Grammar, peg_of_gsf);
     if (!read_gsf.ok || read_gsf.cst == nullptr) {
         report("langs/gsf/gsf.peg", read_gsf.errors);
         delete read_gsf.cst;
@@ -723,8 +726,10 @@ int main(int argc, char* argv[]) {
         // the header of the language includes the core it reads, as its output lives
         // beside it: the text of the core is written only when it is asked for
         const bundler::Parser& lang_header = *written.parser;
-        if (!write_file(std::string("include/langs/") + one.name + ".h", lang_header.body)) {
-            std::cerr << "langs: cannot write include/langs/" << one.name << ".h" << std::endl;
+        const std::string path = std::string("include/langs/") + one.name + ".h";
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+        if (!write_file(path, lang_header.body)) {
+            std::cerr << "langs: cannot write " << path << std::endl;
             delete written.parser;
             return 1;
         }

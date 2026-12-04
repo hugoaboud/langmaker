@@ -17,7 +17,6 @@
 #include "../../test.h"
 #include "core/bundler.h"
 #include "core/semantics/bundler.h"
-#include "core/semantics/compiler.h"
 
 namespace semantics_bundler_test {
 

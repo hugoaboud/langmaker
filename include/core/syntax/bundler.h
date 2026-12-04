@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-#include "core/bundler.h"
-#include "core/syntax/schema.h"
+#include "schema.h"
+#include "../bundler.h"
 
 /*
     Syntax : Bundler

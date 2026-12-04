@@ -1,4 +1,5 @@
 #pragma once
+
 #include "schema.h"
 
 #include <cstdint>
@@ -614,4 +615,5 @@ namespace syntax {
         };
     }
 }
+
 

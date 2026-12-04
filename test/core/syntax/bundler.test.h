@@ -16,9 +16,7 @@
 #include <string>
 
 #include "../../test.h"
-#include "core/bundle.h"
 #include "core/syntax/bundler.h"
-#include "core/syntax/parser.h"
 
 /** The lines a command prints, and whether it ended well. */
 static std::string shell(const std::string& command, bool& ok) {

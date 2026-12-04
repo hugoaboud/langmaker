@@ -4,8 +4,8 @@
 #include <string>
 #include <vector>
 
-#include "core/bundler.h"
-#include "core/semantics/schema.h"
+#include "schema.h"
+#include "../bundler.h"
 
 /*
     Semantics : Bundler

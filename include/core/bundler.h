@@ -38,7 +38,10 @@ namespace bundler {
     };
 }
 
-// A parser is written of a schema, which is what a program in runtime mode compiles.
+// A parser is written of a schema, which is what a program in runtime mode compiles: the
+// text of a bundle is what a parser is written against, and is held without a mode.
+
+#ifdef RUNTIME_MODE
 
 #include "core/semantics/schema.h"
 #include "core/syntax/schema.h"
@@ -167,3 +170,6 @@ namespace bundler {
         return parser;
     }
 }
+
+#endif
+
