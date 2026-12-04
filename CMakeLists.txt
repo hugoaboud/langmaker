@@ -72,7 +72,11 @@ target_include_directories(test
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
 )
 
-add_dependencies(test lang_headers)
+# the cases of the cli run the one this build writes, and build a parser with the compiler
+# it was made with
+target_compile_definitions(test PRIVATE LANGMAKER_CXX="${CMAKE_CXX_COMPILER}")
+
+add_dependencies(test lang_headers langmaker)
 
 # CLI
 
