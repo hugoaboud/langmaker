@@ -16,6 +16,8 @@ target_include_directories(boot
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
 )
 
+target_compile_definitions(boot PRIVATE BOOT_MODE)
+
 add_custom_target(lang_headers
     COMMAND boot
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
@@ -74,7 +76,12 @@ add_dependencies(test lang_headers)
 
 # CLI
 
-add_executable(langmaker src/cli/main.cpp)
+set_source_files_properties(${CMAKE_BINARY_DIR}/assets.cpp PROPERTIES GENERATED TRUE)
+
+add_executable(langmaker
+    src/cli/main.cpp
+    ${CMAKE_BINARY_DIR}/assets.cpp
+)
 
 target_include_directories(langmaker
     PRIVATE ${PROJECT_SOURCE_DIR}/include

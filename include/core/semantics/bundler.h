@@ -587,8 +587,9 @@ namespace langmaker::semantics {
                     out << indent << "{\n";
                     out << indent << "    bool filled = false;\n";
 
-                    // the first transform of a prop which reads something fills it
-                    const uint32_t count = prop.cardinality == Prop::SINGLE ? 1 : prop.to - prop.from;
+                    // the first transform of a prop which reads something fills it, and the
+                    // ones after it are read only when it read nothing
+                    const uint32_t count = prop.to - prop.from;
                     for (uint32_t one = 0; one < count; one++) {
                         const Transform& transform = this->grammar.transforms[prop.from + one];
                         if (count == 1) {
@@ -675,7 +676,7 @@ namespace langmaker::semantics {
     namespace bundler {
         struct res_t {
             const bool ok;
-            const std::string parser = nullptr;
+            const std::string parser = "";
             const std::vector<err::Bundle::Error> errors;
         };
     }
@@ -686,7 +687,6 @@ namespace langmaker::semantics {
         if (grammar.root == nullptr) {
             return {
                 .ok = false,
-                .parser = nullptr,
                 .errors = { { .code = err::Bundle::NO_ROOT_RULE } }
             };
         }

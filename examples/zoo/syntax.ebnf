@@ -1,2 +1,0 @@
-grammar ::= animal+
-animal ::= 'cat'|'dog'

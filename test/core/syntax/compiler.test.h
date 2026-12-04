@@ -107,7 +107,15 @@ namespace syntax_compiler_test {
         return out;
     }
 
-    /** A group: a term which reads the terms written inside it, and nothing of its own. */
+    /** An alternative of a rule or of a group: the terms written in it. */
+    inline peg::Alternative* ast_alt(const std::vector<peg::Term*>& terms) {
+        peg::Alternative* out = kept(new peg::Alternative());
+        for (peg::Term* one : terms) out->terms.push_back(one);
+        return out;
+    }
+
+    /** A group: a term which reads the alternatives written inside it, and nothing of
+        its own. */
     inline peg::Term* ast_group(
         const std::vector<peg::Term*>& terms,
         const peg::Term::Predicate predicate = peg::Term::Predicate::NONE,
@@ -115,25 +123,50 @@ namespace syntax_compiler_test {
     ) {
         peg::Term* out = ast_term(nullptr, predicate, modifier);
         out->kind = peg::Term::Kind::GROUP;
-        for (peg::Term* one : terms) out->terms.push_back(one);
+        out->alternatives.push_back(ast_alt(terms));
         return out;
     }
 
-    /** A call of a macro, with the terms written as its arguments. */
-    inline peg::Term* ast_call(const std::string& name, const std::vector<peg::Term*>& arguments) {
-        peg::Term* out = ast_term(ast_mac(name));
-        for (peg::Term* one : arguments) out->terms.push_back(one);
+    /** A group written as the alternatives it holds. */
+    inline peg::Term* ast_group_of(const std::vector<std::vector<peg::Term*>>& alternatives) {
+        peg::Term* out = ast_term(nullptr);
+        out->kind = peg::Term::Kind::GROUP;
+        for (const auto& one : alternatives) out->alternatives.push_back(ast_alt(one));
         return out;
+    }
+
+    /** A call of a macro, with the alternatives of each argument written in it. */
+    inline peg::Term* ast_call_of(const std::string& name, const std::vector<std::vector<peg::Term*>>& arguments) {
+        peg::Term* out = ast_term(ast_mac(name));
+        for (const auto& one : arguments) {
+            peg::Argument* argument = kept(new peg::Argument());
+            argument->alternatives.push_back(ast_alt(one));
+            out->arguments.push_back(argument);
+        }
+        return out;
+    }
+
+    /** A call of a macro, written with one term for each argument. */
+    inline peg::Term* ast_call(const std::string& name, const std::vector<peg::Term*>& arguments) {
+        std::vector<std::vector<peg::Term*>> held = {};
+        for (peg::Term* one : arguments) held.push_back({ one });
+        return ast_call_of(name, held);
     }
 
     // The rules of the ast
 
-    inline peg::Definition* ast_def(const std::string& name, const std::vector<peg::Term*>& terms, const bool is_macro = false) {
+    /** A rule of the ast, written as the alternatives it holds. */
+    inline peg::Definition* ast_alt_def(const std::string& name, const std::vector<std::vector<peg::Term*>>& alternatives, const bool is_macro = false) {
         peg::Definition* out = kept(new peg::Definition());
         out->name = text(name);
         out->is_macro = flag(is_macro);
-        for (peg::Term* one : terms) out->terms.push_back(one);
+        for (const auto& one : alternatives) out->alternatives.push_back(ast_alt(one));
         return out;
+    }
+
+    /** A rule of the ast written as one alternative. */
+    inline peg::Definition* ast_def(const std::string& name, const std::vector<peg::Term*>& terms, const bool is_macro = false) {
+        return ast_alt_def(name, { terms }, is_macro);
     }
 
     /** The grammar of a document: a definition for each rule of it. */
@@ -366,6 +399,75 @@ qb_suite(syntax_compiler, "syntax > compiler", {
             // the arguments of the expansion follow it in the list
             TERM_HOLDS(grammar.terms[rule->from], rule->from + 1, rule->from + 2)
             TERM_IS(grammar.terms[rule->from + 1], GROUP)
+        })
+    })
+
+    qb_describe("Alternatives", {
+
+        qb_test("a choice stands between the alternatives of a rule", {
+            const peg::Grammar peg = ast_grammar({
+                ast_alt_def("grammar", { { ast_term(ast_lit("a")) }, { ast_term(ast_lit("b")) } })
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            // the parser reads a rule as the alternatives a choice separates
+            RULE_OF(grammar, "grammar", 3)
+            TERM_IS(grammar.terms[rule->from], LITERAL)
+            TERM_IS(grammar.terms[rule->from + 1], CHOICE)
+            TERM_IS(grammar.terms[rule->from + 2], LITERAL)
+            TERM_SAYS(grammar.terms[rule->from + 2], "b")
+        })
+
+        qb_test("a rule of one alternative holds no choice", {
+            const peg::Grammar peg = ast_grammar({
+                ast_alt_def("grammar", { { ast_term(ast_lit("a")), ast_term(ast_lit("b")) } })
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            RULE_OF(grammar, "grammar", 2)
+            TERM_IS(grammar.terms[rule->from], LITERAL)
+            TERM_IS(grammar.terms[rule->from + 1], LITERAL)
+        })
+
+        qb_test("a choice stands between the alternatives of a group", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", {
+                    ast_group_of({ { ast_term(ast_lit("a")) }, { ast_term(ast_lit("b")) } })
+                })
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            RULE_OF(grammar, "grammar", 1)
+            TERM_IS(grammar.terms[rule->from], GROUP)
+            // the alternatives of the group follow it in the list
+            TERM_HOLDS(grammar.terms[rule->from], rule->from + 1, rule->from + 4)
+            TERM_IS(grammar.terms[rule->from + 1], LITERAL)
+            TERM_IS(grammar.terms[rule->from + 2], CHOICE)
+            TERM_IS(grammar.terms[rule->from + 3], LITERAL)
+        })
+
+        qb_test("an argument of a macro holds the alternatives it is written in", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_call_of("op", { { ast_term(ast_lit("a")), ast_term(ast_lit("b")) } }) })
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            RULE_OF(grammar, "grammar", 1)
+            TERM_IS(grammar.terms[rule->from], MACRO)
+            // one group for each argument, and the terms of it below
+            TERM_HOLDS(grammar.terms[rule->from], rule->from + 1, rule->from + 2)
+            TERM_IS(grammar.terms[rule->from + 1], GROUP)
+            TERM_HOLDS(grammar.terms[rule->from + 1], rule->from + 2, rule->from + 4)
+            TERM_SAYS(grammar.terms[rule->from + 2], "a")
+            TERM_SAYS(grammar.terms[rule->from + 3], "b")
         })
     })
 

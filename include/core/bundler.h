@@ -11,8 +11,12 @@
 
 
 #ifndef BOOT_MODE
-    /** The headers a generated parser is write against, as one text: langmaker.h. */
+    /** The headers a generated parser is written against, as one text: what a language
+        header embeds in place of `#include "langmaker.h"`. */
     extern const char* const LANGMAKER_HEADER;
+
+    /** The same headers, as the asset a parser written at run time is bundled from. */
+    extern const char* const LANGMAKER_ASSET;
 #endif
 
 
@@ -87,7 +91,7 @@ namespace langmaker::bundler {
 
     struct res_t {
         const bool ok;
-        const std::string parser = nullptr;
+        const std::string parser = "";
         const std::vector<err::Bundle::Error> errors;
     };
 
@@ -98,8 +102,15 @@ namespace langmaker::bundler {
             const std::string body = merge(bodies);
 
 #ifndef BOOT_MODE
+            // a language header reads the core it was written against, unless it holds it
             if (embed_langmaker) {
-                // TODO: replace header on body
+                const std::string include = "#include \"langmaker.h\"\n";
+                const size_t at = body.find(include);
+                if (at == std::string::npos) return { .ok = true, .parser = body, .errors = {} };
+
+                std::string held = body;
+                held.replace(at, include.size(), std::string(LANGMAKER_HEADER) + '\n');
+                return { .ok = true, .parser = held, .errors = {} };
             }
 #endif
             return { .ok = true, .parser = body, .errors = {} };
@@ -132,7 +143,7 @@ namespace langmaker::bundler {
             .errors = semantics_parser.errors
         };
 
-        const res_t parser = write(name, { syntax_parser.parser, semantics_parser.parser });
+        const res_t parser = write(name, { syntax_parser.parser, semantics_parser.parser }, embed_langmaker);
         return parser;
     }
 }

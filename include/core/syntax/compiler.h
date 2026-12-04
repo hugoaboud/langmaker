@@ -114,6 +114,28 @@ namespace langmaker::syntax {
             return out;
         }
 
+        /** The choice which stands between two alternatives, as the parser reads one end. */
+        Written choice() const {
+            Written out;
+            out.term.kind = Term::CHOICE;
+            return out;
+        }
+
+        /** The terms of the alternatives a node of the ast holds, with the choices between
+            them: a rule and a group are read as the alternatives they are written in. */
+        void written_in(const std::vector<peg::Alternative*>& alternatives, const std::string& input, std::vector<Written>& out) {
+            bool first = true;
+            for (const peg::Alternative* one : alternatives) {
+                if (one == nullptr) continue;
+                if (!first) out.push_back(choice());
+                first = false;
+
+                for (const peg::Term* term : one->terms) {
+                    if (term != nullptr) out.push_back(written(*term, input));
+                }
+            }
+        }
+
         /** What a term of the ast reads, and what it holds, as a term of the tables. */
         Written written(const peg::Term& node, const std::string& input) {
             Written out;
@@ -124,9 +146,7 @@ namespace langmaker::syntax {
                 // a group holds the terms written inside it, and reads nothing of its own
                 case peg::Term::Kind::GROUP: {
                     out.term.kind = Term::GROUP;
-                    for (const peg::Term* one : node.terms) {
-                        if (one != nullptr) out.inner.push_back(written(*one, input));
-                    }
+                    this->written_in(node.alternatives, input, out.inner);
                     return out;
                 }
                 case peg::Term::Kind::LITERAL: {
@@ -150,10 +170,11 @@ namespace langmaker::syntax {
                 // a macro call passes one argument for each parameter of the macro
                 out.term.kind = Term::MACRO;
                 out.text = macro->name.text(input);
-                for (const peg::Term* one : node.terms) {
+                for (const peg::Argument* one : node.arguments) {
                     Written argument;
                     argument.term.kind = Term::GROUP;
-                    if (one != nullptr) argument.inner.push_back(written(*one, input));
+                    if (one == nullptr) { out.inner.push_back(argument); continue; }
+                    this->written_in(one->alternatives, input, argument.inner);
                     out.inner.push_back(argument);
                 }
                 return out;
@@ -208,9 +229,7 @@ namespace langmaker::syntax {
                 const uint32_t from = (uint32_t) terms.size();
 
                 std::vector<Written> written_terms = {};
-                for (const peg::Term* term : one->terms) {
-                    if (term != nullptr) written_terms.push_back(written(*term, input));
-                }
+                this->written_in(one->alternatives, input, written_terms);
 
                 std::vector<std::pair<uint32_t, const Written*>> placed = {};
                 for (const auto& it : written_terms) placed.emplace_back(write(it), &it);

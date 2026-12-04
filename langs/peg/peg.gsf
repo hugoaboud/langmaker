@@ -7,7 +7,11 @@
 Definition:
   name = text_of(name)
   is_macro = exists(predicate)
-  terms[] = #Term(alternatives.sequence.term)
+  alternatives[] = #Alternative(alternatives.sequence)
+
+// An alternative of a rule, or of a group: the terms written in it
+Alternative:
+  terms[] = #Term(term)
 
 // The content of a term: the node of the cst a term of the notation holds, which is one
 // of a literal, a charmap, a macro call, or a rule written by name
@@ -25,10 +29,10 @@ Charmap:
   value = text_of()
 
 Macro:
-  name = text_of(macro.name)
+  name = text_of(name)
 
 Rule:
-  name = text_of(name)
+  name = text_of()
 
 // A term of the grammar: what it is, what it reads, and what it holds
 Term:
@@ -54,5 +58,11 @@ Term:
     one_or_n: modifier.one_or_n
   })
   content = #Content()
-  // a term holds the terms of a group written inside it, and nothing else
-  terms[]? = #Term(group.alternatives.sequence.term)
+  // a term holds the alternatives of a group written inside it, and nothing else
+  alternatives[]? = #Alternative(group.alternatives.sequence)
+  // a call of a macro passes one argument for each parameter of it
+  arguments[]? = #Argument(macro.alternatives)
+
+// An argument of a call of a macro: the alternatives it is written in
+Argument:
+  alternatives[] = #Alternative(sequence)

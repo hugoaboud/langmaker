@@ -5,7 +5,7 @@ author: Hugo Aboud
 languages:
   Zoo:
     file_ext: zoo
-    syntax: zoo.ebnf
+    syntax: zoo.peg
     semantics: zoo.gsf
     style: zoo.lss
   

@@ -321,7 +321,7 @@ int main(int argc, char* argv[]) {
     if (!embedded.add(argv[1])) return 1;
 
     const std::string text = LANGMAKER_BANNER + held.text();
-    const std::string asset_text = LANGMAKER_BANNER + embedded.text();
+    const std::string asset_text = LANGMAKER_BANNER + std::string("#define RUNTIME_MODE\n") + embedded.text();
 
     std::ofstream header(argv[3]);
     if (!header.is_open()) {
@@ -344,8 +344,13 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     asset << "// Written by amalgamate_header: do not edit.\n\n"
-          << "#include \"core/bundler.h\"\n\n"
-          << "const char* const bundler::LANGMAKER_HEADER = R\"LANGMAKER(\n";
+          << "#include \"core/bundler.h\"\n\n";
+    // what a language header embeds in place of the core it includes
+    asset << "const char* const LANGMAKER_HEADER = R\"LANGMAKER(\n";
+    asset << text;
+    asset << ")LANGMAKER\";\n";
+    // and the same text as the asset a parser written at run time is bundled from
+    asset << "\nconst char* const LANGMAKER_ASSET = R\"LANGMAKER(\n";
     asset << asset_text;
     asset << ")LANGMAKER\";\n";
     asset.close();

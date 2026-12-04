@@ -169,7 +169,7 @@ namespace langmaker::syntax {
     namespace bundler {
         struct res_t {
             const bool ok;
-            const std::string parser = nullptr;
+            const std::string parser = "";
             const std::vector<err::Bundle::Error> errors;
         };
     }
@@ -184,7 +184,6 @@ namespace langmaker::syntax {
         if (!root) {
             return {
                 .ok = false,
-                .parser = nullptr,
                 .errors = { { .code = err::Bundle::NO_GRAMMAR_RULE } }
             };
         }
