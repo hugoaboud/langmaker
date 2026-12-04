@@ -76,7 +76,7 @@ static const std::string& program(const std::string& def, bool& ok, std::string&
     std::string header;
     header_written(header);
 
-    const auto written = bundle::write_syntax_parser(def);
+    const auto written = bundle::write_syntax_parser("test", def);
     if (!written.ok || written.parser == nullptr) {
         why = "the grammar is not one a parser can be written of";
         delete written.parser;
@@ -94,7 +94,7 @@ static const std::string& program(const std::string& def, bool& ok, std::string&
     source << "    std::ostringstream buf;\n";
     source << "    buf << file.rdbuf();\n";
     source << "    const std::string input = buf.str();\n";
-    source << "    const langmaker::syntax::res_t res = langmaker::syntax::parse(input);\n";
+    source << "    const langmaker::syntax::res_t res = test::parse(input);\n";
     source << "    std::cout << res.cst->to_str(input);\n";
     source << "    for (const auto& error : res.errors) std::cout << error.code_str() << \": \" << error.message() << \"\\n\";\n";
     source << "    delete res.cst;\n";
@@ -127,7 +127,9 @@ static std::string written_reading(const std::string& def, const std::string& in
 /** What the parser of a grammar in memory reads of a text. */
 static std::string memory_reading(const std::string& def, const std::string& input) {
     const auto grammar = PEG::parse(def);
-    const auto res = syntax::parse(*grammar.grammar, input);
+
+    syntax::Compiler compiler;
+    const auto res = syntax::parse(compiler.compile(*grammar.grammar), input);
     const std::string text = read_as_text(res.cst, input, res.errors);
     delete res.cst;
     delete grammar.grammar;
@@ -146,7 +148,7 @@ static std::string memory_reading(const std::string& def, const std::string& inp
         qb_assert_or(written == memory, std::cout << "      written:\n" << written << "      in memory:\n" << memory;) \
     }
 
-qb_suite(bundle_syntax, "bundle > syntax", {
+qb_suite(syntax_bundler, "syntax > bundler", {
 
     qb_describe("Header", {
 
@@ -159,8 +161,8 @@ qb_suite(bundle_syntax, "bundle > syntax", {
             qb_assert_or(compiled == true, std::cout << output;)
         })
 
-        // a generated parser holds no grammar notation, so the errors of it are left out
-        qb_test("the bundled header holds no grammar notation", {
+        // the notation is bundled under the guard which turns it on, the bundling errors are not
+        qb_test("the bundled header holds the grammar notation, guarded", {
             const std::string header = bundle::LANGMAKER_HEADER;
 
             qb_assert(header.find("namespace langmaker") != std::string::npos)
@@ -168,10 +170,32 @@ qb_suite(bundle_syntax, "bundle > syntax", {
             qb_assert(header.find("namespace CST") != std::string::npos)
             qb_assert(header.find("namespace err") != std::string::npos)
 
-            qb_assert(header.find("namespace PEG") == std::string::npos)
+            qb_assert(header.find("#ifdef RUNTIME_GRAMMAR") != std::string::npos)
             qb_assert(header.find("namespace Bundle") == std::string::npos)
-            qb_assert(header.find("err::PEG") == std::string::npos)
-            qb_assert(header.find("PEG_UNEXPECTED_EOF") == std::string::npos)
+        })
+
+        // the same header declares a parser of a grammar read at run time, once the guard
+        // is turned on: the notation, the compiler of it, and the parser of the tables
+        qb_test("the bundled header can be read with RUNTIME_GRAMMAR", {
+            std::string path;
+            header_written(path);
+
+            std::ofstream source("tmp/bundle/runtime.cpp");
+            source << "#define RUNTIME_GRAMMAR\n";
+            source << "#include \"langmaker.h\"\n";
+            source << "int main() {\n";
+            source << "    const auto grammar = langmaker::PEG::parse(\"grammar <- 'a'\");\n";
+            source << "    langmaker::syntax::Compiler compiler;\n";
+            source << "    const auto res = langmaker::syntax::parse(compiler.compile(*grammar.grammar), \"a\");\n";
+            source << "    delete res.cst;\n";
+            source << "    delete grammar.grammar;\n";
+            source << "    return 0;\n";
+            source << "}\n";
+            source.close();
+
+            bool compiled = false;
+            const std::string output = shell("g++ -std=c++20 -Wall -Wextra -Iinclude -Itmp/bundle -fsyntax-only tmp/bundle/runtime.cpp", compiled);
+            qb_assert_or(compiled == true, std::cout << output;)
         })
 
     })
@@ -236,7 +260,7 @@ qb_suite(bundle_syntax, "bundle > syntax", {
 
         // a grammar a parser cannot be written of says so, and names why
         qb_test("a grammar that is not valid is not bundled", {
-            const auto res = bundle::write_syntax_parser("grammar <-");
+            const auto res = bundle::write_syntax_parser("test", "grammar <-");
 
             qb_assert(res.ok == false)
             qb_assert(res.parser == nullptr)

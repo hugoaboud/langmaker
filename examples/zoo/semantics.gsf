@@ -1,0 +1,4 @@
+[Zoo]:
+  animals[] = #Animal(animal)
+Animal:
+  type = text_of()

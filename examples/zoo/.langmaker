@@ -1,0 +1,11 @@
+name: Zoo
+version: 1.0.0
+author: Hugo Aboud
+
+languages:
+  Zoo:
+    file_ext: zoo
+    syntax: zoo.ebnf
+    semantics: zoo.gsf
+    style: zoo.lss
+  

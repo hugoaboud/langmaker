@@ -2,6 +2,7 @@
 #include "cst.h"
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -144,21 +145,11 @@ namespace syntax {
         bool recovery = false;
     };
 
-}
-
-namespace syntax {
-
     struct res_t {
         const bool ok;
         const CST::Node* cst = nullptr;
         const std::vector<err::CST::Error> errors;
     };
-
-#ifdef RUNTIME_GRAMMAR
-    const res_t parse(const PEG::Grammar& grammar, std::string input, Context context = {});
-#else
-    const res_t parse(std::string input, Context context = {});
-#endif
 
 }
 
@@ -237,12 +228,164 @@ namespace syntax {
 
     namespace {
 
+    #ifdef RUNTIME_GRAMMAR
+
+        /**
+            Compiles a grammar into the tables a parser reads: every term of every rule
+            and of every group takes a place in one list, so a rule and a group are a
+            range of it.
+        */
+        struct Compiler {
+
+            std::vector<Term> terms = {};
+            std::vector<Rule> rules = {};
+
+            /** The ranges of the charmaps, and where each charmap starts in them. */
+            std::vector<Range> ranges = {};
+
+            /** The text of the terms, kept where a growing list cannot move it. */
+            std::deque<std::string> texts = {};
+
+            /** Where the ranges of each term start, until the list of them is complete. */
+            std::vector<uint32_t> range_from = {};
+
+            const char* hold(const std::string& text) {
+                texts.push_back(text);
+                return texts.back().c_str();
+            }
+
+            /** Reserves a place for every term of a list, and fills them. */
+            uint32_t hold(const std::vector<PEG::Term>& list) {
+                const uint32_t from = (uint32_t) terms.size();
+                terms.resize(from + list.size());
+                range_from.resize(from + list.size());
+                for (size_t i = 0; i < list.size(); i++) write(list[i], from + (uint32_t) i);
+                return from;
+            }
+
+            /**
+                Writes a term of the list, holding the terms inside it first: holding them
+                may move the list, so the term is a place in it, not a reference to one.
+            */
+            void write(const PEG::Term& term, const uint32_t at) {
+                Term out;
+                out.predicate = held(term.predicate);
+                out.modifier = held(term.modifier);
+
+                switch (term.type) {
+                    case PEG::Term::LITERAL:
+                        out.kind = Term::LITERAL;
+                        out.text = hold(term.content.str);
+                        break;
+                    case PEG::Term::CHARMAP:
+                        out.kind = Term::CHARMAP;
+                        out.range_count = (uint32_t) term.content.charmap.size();
+                        range_from[at] = (uint32_t) ranges.size();
+                        for (const auto& range : term.content.charmap) {
+                            ranges.push_back({ .from = range.first, .to = range.second });
+                        }
+                        break;
+                    case PEG::Term::IDENTIFIER:
+                        out.kind = Term::RULE;
+                        out.text = hold(term.content.str);
+                        break;
+                    case PEG::Term::GROUP:
+                        out.kind = Term::GROUP;
+                        out.from = hold(term.content.children);
+                        out.to = (uint32_t) (out.from + term.content.children.size());
+                        break;
+                    case PEG::Term::GROUP_MACRO:
+                        out.kind = Term::PARAMETER;
+                        out.from = hold(term.content.children);
+                        out.to = (uint32_t) (out.from + term.content.children.size());
+                        break;
+                    case PEG::Term::CHOICE:
+                        out.kind = Term::CHOICE;
+                        break;
+                    case PEG::Term::MACRO:
+                        out.kind = Term::MACRO;
+                        out.text = hold(term.content.macro.first);
+                        out.from = hold(term.content.macro.second);
+                        out.to = (uint32_t) (out.from + term.content.macro.second.size());
+                        break;
+                }
+
+                terms[at] = out;
+            }
+
+            static Term::Predicate held(const PEG::Term::Predicate predicate) {
+                switch (predicate) {
+                    case PEG::Term::Predicate::AND: return Term::AND;
+                    case PEG::Term::Predicate::NOT: return Term::NOT;
+                    case PEG::Term::Predicate::NONE: return Term::NONE;
+                }
+                return Term::NONE;
+            }
+
+            static Term::Modifier held(const PEG::Term::Modifier modifier) {
+                switch (modifier) {
+                    case PEG::Term::Modifier::OPTIONAL: return Term::OPTIONAL;
+                    case PEG::Term::Modifier::ZERO_OR_N: return Term::ZERO_OR_N;
+                    case PEG::Term::Modifier::ONE_OR_N: return Term::ONE_OR_N;
+                    case PEG::Term::Modifier::NONE: return Term::ONCE;
+                }
+                return Term::ONCE;
+            }
+
+            /** Compiles every rule of a grammar, and the terms of every group of them. */
+            Grammar compile(const PEG::Grammar& grammar) {
+                texts.push_back("");
+
+                for (const auto& [name, rule] : grammar) {
+                    const uint32_t from = hold(rule.terms);
+                    rules.push_back({
+                        .name = hold(name),
+                        .from = from,
+                        .to = (uint32_t) (from + rule.terms.size()),
+                        .is_macro = rule.is_macro
+                    });
+                }
+
+                // a charmap knows where its ranges are now that no range is added again
+                for (size_t at = 0; at < terms.size(); at++) {
+                    if (terms[at].kind == Term::CHARMAP) terms[at].ranges = ranges.data() + range_from[at];
+                }
+
+                return {
+                    .terms = terms.data(),
+                    .rules = rules.data(),
+                    .rule_count = (uint32_t) rules.size()
+                };
+            }
+        };
+
+        /**
+            A grammar compiled, and the tables it is read by: the grammar says where they
+            are, so it is not copied nor moved, and lives as long as they do.
+        */
+        struct Compiled {
+
+            Compiler compiler;
+            Grammar grammar = {};
+
+            Compiled(const PEG::Grammar& read) {
+                this->grammar = compiler.compile(read);
+            }
+
+            Compiled(const Compiled&) = delete;
+            Compiled& operator=(const Compiled&) = delete;
+
+            operator const Grammar&() const { return this->grammar; }
+        };
+
+    #endif
+
         /**
             The parser of a compiled grammar: the squirrel algorithm of the article, the
             two phases of error recovery of it, and the macros above for every term.
             A generated parser reads with it as it is, having only written the tables.
         */
-        struct Reader {
+        struct Parser {
 
             const Grammar& grammar;
             const std::string& input;
@@ -261,7 +404,7 @@ namespace syntax {
             /** The version of the memo of a position: growing a left recursion bumps it. */
             std::vector<uint32_t> depth = {};
 
-            Reader(const Grammar& grammar, const std::string& input, Context context):
+            Parser(const Grammar& grammar, const std::string& input, Context context):
                 grammar(grammar),
                 input(input),
                 len(input.size()),
@@ -413,7 +556,7 @@ namespace syntax {
                         // what the term required, and why: the rule below it, or the term itself
                         for (const auto& error : one.errors) add_error(out.errors, error);
                         if (one.errors.size() == 0) {
-                            add_error(out.errors, { .code = err::CST::REQUIRED_TERM, .refs = { Reader::describe(this->term(i)) } });
+                            add_error(out.errors, { .code = err::CST::REQUIRED_TERM, .refs = { Parser::describe(this->term(i)) } });
                         }
                         // the terms after it are still numbered where the rule writes them
                         index += one.terms;
@@ -708,10 +851,17 @@ namespace syntax {
         };
     }
 
+    #ifdef RUNTIME_GRAMMAR
+        /** Compiles a grammar into the tables a parser reads it by. */
+        inline Compiled compile(const PEG::Grammar& grammar) {
+            return Compiled(grammar);
+        }
+    #endif
+
     /** Reads a text against a compiled grammar: the whole text, or what of it could be read
         with the errors of what could not. */
-    inline const res_t read(const Grammar& grammar, std::string input, Context context = {}) {
-        Reader reader(grammar, input, std::move(context));
+    inline const res_t parse(const Grammar& grammar, std::string input, Context context = {}) {
+        Parser reader(grammar, input, std::move(context));
 
         // the text as the grammar reads it, and the same again keeping what it cannot read
         Match match = reader.match("grammar", 0);
@@ -721,7 +871,7 @@ namespace syntax {
         CST::Node* cst = new CST::Node(__SYNTAX_NODE(GRAMMAR, "grammar", 0, 0, match.len));
         cst->children = std::move(match.nodes);
         cst->errors = std::move(match.errors);
-        Reader::mark_children_errors(*cst);
+        Parser::mark_children_errors(*cst);
         CST::link_parents(*cst);
 
         std::vector<err::CST::Error> errors = {};

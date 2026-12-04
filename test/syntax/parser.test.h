@@ -26,7 +26,8 @@ struct ParserTest {
 
     /** What the parser reads of a text, kept for the test to check, and to free. */
     syntax::res_t read(const std::string& text) {
-        const syntax::res_t res = syntax::parse(*this->peg.grammar, text);
+        auto grammar = syntax::compile(*this->peg.grammar);
+        const syntax::res_t res = syntax::parse(grammar, text);
         this->csts.push_back(res.cst);
         return res;
     }

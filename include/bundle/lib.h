@@ -20,5 +20,5 @@ namespace bundle {
         const std::vector<err::Bundle::Error> errors;
     };
 
-    const res_t write_syntax_parser(std::string peg);
+    const res_t write_syntax_parser(std::string name, std::string peg);
 }

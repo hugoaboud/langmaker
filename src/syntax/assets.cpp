@@ -1,16 +1,18 @@
 /*
-    Bundles the headers a generated parser is written against into one file.
+    Writes the assets a generated parser is written against: the headers of it, bundled
+    into one file, and the same text as the asset a runtime function writes a parser from.
 
     Every `#include "name"` of the root header is replaced by the contents of the header
-    it names, and so are the includes of that header, and so on. The includes inside an
-    `#ifdef RUNTIME_GRAMMAR` are kept as they are written: they are the ones a parser of
-    a grammar in memory needs, which a generated parser does not have.
+    it names, and so are the includes of that header, and so on. Every include is bundled,
+    the ones a parser of a grammar in memory needs as well: the `#ifdef RUNTIME_GRAMMAR`
+    blocks of the headers are kept, so a parser which reads a grammar at run time is had by
+    defining RUNTIME_GRAMMAR before the header.
 
-    The namespaces a generated parser has no use for are left out of the bundle: the
-    errors of the grammar notation, and of the bundling itself, name things a generated
-    parser never holds. A namespace is added to that list by naming it in REMOVED.
+    The namespaces a generated parser has no use for are left out of the bundle: the errors
+    of the bundling itself name things a generated parser never holds. A namespace is added
+    to that list by naming it in REMOVED.
 
-    usage: write_langmaker_header <root header> <include dir> <header out> <asset out>
+    usage: write_syntax_assets <root header> <include dir> <header out> <asset out>
 */
 
 #include <cstring>
@@ -37,8 +39,19 @@ const char* const LANGMAKER_BANNER = R"(/**
 
 )";
 
-/** The namespaces the bundle leaves out, by name. Add one here to leave it out. */
-const char* const REMOVED[] = { "PEG", "Bundle" };
+/**
+    The headers the bundle writes before the rest, once each, by name. Add one here to
+    write it first: the errors of the notation are the base of every other header.
+*/
+const char* const FIRST[] = { "errors.h" };
+
+/**
+    The namespaces the bundle leaves out, by name. Add one here to leave it out.
+
+    The errors of the grammar notation stay: the last of the headers, which a parser of a
+    grammar in memory reads, holds the errors of the notation it reports.
+*/
+const char* const REMOVED[] = { "Bundle" };
 
 namespace {
 
@@ -129,18 +142,6 @@ namespace {
         return line.find("#include <") != std::string::npos;
     }
 
-    /** Whether the line opens the guard of the includes a generated parser does without. */
-    bool runtime_grammar(const std::string& line) {
-        return line.find("#ifdef RUNTIME_GRAMMAR") != std::string::npos;
-    }
-
-    /** Whether the line opens any other conditional of the preprocessor. */
-    bool conditional(const std::string& line) {
-        return line.find("#ifdef") != std::string::npos
-            || line.find("#ifndef") != std::string::npos
-            || (line.find("#if") != std::string::npos && line.find("#endif") == std::string::npos);
-    }
-
     /** A line without the blanks around it. */
     std::string trimmed(const std::string& line) {
         const size_t from = line.find_first_not_of(" \t");
@@ -149,15 +150,6 @@ namespace {
         return line.substr(from, to - from + 1);
     }
 
-    /** What the bundle does with a block of the preprocessor it is inside of. */
-    struct Block {
-
-        /** Whether the lines of the block are written: the ones after an `#else` are. */
-        bool keeping = false;
-
-        /** How deep the conditionals written inside the block go. */
-        int depth = 0;
-    };
 
     struct Bundler {
 
@@ -190,7 +182,7 @@ namespace {
         bool add(const std::string& path) {
             for (const auto& it : this->writing) {
                 if (it == path) {
-                    std::cerr << "write_langmaker_header: " << path << " includes itself" << std::endl;
+                    std::cerr << "write_syntax_assets: " << path << " includes itself" << std::endl;
                     return false;
                 }
             }
@@ -200,7 +192,7 @@ namespace {
 
             const std::string text = read(path);
             if (text.empty()) {
-                std::cerr << "write_langmaker_header: cannot read " << path << std::endl;
+                std::cerr << "write_syntax_assets: cannot read " << path << std::endl;
                 return false;
             }
 
@@ -213,7 +205,7 @@ namespace {
             return true;
         }
 
-        /** Writes the lines of a header, bundling the includes of it that are not guarded. */
+        /** Writes the lines of a header, bundling every include of it where it stands. */
         bool lines(const std::string& text, const std::string& path) {
             std::istringstream stream(text);
             std::string line;
@@ -222,9 +214,6 @@ namespace {
                brace of it is still to come, 0 when it is not inside one. */
             int removed = 0;
             bool comment = false;
-
-            /** The block of a parser of a grammar in memory the reader is inside of, if any. */
-            std::vector<Block> blocks = {};
 
             while (std::getline(stream, line)) {
                 if (removed > 0 || removed == -1) {
@@ -239,26 +228,6 @@ namespace {
                 if (removed_namespace(line)) {
                     removed = depth_of(line, comment);
                     if (removed <= 0) removed = -1;
-                    continue;
-                }
-
-                // a block of a parser of a grammar in memory is not written, but for what
-                // an `#else` of it holds
-                if (!blocks.empty()) {
-                    Block& block = blocks.back();
-                    if (runtime_grammar(line) || conditional(line)) block.depth++;
-                    else if (line.find("#endif") != std::string::npos) {
-                        if (block.depth > 0) block.depth--;
-                        else { blocks.pop_back(); continue; }
-                    }
-                    else if (line.find("#else") != std::string::npos && block.depth == 0) {
-                        block.keeping = !block.keeping;
-                        continue;
-                    }
-                    if (!block.keeping) continue;
-                }
-                else if (runtime_grammar(line)) {
-                    blocks.push_back({});
                     continue;
                 }
 
@@ -278,7 +247,7 @@ namespace {
                 if (!pragma && include && included(line, name)) {
                     const std::string found = resolve(path, name, this->root);
                     if (found.empty()) {
-                        std::cerr << "write_langmaker_header: " << path << " includes " << name
+                        std::cerr << "write_syntax_assets: " << path << " includes " << name
                                   << ", which is nowhere to be found" << std::endl;
                         return false;
                     }
@@ -296,16 +265,24 @@ namespace {
 
 int main(int argc, char* argv[]) {
     if (argc < 5) {
-        std::cerr << "usage: write_langmaker_header <root header> <include dir> <header out> <asset out>" << std::endl;
+        std::cerr << "usage: write_syntax_assets <root header> <include dir> <header out> <asset out>" << std::endl;
         return 1;
     }
 
     Bundler bundler(argv[2]);
+    for (const char* first : FIRST) {
+        const std::string found = resolve(argv[1], first, argv[2]);
+        if (found.empty()) {
+            std::cerr << "write_syntax_assets: " << first << " is nowhere to be found" << std::endl;
+            return 1;
+        }
+        if (!bundler.add(found)) return 1;
+    }
     if (!bundler.add(argv[1])) return 1;
 
     std::ofstream header(argv[3]);
     if (!header.is_open()) {
-        std::cerr << "write_langmaker_header: cannot write " << argv[3] << std::endl;
+        std::cerr << "write_syntax_assets: cannot write " << argv[3] << std::endl;
         return 1;
     }
     const std::string text = LANGMAKER_BANNER + bundler.text();
@@ -316,16 +293,16 @@ int main(int argc, char* argv[]) {
     // the same text, as the asset a runtime function writes a parser header from
     const std::string delimiter = ")LANGMAKER\"";
     if (text.find(delimiter) != std::string::npos) {
-        std::cerr << "write_langmaker_header: the bundled headers hold " << delimiter << std::endl;
+        std::cerr << "write_syntax_assets: the bundled headers hold " << delimiter << std::endl;
         return 1;
     }
 
     std::ofstream asset(argv[4]);
     if (!asset.is_open()) {
-        std::cerr << "write_langmaker_header: cannot write " << argv[4] << std::endl;
+        std::cerr << "write_syntax_assets: cannot write " << argv[4] << std::endl;
         return 1;
     }
-    asset << "// Written by write_langmaker_header: do not edit.\n\n"
+    asset << "// Written by write_syntax_assets: do not edit.\n\n"
           << "#include \"bundle/lib.h\"\n\n"
           << "const char* const bundle::LANGMAKER_HEADER = R\"LANGMAKER(\n";
     asset << text;
