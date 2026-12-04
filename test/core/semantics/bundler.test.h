@@ -1,0 +1,544 @@
+#pragma once
+#include "../../test.h"
+
+#include "core/semantics/bundler.h"
+#include "core/semantics/schema.h"
+
+#include <deque>
+#include <string>
+#include <utility>
+#include <vector>
+
+/*
+    The bundler writes the tables of a semantics schema as the code of a parser of a gsf,
+    so every test here builds a schema by hand, writes it, and reads the code which was
+    written: no gsf is read anywhere, as the bundler reads the tables a compiler made.
+*/
+
+using namespace langmaker;
+
+namespace semantics_bundler_test {
+
+    /** The tables of a schema, built a term, a prop and a rule at a time. */
+    struct Schema {
+
+        /** The text of the names, kept where a growing list cannot move it. */
+        std::deque<std::string> texts = {};
+
+        std::vector<semantics::Term> terms = {};
+        std::vector<semantics::Transform> transforms = {};
+        std::vector<semantics::Prop> props = {};
+        std::vector<semantics::Rule> rules = {};
+        std::vector<semantics::Case> cases = {};
+        std::vector<semantics::Ruleset> rulesets = {};
+        std::vector<semantics::Shape> shapes = {};
+        std::vector<const char*> names = {};
+
+        const char* hold(const std::string& text) {
+            this->texts.push_back(text);
+            return this->texts.back().c_str();
+        }
+
+        /** The terms of a selector, and where they start in the list of them. */
+        uint32_t selector(const std::vector<semantics::Term>& steps) {
+            const uint32_t from = (uint32_t) this->terms.size();
+            for (const auto& it : steps) this->terms.push_back(it);
+            return from;
+        }
+
+        /** A branch of a shaper, and where it starts in the list of them. */
+        uint32_t shape(const std::string& key, const uint32_t from) {
+            const uint32_t at = (uint32_t) this->shapes.size();
+            this->shapes.push_back({ .key = this->hold(key), .from = from, .to = (uint32_t) this->terms.size() });
+            return at;
+        }
+
+        // The transforms of a prop
+
+        /** A transform which reads the terms written since `from`. */
+        semantics::Transform reading(const semantics::Transform::Kind kind, const uint32_t from) {
+            semantics::Transform out = {};
+            out.kind = kind;
+            out.from = from;
+            out.to = (uint32_t) this->terms.size();
+            return out;
+        }
+
+        semantics::Transform text_of(const uint32_t from) {
+            return this->reading(semantics::Transform::TEXT_OF, from);
+        }
+
+        semantics::Transform value_of(const uint32_t from) {
+            return this->reading(semantics::Transform::VALUE_OF, from);
+        }
+
+        semantics::Transform exists(const uint32_t from) {
+            return this->reading(semantics::Transform::EXISTS, from);
+        }
+
+        /** A choice: the branches of the shaper written since `from`. */
+        semantics::Transform choice(const uint32_t from) {
+            semantics::Transform out = {};
+            out.kind = semantics::Transform::CHOICE;
+            out.from = from;
+            out.to = (uint32_t) this->shapes.size();
+            out.nested = true;
+            return out;
+        }
+
+        /** A transform which builds the node of a rule out of the terms written since `from`. */
+        semantics::Transform node(const std::string& rule, const uint32_t from) {
+            semantics::Transform out = {};
+            out.kind = semantics::Transform::RULE;
+            out.name_from = (uint32_t) this->names.size();
+            this->names.push_back(this->hold(rule));
+            out.name_to = (uint32_t) this->names.size();
+            out.from = from;
+            out.to = (uint32_t) this->terms.size();
+            return out;
+        }
+
+        /** A reference: the path it names, and the text it is written with. */
+        semantics::Transform ref(const std::vector<std::string>& path, const uint32_t from) {
+            semantics::Transform out = {};
+            out.kind = semantics::Transform::REF;
+            out.name_from = (uint32_t) this->names.size();
+            for (const auto& it : path) this->names.push_back(this->hold(it));
+            out.name_to = (uint32_t) this->names.size();
+            out.from = from;
+            out.to = (uint32_t) this->terms.size();
+            return out;
+        }
+
+        /** One prop of a rule, with the transforms which fill it. A map reads the keys of
+            its entries with the terms written since `key_from`. */
+        uint32_t prop(
+            const std::string& key,
+            const std::vector<semantics::Transform>& read,
+            const semantics::Prop::Cardinality cardinality = semantics::Prop::SINGLE,
+            const bool optional = false,
+            const uint32_t key_from = 0
+        ) {
+            semantics::Prop out = {};
+            out.key = this->hold(key);
+            out.cardinality = cardinality;
+            out.optional = optional;
+            out.key_from = key_from;
+            out.key_to = cardinality == semantics::Prop::MAP ? (uint32_t) this->terms.size() : key_from;
+            out.from = (uint32_t) this->transforms.size();
+            for (const auto& it : read) this->transforms.push_back(it);
+            out.to = (uint32_t) this->transforms.size();
+            this->props.push_back(out);
+            return (uint32_t) this->props.size() - 1;
+        }
+
+        /** A rule, with the props written since `from`. */
+        uint32_t rule(const std::string& name, const uint32_t from) {
+            semantics::Rule out = {};
+            out.name = this->hold(name);
+            out.from = from;
+            out.to = (uint32_t) this->props.size();
+            this->rules.push_back(out);
+            return (uint32_t) this->rules.size() - 1;
+        }
+
+        /** A case which builds its rule out of the node the ruleset was handed. */
+        uint32_t case_of(const std::string& name) {
+            return this->case_of(name, 0, 0, 0, 0);
+        }
+
+        /** A case which reads the node it builds out of the terms written since `from`. */
+        uint32_t case_of(const std::string& name, const uint32_t from) {
+            return this->case_of(name, from, (uint32_t) this->terms.size(), 0, 0);
+        }
+
+        /** A case which is handed the node the terms of `cst_from`..`cst_to` read, and reads
+            the node it builds out of the terms of `from`..`read_to`. */
+        uint32_t case_of(
+            const std::string& name,
+            const uint32_t from,
+            const uint32_t read_to,
+            const uint32_t cst_from,
+            const uint32_t cst_to
+        ) {
+            semantics::Case out = {};
+            out.name = this->hold(name);
+            out.cst_from = cst_from;
+            out.cst_to = cst_to;
+            out.from = from;
+            out.to = read_to;
+            this->cases.push_back(out);
+            return (uint32_t) this->cases.size() - 1;
+        }
+
+        /** A ruleset, with the cases written since `from`. */
+        uint32_t ruleset(const std::string& name, const uint32_t from) {
+            semantics::Ruleset out = {};
+            out.name = this->hold(name);
+            out.from = from;
+            out.to = (uint32_t) this->cases.size();
+            this->rulesets.push_back(out);
+            return (uint32_t) this->rulesets.size() - 1;
+        }
+
+        /** The tables, as the view a bundler reads: they live as long as the schema does. */
+        semantics::Grammar grammar(const uint32_t root) const {
+            return {
+                .terms = this->terms.data(),
+                .transforms = this->transforms.data(),
+                .props = this->props.data(),
+                .rules = this->rules.data(),
+                .cases = this->cases.data(),
+                .rulesets = this->rulesets.data(),
+                .shapes = this->shapes.data(),
+                .names = this->names.data(),
+                .rule_count = (uint32_t) this->rules.size(),
+                .ruleset_count = (uint32_t) this->rulesets.size(),
+                .root = root >= this->rules.size() ? nullptr : &this->rules[root]
+            };
+        }
+    };
+
+    /** Whether the code which was written holds a text. */
+    bool holds(const std::string& code, const std::string& text) {
+        return code.find(text) != std::string::npos;
+    }
+
+    /** The code of the parser a schema was written as, or nothing when it was refused. */
+    std::string written(const Schema& schema, const uint32_t root, const char* name = "test") {
+        const semantics::bundler::res_t parser = semantics::write_semantics_parser(name, schema.grammar(root));
+        if (!parser.ok) return "";
+        return parser.parser;
+    }
+
+    /** A step of a selector: the rule it reads, the n-th term of the node, or the parent.
+        The rule a step names is held as it is written, so a literal is what is given. */
+    semantics::Term step(const char* rule, const uint16_t index = 0) {
+        return { .kind = semantics::Term::RULE, .rule = rule, .index = index };
+    }
+
+    /** A step which reads the group a rule writes as its n-th term, named `rule_3`. */
+    semantics::Term group_step(const char* rule, const uint16_t index) {
+        return { .kind = semantics::Term::RULE, .rule = rule, .index = index, .group = true };
+    }
+
+    semantics::Term at(const uint16_t index) {
+        return { .kind = semantics::Term::INDEX, .index = index };
+    }
+
+    semantics::Term parent() {
+        return { .kind = semantics::Term::PARENT };
+    }
+
+    qb_suite(semantics_bundler, "semantics > bundler", {
+
+        qb_describe("The code of a parser", {
+
+            qb_test("the code is the one of a header, in a namespace of its own", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(code.empty() == false)
+                qb_assert(holds(code, "// The ast of a document, written by langmaker: do not edit."))
+                qb_assert(holds(code, "#include \"langmaker.h\""))
+                qb_assert(holds(code, "using namespace langmaker;"))
+                qb_assert(holds(code, "namespace test {"))
+            })
+
+            qb_test("the parser builds a document from the root rule", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "inline Word* parse(const CST::Node& cst, const std::string& input = \"\") {"))
+                qb_assert(holds(code, "return build_Word(cst, input);"))
+            })
+
+            qb_test("the name of the schema names the namespace of the parser", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root, "peg");
+                qb_assert(holds(code, "namespace peg {"))
+            })
+        })
+
+        qb_describe("The nodes of the ast", {
+
+            qb_test("a rule is a struct of its own, which says what it is", {
+                Schema schema;
+                const uint32_t root = schema.rule("Word", 0);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "struct Word : Node {"))
+                qb_assert(holds(code, "const char* kind_str() const override;"))
+                qb_assert(holds(code, "inline const char* Word::kind_str() const { return \"Word\"; }"))
+            })
+
+            qb_test("every rule is forward declared before the ones which may hold it", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("word", { schema.node("Word", 0) });
+                const uint32_t text = schema.rule("Text", first);
+                schema.rule("Word", (uint32_t) schema.props.size());
+
+                const std::string code = written(schema, text);
+                qb_assert(holds(code, "struct Word;"))
+                qb_assert(holds(code, "struct Text;"))
+                // the forward declarations stand before the nodes which hold them
+                qb_assert(code.find("struct Word;") < code.find("struct Text : Node {"))
+            })
+
+            qb_test("a prop of a value is a place in the document", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "AST::Data text = {};"))
+            })
+
+            qb_test("a prop of a list holds many nodes", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                const uint32_t text = schema.rule("Text", first);
+                schema.rule("Word", (uint32_t) schema.props.size());
+
+                const std::string code = written(schema, text);
+                qb_assert(holds(code, "std::vector<Word*> words = {};"))
+            })
+
+            qb_test("a prop of a map holds the nodes by their key", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP);
+                const uint32_t text = schema.rule("Text", first);
+                schema.rule("Word", (uint32_t) schema.props.size());
+
+                const std::string code = written(schema, text);
+                qb_assert(holds(code, "std::unordered_map<std::string, Word*> entries = {};"))
+            })
+
+            qb_test("a choice names the branch the cst node was of", {
+                Schema schema;
+                const uint32_t letter = schema.selector({ step("letter") });
+                const uint32_t digit = schema.selector({ step("digit") });
+                const uint32_t shape = schema.shape("letter", letter);
+                schema.shape("digit", digit);
+
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("kind", { schema.choice(shape) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "enum class Kind : uint8_t {"))
+                qb_assert(holds(code, "LETTER = 0x00,"))
+                qb_assert(holds(code, "DIGIT,"))
+                qb_assert(holds(code, "static const char* kind_str(Kind value) {"))
+                qb_assert(holds(code, "case Kind::LETTER: return \"letter\";"))
+                // the node holds the branch, and the builder writes the one it read
+                qb_assert(holds(code, "Kind kind = {};"))
+                qb_assert(holds(code, "out->kind = Word::Kind::LETTER;"))
+                qb_assert(holds(code, "ss << \"kind\" << \": \" << Word::kind_str(this->kind) << \"\\n\";"))
+            })
+
+            qb_test("a node says what it holds, as the tree of it prints", {
+                Schema schema;
+                schema.selector({ step("word") });
+                schema.selector({ step("a") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(2) });
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                schema.prop("size", { schema.value_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "ss << \"Word\" << \" [\" << this->start << \":\" << this->end << \"]\\n\";"))
+                // a value prints as what it is
+                qb_assert(holds(code, "case AST::Data::NUMBER: ss << this->size.value.number; break;"))
+                qb_assert(holds(code, "default: ss << '\"' << this->text.text(file) << '\"'; break;"))
+                // a node prints below the one which holds it
+                qb_assert(holds(code, "ss << \"word\" << \":\\n\";"))
+                qb_assert(holds(code, "if (this->word != nullptr) ss << this->word->to_str(file, depth + 1);"))
+                qb_assert(holds(code, "ss << \"words\" << \": \" << this->words.size() << \" nodes\\n\";"))
+                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) ss << it->to_str(file, depth + 1);"))
+            })
+
+            qb_test("a node writes itself as json", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "ss << \"{\\\"kind\\\":\\\"\" << \"Word\" << '\"';"))
+                qb_assert(holds(code, "ss << \"\" << \"text\" << \"\\\":\";"))
+                qb_assert(holds(code, "ss << '\"' << json_escape(this->text.text(file)) << '\"';"))
+                qb_assert(holds(code, "ss << (this->word == nullptr ? \"null\" : this->word->to_json(file));"))
+                qb_assert(holds(code, "ss << (this->words[i] == nullptr ? \"null\" : this->words[i]->to_json(file));"))
+            })
+
+            qb_test("what a node holds is collected as its own", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "for (const auto& it : this->errors) out.push_back(it);"))
+                qb_assert(holds(code, "if (this->word != nullptr) this->word->collect_errors(out);"))
+                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) it->collect_errors(out);"))
+            })
+        })
+
+        qb_describe("What fills the nodes out of a cst", {
+
+            qb_test("the code which reads a cst is written once for all rules", {
+                Schema schema;
+                const uint32_t root = schema.rule("Word", 0);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {"))
+                qb_assert(holds(code, "void by_rule_in(Nodes& out, const CST::Node& node, const char* rule, const uint16_t index) {"))
+                qb_assert(holds(code, "Nodes by_group(Nodes from, const char* rule, const uint16_t term) {"))
+                qb_assert(holds(code, "Nodes by_index(Nodes from, const uint16_t term) {"))
+                qb_assert(holds(code, "Nodes by_parent(Nodes from) {"))
+                qb_assert(holds(code, "AST::Data as_text(const CST::Node& node) {"))
+                qb_assert(holds(code, "AST::Data as_number(const CST::Node& node, const std::string& input) {"))
+                qb_assert(holds(code, "AST::Data as_flag(const bool value) {"))
+                qb_assert(holds(code, "std::string key_of(const Nodes& found, const std::string& input) {"))
+            })
+
+            qb_test("a selector reads one step of it after another", {
+                Schema schema;
+                schema.selector({ step("word"), parent(), at(2), group_step("word", 3) });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "found = by_rule(found, \"word\", 0);"))
+                qb_assert(holds(code, "found = by_parent(found);"))
+                qb_assert(holds(code, "found = by_index(found, 2);"))
+                qb_assert(holds(code, "found = by_group(found, \"word\", 3);"))
+            })
+
+            qb_test("a text, a number or a flag is read out of the node it found", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                schema.prop("size", { schema.value_of(0) });
+                schema.prop("has", { schema.exists(0) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "out->text = as_text(*found.front());"))
+                qb_assert(holds(code, "out->size = as_number(*found.front(), input);"))
+                qb_assert(holds(code, "out->has = as_flag(!found.empty());"))
+            })
+
+            qb_test("a node of the ast is built out of the node of the cst it reads", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "Word* node = build_Word(*one, input);"))
+                qb_assert(holds(code, "node->parent = out;"))
+                qb_assert(holds(code, "out->word = node;"))
+                qb_assert(holds(code, "out->words.push_back(node);"))
+                qb_assert(holds(code, "out->entries[key_of({ one }, input)] = node;"))
+            })
+
+            qb_test("a prop which was not written is an error", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(0) });
+                schema.prop("maybe", { schema.text_of(0) }, semantics::Prop::SINGLE, true);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                // a prop written as required says why it is not there
+                qb_assert(holds(code, "if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { \"Word\", \"text\" } });"))
+                // and one written as optional does not
+                qb_assert(holds(code, ".refs = { \"Word\", \"maybe\" }") == false)
+            })
+        })
+
+        qb_describe("Rulesets", {
+
+            qb_test("a ruleset builds the rule of the case the cst node is", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.case_of("Square");
+                schema.case_of("Circle");
+                schema.ruleset("Shape", cases);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "struct Shape;"))
+                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input) {"))
+                qb_assert(holds(code, "// Shape -> Square"))
+                qb_assert(holds(code, "// Shape -> Circle"))
+                // the case reads the node the ruleset was handed
+                qb_assert(holds(code, "const CST::Node& cst_of_case = cst;"))
+                qb_assert(holds(code, "Node* node = build_Square(cst_of_case, input);"))
+                qb_assert(holds(code, "if (node != nullptr) return node;"))
+            })
+
+            qb_test("a case reads the node it is handed, and the node below it", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t mapped = schema.selector({ step("shape") });
+                const uint32_t mapped_to = (uint32_t) schema.terms.size();
+                const uint32_t read = schema.selector({ step("circle") });
+
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.case_of("Circle", read, (uint32_t) schema.terms.size(), mapped, mapped_to);
+                schema.ruleset("Shape", cases);
+
+                const std::string code = written(schema, root);
+                // the node the case was handed is the one its first selector read
+                qb_assert(holds(code, "mapped = by_rule(mapped, \"shape\", 0);"))
+                qb_assert(holds(code, "for (const auto* from : mapped) {"))
+                qb_assert(holds(code, "const CST::Node& cst_of_case = *from;"))
+                // and the one it builds is the one its second selector reads of that node
+                qb_assert(holds(code, "Nodes read = { &cst_of_case };"))
+                qb_assert(holds(code, "read = by_rule(read, \"circle\", 0);"))
+                qb_assert(holds(code, "for (const auto* target : read) {"))
+                qb_assert(holds(code, "Node* build_Circle(*target, input);") == false)
+                qb_assert(holds(code, "Node* node = build_Circle(*target, input);"))
+            })
+        })
+    })
+}
+
+using semantics_bundler_test::test_semantics_bundler;

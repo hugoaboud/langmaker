@@ -466,9 +466,10 @@ namespace langmaker::semantics {
                 out << "\n";
             }
 
-            /** The nodes a selector reads, from the node a rule was given. */
-            void selector(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into) {
-                out << indent << "Nodes " << into << " = { &cst };\n";
+            /** The nodes a selector reads, from the node a rule was given, or from the one the
+                case of a ruleset read before it. */
+            void selector(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into, const std::string& start = "&cst") {
+                out << indent << "Nodes " << into << " = { " << start << " };\n";
                 for (uint32_t at = from; at < to; at++) {
                     const Term& term = this->grammar.terms[at];
                     if (term.kind == Term::PARENT) {
@@ -638,7 +639,7 @@ namespace langmaker::semantics {
 
                     if (read) {
                         out << indent << "        {\n";
-                        this->selector(item.from, item.to, indent + "            ", "read");
+                        this->selector(item.from, item.to, indent + "            ", "read", mapped ? "&cst_of_case" : "&cst");
                         out << indent << "            for (const auto* target : read) {\n";
                         out << indent << "                Node* node = build_" << item.name << "(*target, input);\n";
                         out << indent << "                if (node != nullptr) return node;\n";
