@@ -16,7 +16,11 @@ namespace CST {
             GRAMMAR = 0x00,
             LITERAL,
             GROUP,
-            RULE
+            RULE,
+
+            /* The text nothing in the grammar reads: the errors of a node of this kind are
+               the ones the parser could not place on a node of the grammar. */
+            SYNTAX_ERROR
         } kind;
         std::string rule = {};
     
@@ -48,6 +52,7 @@ namespace CST {
                 case Kind::LITERAL: return "LITERAL";
                 case Kind::GROUP: return "GROUP";
                 case Kind::RULE: return "RULE";
+                case Kind::SYNTAX_ERROR: return "SYNTAX_ERROR";
             }
             return "";
         }
@@ -84,6 +89,7 @@ namespace CST {
                 case Kind::LITERAL: ss << COLOR_GRAY << "LITERAL"; break;
                 case Kind::GROUP: ss << COLOR_YELLOW << "GROUP" << COLOR_NC; break;
                 case Kind::RULE: ss << COLOR_PURPLE << "RULE(" << this->rule << ")"  << COLOR_NC; break;
+                case Kind::SYNTAX_ERROR: ss << COLOR_RED << "SYNTAX_ERROR" << COLOR_NC; break;
             }
             ss << " " << +this->term << " [" << this->start << ":" << this->end << "] " << COLOR_GRAY << "'" << input_format << "'" << COLOR_NC << "\n";
             

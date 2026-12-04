@@ -51,6 +51,13 @@ struct ParserTest {
     NODE(N, RULE, TERM, START, END) \
     qb_assert((N).rule == NAME)
 
+// The errors a node holds, and the n-th of them by its code and the message it reads as
+#define NODE_ERRORS(N, COUNT) qb_assert((N).errors.size() == COUNT)
+
+#define NODE_ERROR(N, NTH, CODE, MESSAGE) \
+    qb_assert((N).errors[NTH].code == err::CST::CODE) \
+    qb_assert((N).errors[NTH].message() == MESSAGE)
+
 // Three rules a grammar references by name, one byte each
 #define RULES_123 "a <- '1'\nb <- '2'\nc <- '3'\n"
 
@@ -1355,6 +1362,157 @@ qb_suite(syntax_parser, "syntax > parser", {
             RULE_NODE(read.cst->children[2].children[2].children[0], "item", 4, 4, 5)
 
             FAILS(parser.read("a^^b"))
+        })
+
+    })
+
+    qb_describe("Error recovery", {
+
+        // a required term the text does not have: the rule says so, and reading goes on
+        qb_test("a term the text does not have", {
+            ParserTest parser("grammar <- 'a' 'b'");
+
+            const auto read = parser.read("ax");
+            qb_assert(read.ok == false)
+            NODE_ERRORS(*read.cst, 1)
+            NODE_ERROR(*read.cst, 0, REQUIRED_TERM, "'b' is required")
+            qb_assert(read.cst->child_has_error == true)
+
+            // what the text does have is still in the tree, and what is left is an error node
+            qb_assert(read.cst->children.size() == 2)
+            NODE(read.cst->children[0], LITERAL, 0, 0, 1)
+            NODE(read.cst->children[1], SYNTAX_ERROR, 0, 1, 2)
+
+            // the text nothing reads says why nothing read it
+            NODE_ERRORS(read.cst->children[1], 3)
+            NODE_ERROR(read.cst->children[1], 0, UNEXPECTED_TEXT, "Unexpected text, nothing in the grammar reads it here")
+            NODE_ERROR(read.cst->children[1], 1, REQUIRED_TERM, "'a' is required")
+            NODE_ERROR(read.cst->children[1], 2, REQUIRED_TERM, "'b' is required")
+
+            // the errors of the tree are the ones the parse reports
+            qb_assert(read.errors.size() == 4)
+            qb_assert(read.errors[0].code == err::CST::REQUIRED_TERM)
+        })
+
+        // the text ends where a term was still to come: the rule stopped, it was not read
+        qb_test("the text ends inside the rule", {
+            ParserTest parser("grammar <- 'a' 'b'");
+
+            const auto read = parser.read("a");
+            qb_assert(read.ok == false)
+            NODE_ERRORS(*read.cst, 2)
+            NODE_ERROR(*read.cst, 0, REQUIRED_TERM, "'b' is required")
+            NODE_ERROR(*read.cst, 1, PARSING_STOPPED, "Parsing stopped here, the grammar is incomplete")
+
+            // nothing was left unread, so no error node holds text
+            qb_assert(read.cst->children.size() == 1)
+            NODE(read.cst->children[0], LITERAL, 0, 0, 1)
+        })
+
+        // nothing of the grammar reads the text at all
+        qb_test("nothing of the grammar reads the text", {
+            ParserTest parser("grammar <- 'a'");
+
+            const auto read = parser.read("x");
+            qb_assert(read.ok == false)
+            NODE_ERRORS(*read.cst, 1)
+            NODE_ERROR(*read.cst, 0, PARSING_FAILED, "Parsing failed")
+
+            qb_assert(read.cst->children.size() == 1)
+            NODE(read.cst->children[0], SYNTAX_ERROR, 0, 0, 1)
+            NODE_ERRORS(read.cst->children[0], 2)
+            NODE_ERROR(read.cst->children[0], 0, UNEXPECTED_TEXT, "Unexpected text, nothing in the grammar reads it here")
+            NODE_ERROR(read.cst->children[0], 1, REQUIRED_TERM, "'a' is required")
+        })
+
+        // the tree covers the whole text: an error does not end the reading
+        qb_test("the parse goes on after an error", {
+            ParserTest parser("grammar <- 'a'");
+
+            const auto read = parser.read("aXa");
+            qb_assert(read.ok == false)
+            qb_assert(read.cst->start == 0)
+            qb_assert(read.cst->end == 3)
+            qb_assert(read.cst->children.size() == 3)
+            NODE(read.cst->children[0], LITERAL, 0, 0, 1)
+            NODE(read.cst->children[1], SYNTAX_ERROR, 0, 1, 2)
+            NODE(read.cst->children[2], LITERAL, 0, 2, 3)
+            NODE_ERROR(read.cst->children[1], 0, UNEXPECTED_TEXT, "Unexpected text, nothing in the grammar reads it here")
+        })
+
+        // the error is held by the node of the rule that required the term, not by its parents
+        qb_test("the innermost rule holds the error", {
+            ParserTest parser("grammar <- item ':' item\nitem <- [a-z]+");
+
+            const auto read = parser.read("ab:1");
+            qb_assert(read.ok == false)
+            NODE_ERRORS(*read.cst, 0)
+            qb_assert(read.cst->child_has_error == true)
+            qb_assert(read.cst->children.size() == 4)
+            RULE_NODE(read.cst->children[0], "item", 0, 0, 2)
+
+            // the second item could not be read, and says which characters it needed
+            RULE_NODE(read.cst->children[2], "item", 2, 3, 3)
+            NODE_ERRORS(read.cst->children[2], 1)
+            NODE_ERROR(read.cst->children[2], 0, REQUIRED_TERM, "[a-z] is required")
+            qb_assert(read.cst->children[2].child_has_error == false)
+
+            NODE(read.cst->children[3], SYNTAX_ERROR, 0, 3, 4)
+        })
+
+        // a group holds the errors of its own terms
+        qb_test("a group holds the error of its terms", {
+            ParserTest parser("grammar <- ('a' 'b')");
+
+            const auto read = parser.read("ax");
+            qb_assert(read.ok == false)
+            qb_assert(read.cst->children.size() == 2)
+            NODE(read.cst->children[0], GROUP, 0, 0, 1)
+            NODE_ERRORS(read.cst->children[0], 1)
+            NODE_ERROR(read.cst->children[0], 0, REQUIRED_TERM, "'b' is required")
+            qb_assert(read.cst->children[0].children.size() == 1)
+            NODE(read.cst->children[0].children[0], LITERAL, 0, 0, 1)
+            NODE(read.cst->children[1], SYNTAX_ERROR, 0, 1, 2)
+        })
+
+        // a run of text nothing reads is one node, and the reading goes on after it
+        qb_test("a run of text nothing reads is one error", {
+            ParserTest parser("grammar <- line+\nline <- 'x' '\\n'");
+
+            const auto read = parser.read("x\nxy\nx\n");
+            qb_assert(read.ok == false)
+            qb_assert(read.cst->children.size() == 5)
+            RULE_NODE(read.cst->children[0], "line", 0, 0, 2)
+            NODE(read.cst->children[1], SYNTAX_ERROR, 0, 2, 4)
+            NODE_ERRORS(read.cst->children[1], 1)
+            NODE_ERROR(read.cst->children[1], 0, UNEXPECTED_TEXT, "Unexpected text, nothing in the grammar reads it here")
+
+            // the line that starts after the bad text is read, and so is the last one
+            RULE_NODE(read.cst->children[2], "line", 0, 4, 5)
+            RULE_NODE(read.cst->children[3], "line", 0, 5, 7)
+            RULE_NODE(read.cst->children[4], "line", 0, 7, 7)
+            NODE_ERROR(read.cst->children[4], 2, PARSING_STOPPED, "Parsing stopped here, the line is incomplete")
+        })
+
+        // a left recursive rule still grows with the errors of what it could not read
+        qb_test("left recursion keeps the errors of what it could not read", {
+            ParserTest parser("grammar <- grammar '+' 'n' / 'n'");
+
+            const auto read = parser.read("n+n+x");
+            qb_assert(read.ok == false)
+            qb_assert(read.cst->end == 5)
+            qb_assert(read.cst->children.size() == 4)
+            RULE_NODE(read.cst->children[0], "grammar", 0, 0, 1)
+            NODE(read.cst->children[1], LITERAL, 1, 1, 2)
+            NODE(read.cst->children[2], LITERAL, 2, 2, 3)
+
+            // the text the rule could not read holds why it could not
+            NODE(read.cst->children[3], SYNTAX_ERROR, 0, 3, 5)
+            NODE_ERRORS(read.cst->children[3], 4)
+            NODE_ERROR(read.cst->children[3], 0, UNEXPECTED_TEXT, "Unexpected text, nothing in the grammar reads it here")
+            NODE_ERROR(read.cst->children[3], 1, REQUIRED_TERM, "grammar is required")
+            NODE_ERROR(read.cst->children[3], 2, REQUIRED_TERM, "'n' is required")
+            NODE_ERROR(read.cst->children[3], 3, REQUIRED_TERM, "'+' is required")
         })
 
     })
