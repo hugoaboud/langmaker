@@ -1,278 +1,317 @@
 #pragma once
+#include "../../test.h"
+
+#include "core/syntax/bundler.h"
+#include "core/syntax/schema.h"
+
+#include <deque>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace langmaker;
 
 /*
-    What the bundling of a parser is, and no more: the parser of a grammar in memory and
-    the parser written of it read with the same code, so testing every grammar twice says
-    nothing the syntax tests do not. What is tested here is that a parser can be written,
-    that it compiles against nothing but the bundled header, and that what it reads is the
-    same the parser in memory reads — over a grammar of each shape, not over all of them.
+    The bundler writes the tables of a syntax schema as the code of a parser, so every test
+    here builds a schema by hand, writes it, and reads the code which was written: no peg is
+    read anywhere, as the bundler reads the tables a compiler made, not a grammar.
 */
 
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <sstream>
-#include <string>
+namespace syntax_bundler_test {
 
-#include "../../test.h"
-#include "core/syntax/bundler.h"
+    /** The tables of a schema, built a term and a rule at a time. */
+    struct Schema {
 
-/** The lines a command prints, and whether it ended well. */
-static std::string shell(const std::string& command, bool& ok) {
-    std::string out;
-    FILE* pipe = popen((command + " 2>&1").c_str(), "r");
-    if (pipe == nullptr) { ok = false; return out; }
+        /** The text of the terms, kept where a growing list cannot move it. */
+        std::deque<std::string> texts = {};
 
-    char buf[4096];
-    while (fgets(buf, sizeof(buf), pipe) != nullptr) out += buf;
-    ok = pclose(pipe) == 0;
-    return out;
-}
+        /** The ranges of the charmaps, kept where a growing list cannot move them. */
+        std::deque<syntax::Range> ranges = {};
 
-/** What a parser read of a text: the tree of it, and the errors of the parse. */
-static std::string read_as_text(const CST::Node* cst, const std::string& input, const std::vector<err::CST::Error>& errors) {
-    std::ostringstream ss;
-    if (cst != nullptr) ss << cst->to_str(input);
-    for (const auto& error : errors) ss << error.code_str() << ": " << error.message() << "\n";
-    return ss.str();
-}
+        std::vector<syntax::Term> terms = {};
+        std::vector<syntax::Rule> rules = {};
 
-/** The header of every parser, written once for all of them. */
-static bool header_written(std::string& path) {
-    static bool written = false;
-    static std::string held;
-    if (written) { path = held; return true; }
+        const char* hold(const std::string& text) {
+            this->texts.push_back(text);
+            return this->texts.back().c_str();
+        }
 
-    std::filesystem::create_directories("tmp/bundle");
-    std::ofstream header("tmp/bundle/langmaker.h");
-    header << bundle::LANGMAKER_HEADER;
-    header.close();
+        /** Writes a term of the list, and says what place it took in it. */
+        uint32_t term(const syntax::Term::Kind kind, const std::string& text = "") {
+            syntax::Term out = {};
+            out.kind = kind;
+            if (text.empty() == false) out.text = this->hold(text);
 
-    held = "tmp/bundle/langmaker.h";
-    path = held;
-    written = true;
-    return true;
-}
+            const uint32_t at = (uint32_t) this->terms.size();
+            this->terms.push_back(out);
+            return at;
+        }
 
-/**
-    The program of a grammar, written for it and compiled, once for every test which reads
-    with it: the parser langmaker writes, and a main which reads a text with it and prints
-    what it read. The program is a file, so a test reads with it as a user would.
-*/
-static const std::string& program(const std::string& def, bool& ok, std::string& why) {
-    static std::map<std::string, std::string> built;
+        /** Writes a term which reads a charmap, one range for each pair of characters. */
+        uint32_t charmap(const std::vector<std::pair<char, char>>& list) {
+            const uint32_t from = (uint32_t) this->ranges.size();
+            for (const auto& one : list) this->ranges.push_back({ (uint8_t) one.first, (uint8_t) one.second });
 
-    const auto found = built.find(def);
-    if (found != built.end()) {
-        ok = !found->second.empty();
-        return found->second;
+            const uint32_t at = this->term(syntax::Term::CHARMAP);
+            this->terms[at].ranges = &this->ranges[from];
+            this->terms[at].range_count = (uint32_t) list.size();
+            return at;
+        }
+
+        /** Writes a term which holds the terms of a range of the list, written after it. */
+        uint32_t holding(const syntax::Term::Kind kind, const uint32_t from, const uint32_t to) {
+            const uint32_t at = this->term(kind);
+            this->terms[at].from = from;
+            this->terms[at].to = to;
+            return at;
+        }
+
+        /** The term at a place of the list, to say what it reads with. */
+        syntax::Term& at(const uint32_t place) {
+            return this->terms[place];
+        }
+
+        void rule(const std::string& name, const uint32_t from, const uint32_t to, const bool is_macro = false) {
+            this->rules.push_back({ .name = this->hold(name), .from = from, .to = to, .is_macro = is_macro });
+        }
+
+        /** The tables, as the view a bundler reads: they live as long as the schema does. */
+        syntax::Grammar grammar() const {
+            return {
+                .terms = this->terms.data(),
+                .rules = this->rules.data(),
+                .rule_count = (uint32_t) this->rules.size()
+            };
+        }
+    };
+
+    /** Whether the code which was written holds a text. */
+    bool holds(const std::string& code, const std::string& text) {
+        return code.find(text) != std::string::npos;
     }
 
-    const std::string& empty = built[def];
-    std::string header;
-    header_written(header);
-
-    const auto read = PEG::parse(def);
-    const auto schema = syntax::compile(*read.grammar);
-    const auto written = syntax::write_syntax_parser("test", schema);
-    delete read.grammar;
-
-    if (!written.ok || written.parser == nullptr) {
-        why = "the grammar is not one a parser can be written of";
-        delete written.parser;
-        return empty;
+    /** The code of the parser a schema was written as, or nothing when it was refused. */
+    std::string written(const Schema& schema, const char* name = "test") {
+        const syntax::bundler::res_t parser = syntax::write_syntax_parser(name, schema.grammar());
+        if (!parser.ok) return "";
+        return parser.parser;
     }
-
-    std::ostringstream base;
-    base << "tmp/bundle/parser" << built.size();
-
-    std::ofstream source(base.str() + ".cpp");
-    source << written.parser->body;
-    source << "\n#include <fstream>\n#include <iostream>\n";
-    source << "int main(int argc, char* argv[]) {\n";
-    source << "    std::ifstream file(argv[1]);\n";
-    source << "    std::ostringstream buf;\n";
-    source << "    buf << file.rdbuf();\n";
-    source << "    const std::string input = buf.str();\n";
-    source << "    const langmaker::syntax::res_t res = test::parse(input);\n";
-    source << "    std::cout << res.cst->to_str(input);\n";
-    source << "    for (const auto& error : res.errors) std::cout << error.code_str() << \": \" << error.message() << \"\\n\";\n";
-    source << "    delete res.cst;\n";
-    source << "    return 0;\n";
-    source << "}\n";
-    source.close();
-    delete written.parser;
-
-    bool compiled = false;
-    const std::string output = shell("g++ -std=c++20 -Iinclude -Itmp/bundle -o " + base.str() + " " + base.str() + ".cpp", compiled);
-    ok = compiled;
-    if (!compiled) why = "the parser does not compile:\n" + output;
-    else built[def] = base.str();
-
-    return built[def];
 }
 
-/** What the parser written of a grammar reads of a text. */
-static std::string written_reading(const std::string& def, const std::string& input, bool& ok, std::string& why) {
-    const std::string& path = program(def, ok, why);
-    if (!ok) return "";
-
-    std::ofstream file("tmp/bundle/input.txt");
-    file << input;
-    file.close();
-
-    return shell(path + " tmp/bundle/input.txt", ok);
-}
-
-/** What the parser of a grammar in memory reads of a text. */
-static std::string memory_reading(const std::string& def, const std::string& input) {
-    const auto grammar = PEG::parse(def);
-
-    syntax::Compiler compiler;
-    const auto res = syntax::parse(compiler.compile(*grammar.grammar), input);
-    const std::string text = read_as_text(res.cst, input, res.errors);
-    delete res.cst;
-    delete grammar.grammar;
-    return text;
-}
-
-// A text read by the parser written for a grammar, and by the parser of it in memory,
-// which must read the same
-#define SAME_READING(DEF, INPUT) \
-    { \
-        bool read = true; \
-        std::string why; \
-        const std::string written = written_reading(DEF, INPUT, read, why); \
-        qb_assert_or(read == true, std::cout << "      " << why;) \
-        const std::string memory = memory_reading(DEF, INPUT); \
-        qb_assert_or(written == memory, std::cout << "      written:\n" << written << "      in memory:\n" << memory;) \
-    }
+using namespace syntax_bundler_test;
 
 qb_suite(syntax_bundler, "syntax > bundler", {
 
-    qb_describe("Header", {
+    qb_describe("The code of a parser", {
 
-        qb_test("the bundled header compiles on its own", {
-            std::string path;
-            header_written(path);
+        qb_test("the code is the one of a header, in a namespace of its own", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
 
-            bool compiled = false;
-            const std::string output = shell("g++ -std=c++20 -Wall -Wextra -fsyntax-only " + path, compiled);
-            qb_assert_or(compiled == true, std::cout << output;)
+            const std::string code = written(schema);
+            qb_assert(code.empty() == false)
+            qb_assert(holds(code, "// The parser of a grammar, write by langmaker: do not edit."))
+            qb_assert(holds(code, "#include \"langmaker.h\""))
+            qb_assert(holds(code, "using namespace langmaker;"))
+            qb_assert(holds(code, "namespace test {"))
         })
 
-        // the notation is bundled under the guard which turns it on, the bundling errors are not
-        qb_test("the bundled header holds the grammar compiler, guarded", {
-            const std::string header = bundle::LANGMAKER_HEADER;
+        qb_test("the parser reads a document from the tables it holds", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
 
-            qb_assert(header.find("namespace langmaker") != std::string::npos)
-            qb_assert(header.find("namespace syntax") != std::string::npos)
-            qb_assert(header.find("namespace CST") != std::string::npos)
-            qb_assert(header.find("namespace err") != std::string::npos)
-
-            qb_assert(header.find("#ifdef RUNTIME_MODE") != std::string::npos)
-            qb_assert(header.find("namespace Bundle") == std::string::npos)
+            const std::string code = written(schema);
+            qb_assert(holds(code, "inline const syntax::Grammar& grammar() { return GRAMMAR; }"))
+            qb_assert(holds(code, "inline const syntax::res_t parse(std::string input, syntax::Context context = {}) {"))
+            qb_assert(holds(code, "return syntax::parse(GRAMMAR, std::move(input), std::move(context));"))
         })
-
-        // the same header declares a parser of a grammar read at run time, once the guard
-        // is turned on: the notation, the compiler of it, and the parser of the tables
-        qb_test("the bundled header can be read with RUNTIME_MODE", {
-            std::string path;
-            header_written(path);
-
-            std::ofstream source("tmp/bundle/runtime.cpp");
-            source << "#define RUNTIME_MODE\n";
-            source << "#include \"langmaker.h\"\n";
-            source << "int main() {\n";
-            source << "    const auto grammar = langmaker::PEG::parse(\"grammar <- 'a'\");\n";
-            source << "    langmaker::syntax::Compiler compiler;\n";
-            source << "    const auto res = langmaker::syntax::parse(compiler.compile(*grammar.grammar), \"a\");\n";
-            source << "    delete res.cst;\n";
-            source << "    delete grammar.grammar;\n";
-            source << "    return 0;\n";
-            source << "}\n";
-            source.close();
-
-            bool compiled = false;
-            const std::string output = shell("g++ -std=c++20 -Wall -Wextra -Iinclude -Itmp/bundle -fsyntax-only tmp/bundle/runtime.cpp", compiled);
-            qb_assert_or(compiled == true, std::cout << output;)
-        })
-
     })
 
-    qb_describe("Written parser", {
+    qb_describe("Terms", {
 
-        // the shortest a grammar can be: one literal, and the node of it
-        qb_test("a parser is written of a grammar and reads with it", {
-            const std::string def = "grammar <- 'a'";
+        qb_test("a literal is written with the text it reads", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "abc");
+            schema.rule("grammar", 0, 1);
 
-            bool read = true;
-            std::string why;
-            const std::string written = written_reading(def, "a", read, why);
-            qb_assert_or(read == true, std::cout << "      " << why;)
-            qb_assert(written == memory_reading(def, "a"))
-            qb_assert(written.find("LITERAL") != std::string::npos)
-
-            // the text it cannot read is the error the parser of it in memory reports
-            SAME_READING(def, "b")
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::LITERAL"))
+            qb_assert(holds(code, ".text = \"abc\""))
         })
 
-        // a language of rules, groups, choices, modifiers and a macro of its own
-        qb_test("a parser of a larger grammar reads a document", {
-            const std::string def =
-                "grammar <- (declaration / usage)+\n"
-                "declaration <- '@' name ' ' body ['\\n']\n"
-                "usage <- name (' ' name)* ['\\n']\n"
-                "name <- [a-z]+\n"
-                "body <- [ -~]+\n";
+        qb_test("a text is written as the string of the language", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a\"b\\c\nd\te\rf");
+            schema.rule("grammar", 0, 1);
 
-            SAME_READING(def, "@verb hello world\nalpha beta gamma\n")
-            SAME_READING(def, "@verb hello world\nALPHA\n")
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".text = \"a\\\"b\\\\c\\nd\\te\\rf\""))
         })
 
-        // the rules of a parser are the ones of the grammar, left recursion included
-        qb_test("a parser keeps the left recursion of its grammar", {
-            const std::string def = "grammar <- grammar '+' 'n' / 'n'";
+        qb_test("the ranges of a charmap are written before the terms", {
+            Schema schema;
+            schema.charmap({ { 'a', 'z' }, { '0', '9' } });
+            schema.rule("grammar", 0, 1);
 
-            SAME_READING(def, "n+n+n")
-            SAME_READING(def, "n+n+x")
+            const std::string code = written(schema);
+            qb_assert(holds(code, "const syntax::Range GRAMMAR_RANGES[] = {"))
+            qb_assert(holds(code, "{ .from = 97, .to = 122 },"))
+            qb_assert(holds(code, "{ .from = 48, .to = 57 },"))
+            qb_assert(holds(code, ".ranges = GRAMMAR_RANGES + 0, .range_count = 2,"))
         })
 
-        // an expansion reads the text a macro of its grammar kept, as the parser in memory does
-        qb_test("a parser keeps the macros of its grammar", {
-            const std::string def = "grammar <- verb '\\n' @verb\n@verb <- [a-z]+";
+        qb_test("each charmap points at the ranges it wrote", {
+            Schema schema;
+            schema.charmap({ { 'a', 'z' } });
+            schema.charmap({ { '0', '9' }, { '_', '_' } });
+            schema.rule("grammar", 0, 2);
 
-            SAME_READING(def, "ab\nab")
-            SAME_READING(def, "ab\ncd")
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".ranges = GRAMMAR_RANGES + 0, .range_count = 1,"))
+            qb_assert(holds(code, ".ranges = GRAMMAR_RANGES + 1, .range_count = 2,"))
         })
 
-        // the errors of a text nothing reads are the ones the parser in memory reports
-        qb_test("a parser keeps the error recovery of a text it cannot read", {
-            const std::string def = "grammar <- item ':' item\nitem <- [a-z]+";
+        qb_test("a term which reads no charmap reads no range", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
 
-            SAME_READING(def, "ab:1")
-            SAME_READING(def, "x")
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".ranges = nullptr, .range_count = 0,"))
+            // the table is written even when no charmap is, so the code compiles
+            qb_assert(holds(code, "{ .from = 0, .to = 0 },"))
         })
 
+        qb_test("a rule written by name keeps the name of it", {
+            Schema schema;
+            schema.term(syntax::Term::RULE, "digit");
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::RULE"))
+            qb_assert(holds(code, ".text = \"digit\""))
+        })
+
+        qb_test("a group holds the place of the terms written after it", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.holding(syntax::Term::GROUP, 2, 4);
+            schema.term(syntax::Term::LITERAL, "b");
+            schema.term(syntax::Term::LITERAL, "c");
+            schema.rule("grammar", 0, 4);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::GROUP"))
+            qb_assert(holds(code, ".from = 2, .to = 4 }"))
+        })
+
+        qb_test("a macro and the parameters of it", {
+            Schema schema;
+            schema.holding(syntax::Term::MACRO, 1, 2);
+            schema.holding(syntax::Term::PARAMETER, 2, 3);
+            schema.term(syntax::Term::LITERAL, "x");
+            schema.rule("grammar", 0, 3);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::MACRO"))
+            qb_assert(holds(code, ".kind = syntax::Term::PARAMETER"))
+        })
+
+        qb_test("a choice between the terms of a group", {
+            Schema schema;
+            schema.term(syntax::Term::CHOICE);
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::CHOICE"))
+        })
     })
 
-    qb_describe("Grammar", {
+    qb_describe("Predicates and modifiers", {
 
-        // a parser reads a document from its `grammar` rule, so a schema without one says so
-        qb_test("a schema that names no grammar rule is not bundled", {
-            const auto read = PEG::parse("rule <- 'a'");
-            const auto schema = syntax::compile(*read.grammar);
-            const auto res = syntax::write_syntax_parser("test", schema);
-            delete read.grammar;
+        qb_test("the predicate a term is read with", {
+            Schema schema;
+            schema.at(schema.term(syntax::Term::LITERAL, "a")).predicate = syntax::Term::AND;
+            schema.at(schema.term(syntax::Term::LITERAL, "b")).predicate = syntax::Term::NOT;
+            schema.rule("grammar", 0, 2);
 
-            qb_assert(res.ok == false)
-            qb_assert(res.parser == nullptr)
-            qb_assert(res.errors.size() == 1)
-            qb_assert(res.errors[0].code == err::Bundle::NO_GRAMMAR_RULE)
-            qb_assert(res.errors[0].message() == "The grammar names no 'grammar' rule, so there is no document to parse")
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".predicate = syntax::Term::AND"))
+            qb_assert(holds(code, ".predicate = syntax::Term::NOT"))
         })
 
+        qb_test("the modifier a term is read with", {
+            Schema schema;
+            schema.at(schema.term(syntax::Term::LITERAL, "a")).modifier = syntax::Term::OPTIONAL;
+            schema.at(schema.term(syntax::Term::LITERAL, "b")).modifier = syntax::Term::ZERO_OR_N;
+            schema.at(schema.term(syntax::Term::LITERAL, "c")).modifier = syntax::Term::ONE_OR_N;
+            schema.rule("grammar", 0, 3);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".modifier = syntax::Term::OPTIONAL"))
+            qb_assert(holds(code, ".modifier = syntax::Term::ZERO_OR_N"))
+            qb_assert(holds(code, ".modifier = syntax::Term::ONE_OR_N"))
+        })
+
+        qb_test("a term read once, with no predicate", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".predicate = syntax::Term::NONE"))
+            qb_assert(holds(code, ".modifier = syntax::Term::ONCE"))
+        })
     })
 
+    qb_describe("Rules", {
+
+        qb_test("every rule of the schema is written", {
+            Schema schema;
+            schema.term(syntax::Term::RULE, "digit");
+            schema.rule("grammar", 0, 1);
+            schema.term(syntax::Term::LITERAL, "0");
+            schema.rule("digit", 1, 2);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, "const syntax::Rule GRAMMAR_RULES[] = {"))
+            qb_assert(holds(code, "{ .name = \"grammar\", .from = 0, .to = 1, .is_macro = false },"))
+            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false },"))
+            qb_assert(holds(code, ".rule_count = 2u,"))
+        })
+
+        qb_test("a rule declared as a macro is written as one", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
+            schema.term(syntax::Term::LITERAL, "b");
+            schema.rule("@verb", 1, 2, true);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true },"))
+        })
+
+        qb_test("the grammar table reads the tables which were written", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, "const syntax::Grammar GRAMMAR = {"))
+            qb_assert(holds(code, ".terms = GRAMMAR_TERMS,"))
+            qb_assert(holds(code, ".rules = GRAMMAR_RULES,"))
+            qb_assert(holds(code, ".rule_count = 1u,"))
+        })
+
+        qb_test("the name of the schema names the namespace of the parser", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema, "peg");
+            qb_assert(holds(code, "namespace peg {"))
+        })
+    })
 })

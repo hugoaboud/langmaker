@@ -11,14 +11,14 @@
     Syntax : Bundler
 
     Writes the parser of a grammar as the code of one: the tables the compiler made of it,
-    as the arrays a generated parser is written with.
+    as the arrays a generated parser is write with.
 */
 namespace langmaker::syntax {
 
     namespace {
 
         /** The text of a term, as the code of a C++ string. */
-        std::string written(const char* text) {
+        std::string write(const char* text) {
             std::ostringstream ss;
             ss << '"';
             for (const char* at = text; *at != '\0'; at++) {
@@ -35,8 +35,8 @@ namespace langmaker::syntax {
             return ss.str();
         }
 
-        /** The name a term is written with, by what it reads. */
-        const char* written(const syntax::Term::Kind kind) {
+        /** The name a term is write with, by what it reads. */
+        const char* write(const syntax::Term::Kind kind) {
             switch (kind) {
                 case syntax::Term::LITERAL: return "syntax::Term::LITERAL";
                 case syntax::Term::CHARMAP: return "syntax::Term::CHARMAP";
@@ -49,8 +49,8 @@ namespace langmaker::syntax {
             return "syntax::Term::CHOICE";
         }
 
-        /** The name a term is written with, by what it requires first. */
-        const char* written(const syntax::Term::Predicate predicate) {
+        /** The name a term is write with, by what it requires first. */
+        const char* write(const syntax::Term::Predicate predicate) {
             switch (predicate) {
                 case syntax::Term::AND: return "syntax::Term::AND";
                 case syntax::Term::NOT: return "syntax::Term::NOT";
@@ -59,8 +59,8 @@ namespace langmaker::syntax {
             return "syntax::Term::NONE";
         }
 
-        /** The name a term is written with, by how often it reads. */
-        const char* written(const syntax::Term::Modifier modifier) {
+        /** The name a term is write with, by how often it reads. */
+        const char* write(const syntax::Term::Modifier modifier) {
             switch (modifier) {
                 case syntax::Term::OPTIONAL: return "syntax::Term::OPTIONAL";
                 case syntax::Term::ZERO_OR_N: return "syntax::Term::ZERO_OR_N";
@@ -84,7 +84,7 @@ namespace langmaker::syntax {
 
             Encoder(const syntax::Grammar& grammar): grammar(grammar) {}
 
-            /** Holds the ranges of every charmap of the schema, before they are written. */
+            /** Holds the ranges of every charmap of the schema, before they are write. */
             void hold() {
                 const uint32_t count = this->terms_count();
                 range_from.resize(count);
@@ -129,10 +129,10 @@ namespace langmaker::syntax {
                     if (term.range_count > 0) ranges << "GRAMMAR_RANGES + " << range_from[at];
                     else ranges << "nullptr";
 
-                    body << "        { .kind = " << written(term.kind)
-                        << ", .predicate = " << written(term.predicate)
-                        << ", .modifier = " << written(term.modifier)
-                        << ", .text = " << written(term.text)
+                    body << "        { .kind = " << write(term.kind)
+                        << ", .predicate = " << write(term.predicate)
+                        << ", .modifier = " << write(term.modifier)
+                        << ", .text = " << write(term.text)
                         << ", .ranges = " << ranges.str()
                         << ", .range_count = " << term.range_count
                         << ", .from = " << term.from
@@ -147,7 +147,7 @@ namespace langmaker::syntax {
                 if (grammar.rule_count == 0) body << "        { },\n";
                 for (uint32_t at = 0; at < grammar.rule_count; at++) {
                     const syntax::Rule& rule = grammar.rules[at];
-                    body << "        { .name = " << written(rule.name)
+                    body << "        { .name = " << write(rule.name)
                         << ", .from = " << rule.from
                         << ", .to = " << rule.to
                         << ", .is_macro = " << (rule.is_macro ? "true" : "false")
@@ -197,7 +197,7 @@ namespace langmaker::syntax {
         encoder.grammar_table();
 
         std::ostringstream body;
-        body << "// The parser of a grammar, written by langmaker: do not edit.\n\n";
+        body << "// The parser of a grammar, write by langmaker: do not edit.\n\n";
         body << "#include \"langmaker.h\"\n\n";
         body << "using namespace langmaker;\n\n";
         body << "namespace " << name << " {\n\n";
