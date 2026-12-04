@@ -9,7 +9,7 @@ project (langmaker)
 # `include/langs/peg.h` and `include/langs/csf.h`
 # The parsers of the languages langmaker is based on, written by langmaker
 
-add_executable(langmaker_boot langs/boot.cpp)
+add_executable(langmaker_boot src/boot.cpp)
 
 target_include_directories(langmaker_boot
     PRIVATE ${PROJECT_SOURCE_DIR}
