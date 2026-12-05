@@ -1,0 +1,123 @@
+#pragma once
+#include "harness.h"
+
+#include <string>
+
+using namespace cli_case;
+
+// a text which is not one of the language answers with -1, which a shell reads as 255
+static const int PARSE_ERROR = 255;
+
+qb_suite(cli_parse, "cli > parse", {
+
+    qb_describe("The ast of a text", {
+
+        qb_test("reads a text into the ast of its gsf", {
+            const Run run = parsed("catdog");
+
+            qb_assert(run.code == 0)
+            // the ast of `catdog` holds the two animals of the example, one after the other
+            qb_assert(says(run.out, "animals: 2 nodes"))
+            qb_assert(says(run.out, "type: 'cat'"))
+            qb_assert(says(run.out, "type: 'dog'"))
+        })
+
+        qb_test("says the ast as json when it is asked", {
+            const Run run = parsed("catdog", true, true);
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "{\"kind\":"))
+            qb_assert(says(run.out, "\"animals\":["))
+            qb_assert(says(run.out, "\"type\":\"cat\""))
+        })
+
+        qb_test("says the cst of a language which holds no gsf", {
+            const Run run = parsed("catdog", false);
+
+            qb_assert(run.code == 0)
+            // a language with no gsf has no ast, so what was read of the text is said
+            qb_assert(says(run.out, "GRAMMAR"))
+            qb_assert(says(run.out, "RULE(animal)"))
+            qb_assert(says(run.out, "animals") == false)
+        })
+
+        qb_test("says what it could not read of a text", {
+            const Run run = parsed("bird");
+
+            qb_assert(run.code == PARSE_ERROR)
+            qb_assert(says(run.err, "is not of the language of"))
+            // a text which is not one is read as far as it could be, and no further
+            qb_assert(says(run.err, "no match"))
+        })
+
+        qb_test("a gsf of no root rule builds no ast", {
+            const std::string gsf = written("noroot-parse.gsf", "Animal:\n  type = text_of()\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " catdog");
+
+            qb_assert(run.code == PARSE_ERROR)
+            qb_assert(says(run.err, "root rule"))
+        })
+    })
+
+    qb_describe("The command line", {
+
+        qb_test("the help says what the commands do", {
+            const Run run = shell(command() + " -h");
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "langmaker header <lang.peg>"))
+            qb_assert(says(run.out, "langmaker wasm <lang.peg>"))
+            qb_assert(says(run.out, "langmaker test <lang.peg>"))
+            qb_assert(says(run.out, "langmaker parse <lang.peg>"))
+            qb_assert(says(run.out, "-e, --embed"))
+            qb_assert(says(run.out, "--json"))
+        })
+
+        qb_test("the help of a command is the one of the command", {
+            const Run run = shell(command() + " header --help");
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "usage: langmaker header"))
+            qb_assert(says(run.out, "syntax only"))
+        })
+
+        qb_test("the help of parse is the one of parse", {
+            const Run run = shell(command() + " parse -h");
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "usage: langmaker parse"))
+            // a language with no gsf is read as its syntax only, so the gsf is no word
+            qb_assert(says(run.out, "cst"))
+        })
+
+        qb_test("a command which is not one is refused", {
+            const Run run = shell(command() + " zebra");
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "no command zebra"))
+        })
+
+        qb_test("an option which is not one is refused", {
+            const Run run = shell(command() + " header " + quote(example("zoo.peg")) + " -x");
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "no option -x"))
+        })
+
+        qb_test("an option with no path after it is refused", {
+            const Run run = shell(command() + " header " + quote(example("zoo.peg")) + " -o");
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "no path after -o"))
+        })
+
+        qb_test("a command which reads more words than it does is refused", {
+            // a peg, its gsf and a text is what parse reads: one word more is no command
+            const Run run = shell(command() + " parse " + quote(example("zoo.peg")) + " catdog dog cat");
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "parse reads the peg of a language"))
+        })
+    })
+})

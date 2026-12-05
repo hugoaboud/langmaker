@@ -26,9 +26,10 @@
 }
 
 namespace test {
-    uint16_t total = 0;
-    uint16_t ok = 0;
-    uint16_t error = 0;
+    // the cases of a suite are counted once, though the header of them is read by many files
+    inline uint16_t total = 0;
+    inline uint16_t ok = 0;
+    inline uint16_t error = 0;
 }
 
 #define qb_suite(FN, NAME, CODE) \

@@ -204,20 +204,32 @@ languages:
 
 ### CLI
 
-`mylang-cli` asks for the language to parse, by id, name or file extension, and prints its tree, either as a string (`to_str`) or as JSON (`to_json`):
+`langmaker` reads a language out of the notation it is written in, and does one thing with
+it: every command takes the peg of a language, the gsf of it when its ast is asked for, and
+writes, or tests, or says what it was asked for.
 
 ```
-./build/mylang-cli mylang "$(cat example.txt)"
-./build/mylang-cli --json mylang "$(cat example.txt)"
+langmaker header <lang.peg> [lang.gsf] [-o <path>] [-e]
+langmaker wasm   <lang.peg> [lang.gsf] [-o <path>] [-e]
+langmaker test   <lang.peg> [lang.gsf] <lang.lspec>
+langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 ```
 
-When the input has errors, they are printed to `stderr` and the exit code is non-zero. What is printed to `stdout` on error depends on the `on_error` mode the parser was generated with:
-
-| `OnError` | On error |
+| Command | What it does |
 | --- | --- |
-| `FAIL` | nothing is built, nothing is printed |
-| `STOP` | the partially built AST is printed |
-| `CONTINUE` | the fully attempted AST is printed |
+| `header` | Writes the parser of a language as one header, which holds its tables, and the ast of its gsf when one is given. |
+| `wasm` | Writes the parser of a language as the module a wasm host reads, `<lang>.wasm.cpp`, and the typings of the ast it says of a document, `<lang>.ts`. |
+| `test` | Runs the tests of an lspec with the tables of the language, and says what they found of it. |
+| `parse` | Reads a text, and says the tree of it: the ast of the gsf, or the cst of a language which holds none. A text which is not one of the language answers with `-1`. |
+
+A language with no gsf is a language of syntax only, which every command reads: the second
+word of a command line names the gsf when the command reads one word more than the least it
+reads, so `langmaker parse zoo.peg zoo.gsf catdog` says the ast of `catdog`, and
+`langmaker parse zoo.peg catdog` says the cst of it.
+
+What a command writes is written beside the peg of the language, and `-o, --output` says
+where that is: a folder, or the file itself. `-e, --embed` writes the core a parser reads
+inside of what it writes, so that what is written needs nothing beside it.
 
 ## Notations
 

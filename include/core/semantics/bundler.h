@@ -324,7 +324,8 @@ namespace langmaker::semantics {
 
             /** The line which prints a prop of a node, in the json of the tree. */
             void json(const std::string& rule, const Prop& prop, const bool first) {
-                out << "            ss << " << (first ? "\"\"" : "\",\"") << " << " << quoted(prop.key) << " << \"\\\":\";\n";
+                // the key of a prop is quoted on both sides, as json says one
+                out << "            ss << " << (first ? "\"\"" : "\",\"") << " << \"\\\"\" << " << quoted(prop.key) << " << \"\\\":\";\n";
 
                 if (this->choice_of(prop) != nullptr) {
                     out << "            ss << '\"' << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << '\"';\n";

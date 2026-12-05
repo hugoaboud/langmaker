@@ -1,0 +1,70 @@
+// langmaker parse: a text, read with the tables of a language.
+//
+// A language with no gsf holds no ast, so the tree a command says of a text is the cst of
+// it: either way, what a command says is what the parser of the notation said of the text.
+
+#include "cli/parse.h"
+
+namespace langmaker::cli {
+
+    namespace {
+
+        /** Says the tree of a document: as a string, or as json when it is asked. A tree as
+            a string ends with a line of its own, and one as json does not. */
+        template <typename Node>
+        void say(const Node& node, const std::string& input, const bool json) {
+            if (json) std::cout << node.to_json(input) << std::endl;
+            else std::cout << node.to_str(input);
+        }
+    }
+
+    int run_parse(const Args& args) {
+        if (args.words.size() != 2) {
+            return fail("parse reads the peg of a language, and the text it reads: see `langmaker parse -h`");
+        }
+
+        const std::string peg_path = args.words[0];
+        const std::string input = args.words[1];
+
+        // a text which is not one of the language answers with -1, which the cli exits by
+        const Read language = read_language(peg_path, args.gsf);
+        if (!language.ok()) {
+            fail(language.error, language.errors);
+            return -1;
+        }
+
+        // the text of the document, as the syntax of the language reads it
+        const syntax::res_t read = syntax::parse(*language.syntax, input);
+        if (read.cst == nullptr) {
+            fail("cannot read " + peg_path);
+            return -1;
+        }
+
+        // a language with no gsf has no ast, so the cst of the document is what is said of it
+        if (language.semantics == nullptr) {
+            say(*read.cst, input, args.json);
+
+            const bool ok = read.ok;
+            if (!ok) fail("the text is not of the language of " + peg_path, read.errors);
+            delete read.cst;
+            return ok ? 0 : -1;
+        }
+
+        // the ast of the document, as the semantics of the language builds it out of the cst
+        const semantics::res_t built = semantics::parse(*language.semantics, *read.cst, input);
+        const bool ok = read.ok && built.ok;
+        delete read.cst;
+
+        if (built.ast == nullptr) {
+            fail(args.gsf + " names no root rule, so no ast is built of the text");
+            return -1;
+        }
+
+        say(*built.ast, input, args.json);
+
+        if (!ok) fail("the text is not of the language of " + peg_path, built.errors);
+        delete built.ast;
+
+        return ok ? 0 : -1;
+    }
+}

@@ -347,7 +347,7 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "declarations" << "\":";
+            ss << "" << "\"" << "declarations" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->declarations.size(); i++) {
                 if (i > 0) ss << ',';
@@ -390,9 +390,9 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "name" << "\":";
+            ss << "" << "\"" << "name" << "\":";
             ss << '"' << json_escape(this->name.text(file)) << '"';
-            ss << "," << "params" << "\":";
+            ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
                 if (i > 0) ss << ',';
@@ -435,9 +435,9 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "name" << "\":";
+            ss << "" << "\"" << "name" << "\":";
             ss << '"' << json_escape(this->name.text(file)) << '"';
-            ss << "," << "params" << "\":";
+            ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
                 if (i > 0) ss << ',';
@@ -480,9 +480,9 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "scope" << "\":";
+            ss << "" << "\"" << "scope" << "\":";
             ss << '"' << json_escape(this->scope.text(file)) << '"';
-            ss << "," << "params" << "\":";
+            ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
                 if (i > 0) ss << ',';
@@ -529,9 +529,9 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "key" << "\":";
+            ss << "" << "\"" << "key" << "\":";
             ss << '"' << json_escape(this->key.text(file)) << '"';
-            ss << "," << "value" << "\":";
+            ss << "," << "\"" << "value" << "\":";
             ss << '"' << json_escape(this->value.text(file)) << '"';
             ss << '}';
             ss << '}';
@@ -573,9 +573,9 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "key" << "\":";
+            ss << "" << "\"" << "key" << "\":";
             ss << '"' << json_escape(this->key.text(file)) << '"';
-            ss << "," << "value" << "\":";
+            ss << "," << "\"" << "value" << "\":";
             ss << '"' << json_escape(this->value.text(file)) << '"';
             ss << '}';
             ss << '}';
@@ -620,11 +620,11 @@ namespace lss {
             ss << ",\"start\":" << this->start << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
-            ss << "" << "key" << "\":";
+            ss << "" << "\"" << "key" << "\":";
             ss << '"' << json_escape(this->key.text(file)) << '"';
-            ss << "," << "type" << "\":";
+            ss << "," << "\"" << "type" << "\":";
             ss << '"' << json_escape(this->type.text(file)) << '"';
-            ss << "," << "modifiers" << "\":";
+            ss << "," << "\"" << "modifiers" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->modifiers.size(); i++) {
                 if (i > 0) ss << ',';

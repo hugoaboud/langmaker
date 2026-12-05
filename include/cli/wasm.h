@@ -1,37 +1,23 @@
-// #pragma once
+#pragma once
 
-// #include "errors.h"
+#include "cli/command.h"
 
-// #include <string>
-// #include "semantics/parser.h"
+namespace langmaker::cli {
 
-// namespace wasm {
+    /** `langmaker wasm <peg> [gsf] [-o <path>] [-e]`: the parser of a language, written out
+        as the source of a wasm module, and as the typings of the ast it says. */
+    int run_wasm(const Args& args);
 
-//     struct res_t {
-//         typedef err::Code Code;
-//         const Code code;
-
-//         const std::string cpp;
-//         const std::string ts;
-//     };
-
-//     struct Config {
-//         /** Namespace holding the generated AST; empty means the langname. */
-//         const std::string ast_ns = "";
-//         /** Header of the language; empty means `<langname>.h`. */
-//         const std::string header_path = "";
-//         /**
-//             Build the AST root from the CST node it belongs to, which is what
-//             langmaker's own parsers expose, instead of calling a `build(input)`
-//             function in the AST namespace.
-//         */
-//         const bool ast_from_cst = false;
-//     };
-
-//     /** Module exporting the AST root, its nodes and the CST. */
-//     const res_t write_module(const std::string& langname, const semantics::Schema& schema, const Config& config = {});
-
-//     /** Module exporting the CST only, for languages without a semantics. */
-//     const res_t write_cst_module(const std::string& langname, const Config& config = {});
-
-// }
+    /** What the cli says of the command. */
+    inline const Command wasm_command = {
+        "wasm",
+        "langmaker wasm <lang.peg> [lang.gsf] [-o <path>] [-e]",
+        "Write the parser of a language as the module a wasm host reads.\n"
+        "        `<lang>.wasm.cpp` holds the module, which says the ast of a text as json,\n"
+        "        and `<lang>.ts` holds the typings of that ast, a type to each rule of it.\n"
+        "        -o, --output <path>   where they are written, beside the peg by default\n"
+        "        -e, --embed           write the core the module reads inside of it",
+        1,
+        run_wasm
+    };
+}

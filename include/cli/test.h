@@ -12,6 +12,7 @@
 
 #include "core/semantics/compiler.h"
 #include "core/semantics/parser.h"
+#include "cli/command.h"
 #include "core/syntax/compiler.h"
 #include "core/syntax/parser.h"
 #include "lspec.h"
@@ -273,4 +274,21 @@ namespace langmaker::cli {
     inline void test(const syntax::Grammar& syntax, const semantics::Grammar& semantics, const std::string& lspec_path) {
         test(language_of(syntax, &semantics), lspec_path);
     }
+
+    // The command
+
+    /** `langmaker test <peg> [gsf] <lspec>`: the tests of an lspec, run with the tables of a
+        language, and said as the cases of the suite of it. */
+    int run_test(const Args& args);
+
+    /** What the cli says of the command. */
+    inline const Command test_command = {
+        "test",
+        "langmaker test <lang.peg> [lang.gsf] <lang.lspec>",
+        "Run the tests of an lspec with the tables of a language.\n"
+        "        Every test of the lspec is a case of the suite, and a language with no gsf\n"
+        "        is tested by its syntax only.",
+        2,
+        run_test
+    };
 }

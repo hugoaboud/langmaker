@@ -8,8 +8,10 @@
 #include "core/semantics/compiler.test.h"
 #include "core/semantics/bundler.test.h"
 
-#include "cli/parser.test.h"
-#include "cli/lspec.test.h"
+#include "cli/header.test.h"
+#include "cli/wasm.test.h"
+#include "cli/test.test.h"
+#include "cli/parse.test.h"
 
 #include "lang/peg.test.h"
 #include "lang/gsf.test.h"
@@ -23,8 +25,10 @@ int main(int argc, char* argv[]) {
     test_semantics_parser();
     test_semantics_compiler();
     test_semantics_bundler();
-    test_cli_parser();
-    test_cli_lspec();
+    test_cli_header();
+    test_cli_wasm();
+    test_cli_test();
+    test_cli_parse();
 
     test_lang_peg();
     test_lang_gsf();

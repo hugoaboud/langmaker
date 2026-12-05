@@ -69,6 +69,10 @@ set_source_files_properties(${CMAKE_BINARY_DIR}/assets.cpp PROPERTIES GENERATED 
 
 add_executable(langmaker
     src/cli/main.cpp
+    src/cli/header.cpp
+    src/cli/wasm.cpp
+    src/cli/test.cpp
+    src/cli/parse.cpp
     ${CMAKE_BINARY_DIR}/assets.cpp
 )
 
@@ -81,7 +85,12 @@ add_dependencies(langmaker langmaker_header lang_headers)
 
 # Tests
 
-add_executable(test test/main.cpp)
+# the cases of the cli read the parser of a language out of the asset a header is written
+# with, as the cli itself does
+add_executable(test
+    test/main.cpp
+    ${CMAKE_BINARY_DIR}/assets.cpp
+)
 
 target_include_directories(test
     PRIVATE ${PROJECT_SOURCE_DIR}/include
