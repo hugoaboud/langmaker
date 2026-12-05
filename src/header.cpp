@@ -16,7 +16,11 @@
     of the bundling itself name things a generated parser never holds. A namespace is added
     to that list by naming it in REMOVED.
 
-    usage: amalgamate_header <root header> <include dir> <header out> <asset out>
+    A header the bundle does not hold is one which is written beside it, such as the parser
+    of a notation, which is written by the bundle itself: the include of it is kept, and the
+    folders it is written in are the ones the command line names after the include directory.
+
+    usage: amalgamate_header <root header> <include dir> <header out> <asset out> [<external dir>...]
 */
 
 #include <cstring>
@@ -56,6 +60,9 @@ const char* const FIRST[] = { "errors.h" };
     grammar in memory reads, holds the errors of the notation it reports.
 */
 const char* const REMOVED[] = { "Bundle" };
+
+/** The folders of the headers the bundle names but does not hold. */
+std::vector<std::string> external = {};
 
 namespace {
 
@@ -129,6 +136,14 @@ namespace {
         if (std::filesystem::exists(under)) return under.string();
 
         return "";
+    }
+
+    /** Whether an include names a header which is written beside the bundle, and not by it. */
+    bool held_elsewhere(const std::string& name) {
+        for (const auto& folder : external) {
+            if (std::filesystem::exists(std::filesystem::path(folder) / name)) return true;
+        }
+        return false;
     }
 
     /** The name an include writes a header with, and the line it is written on. */
@@ -278,6 +293,12 @@ namespace {
                 if (!pragma && include && included(line, name)) {
                     const std::string found = resolve(path, name, this->root);
                     if (found.empty()) {
+                        // a header which is written beside the bundle is kept as it is
+                        // written: a parser of a notation reads the core it is bundled with
+                        if (held_elsewhere(name)) {
+                            this->out += line + "\n";
+                            continue;
+                        }
                         std::cerr << "amalgamate_header: " << path << " includes " << name
                                   << ", which is nowhere to be found" << std::endl;
                         return false;
@@ -296,9 +317,12 @@ namespace {
 
 int main(int argc, char* argv[]) {
     if (argc < 5) {
-        std::cerr << "usage: amalgamate_header <root header> <include dir> <header out> <asset out>" << std::endl;
+        std::cerr << "usage: amalgamate_header <root header> <include dir> <header out> <asset out> [<external dir>...]" << std::endl;
         return 1;
     }
+
+    // where the headers the bundle names but does not hold are written
+    for (int at = 5; at < argc; at++) external.push_back(argv[at]);
 
     // the header of a build holds the parsers of the syntax and of the semantics of a
     // grammar, and the compilers of both, which a program in runtime mode reads one with
@@ -320,8 +344,11 @@ int main(int argc, char* argv[]) {
     if (!held.add(argv[1])) return 1;
     if (!embedded.add(argv[1])) return 1;
 
-    const std::string text = LANGMAKER_BANNER + held.text();
-    const std::string asset_text = LANGMAKER_BANNER + std::string("#define RUNTIME_MODE\n") + embedded.text();
+    // a bundle is read once, however many headers of a language read the core of it
+    const std::string banner = LANGMAKER_BANNER + std::string("#pragma once\n\n");
+
+    const std::string text = banner + held.text();
+    const std::string asset_text = banner + std::string("#define RUNTIME_MODE\n") + embedded.text();
 
     std::ofstream header(argv[3]);
     if (!header.is_open()) {

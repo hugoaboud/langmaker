@@ -201,9 +201,12 @@ namespace langmaker::AST {
             return ss.str();
         }
 
-        std::string to_json(std::string file) const {
+        /** The json of a tree, as the language which read it names its rules: a tree read
+            without them says the index of the rule instead, which is the kind of a node. */
+        std::string to_json(std::string file, const char* const* kinds = nullptr, const size_t count = 0) const {
             std::ostringstream ss;
-            ss << "{\"kind\":" << +this->kind;
+            if (kinds == nullptr) ss << "{\"kind\":" << +this->kind;
+            else ss << "{\"kind\":\"" << json_escape(this->kind_str(kinds, count)) << '"';
             ss << ",\"start\":" << this->start;
             ss << ",\"end\":" << this->end;
             ss << ",\"text\":\"" << json_escape(this->text(file)) << '"';
@@ -237,12 +240,12 @@ namespace langmaker::AST {
                                 case Data::BOOLEAN: ss << (prop.value.data.value.boolean ? "true" : "false"); break;
                             }
                             break;
-                        case Prop::NODE: ss << prop.value.node->to_json(file); break;
+                        case Prop::NODE: ss << prop.value.node->to_json(file, kinds, count); break;
                         case Prop::VECTOR: {
                             ss << '[';
                             for (size_t i = 0; i < prop.value.vector.size(); i++) {
                                 if (i > 0) ss << ',';
-                                ss << prop.value.vector[i].to_json(file);
+                                ss << prop.value.vector[i].to_json(file, kinds, count);
                             }
                             ss << ']';
                             break;
@@ -253,7 +256,7 @@ namespace langmaker::AST {
                             for (const auto& it : prop.value.map) {
                                 if (!entry) ss << ',';
                                 entry = false;
-                                ss << '"' << json_escape(it.first) << "\":" << it.second.to_json(file);
+                                ss << '"' << json_escape(it.first) << "\":" << it.second.to_json(file, kinds, count);
                             }
                             ss << '}';
                             break;

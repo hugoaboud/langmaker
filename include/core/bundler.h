@@ -70,6 +70,10 @@ namespace langmaker::bundler {
 
             std::ostringstream out;
 
+            // a header of a language is read once, however many headers read it: the core it
+            // includes is read by every one of them
+            out << "#pragma once\n";
+
             // the headers of the standard library first, then the one a parser needs
             for (const auto& include : includes) {
                 if (include == "langmaker.h") continue;

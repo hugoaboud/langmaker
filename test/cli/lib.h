@@ -276,6 +276,65 @@ int main(int argc, char* argv[]) {
 }
 )ZOO";
 
+    /** The program which compiles a language with the runtime compiler of the extension, and
+        says the tree of a document it reads with what it compiled: `live <peg> <gsf|-> [<doc>]`. */
+    const char* const LIVE = R"LIVE(#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+extern "C" {
+    char* langmaker_syntax(int size);
+    char* langmaker_semantics(int size);
+    char* langmaker_alloc(int size);
+    const char* langmaker_compile();
+    const char* langmaker_parse();
+    void langmaker_free();
+}
+
+/** The text of a file, written into a memory of the module. */
+static void write(char* memory, const std::string& text) {
+    std::memcpy(memory, text.data(), text.size());
+}
+
+int main(int argc, char* argv[]) {
+    if (argc < 3) return 2;
+
+    std::ifstream peg_file(argv[1], std::ios::binary);
+    std::ostringstream peg;
+    peg << peg_file.rdbuf();
+
+    // a language of no gsf holds no ast, and the document of it is read as its cst
+    std::string gsf = "";
+    if (std::string(argv[2]) != "-") {
+        std::ifstream gsf_file(argv[2], std::ios::binary);
+        std::ostringstream held;
+        held << gsf_file.rdbuf();
+        gsf = held.str();
+    }
+
+    write(langmaker_syntax((int) peg.str().size() + 1), peg.str());
+    write(langmaker_semantics((int) gsf.size() + 1), gsf);
+    std::cout << "compile: " << langmaker_compile() << std::endl;
+
+    if (argc < 4) {
+        langmaker_free();
+        return 0;
+    }
+
+    std::ifstream document_file(argv[3], std::ios::binary);
+    std::ostringstream document;
+    document << document_file.rdbuf();
+
+    write(langmaker_alloc((int) document.str().size() + 1), document.str());
+    std::cout << "parse: " << langmaker_parse() << std::endl;
+
+    langmaker_free();
+    return 0;
+}
+)LIVE";
+
     /** A program of the cases, built once: where it is, or what went wrong building it. */
     struct Program {
         std::string path = {};
@@ -368,5 +427,35 @@ int main(int argc, char* argv[]) {
         }
         out.path = exe;
         return out;
+    }
+
+    /** The program which compiles a language with the runtime compiler of an extension of the
+        cases, which the live server of the extension reads a language with. */
+    inline const Program& live(const std::string& folder) {
+        static std::map<std::string, Program> held = {};
+        Program& out = held[folder];
+        if (!out.path.empty() || !out.error.empty()) return out;
+
+        const std::string source = (scratch() / "live.cpp").string();
+        if (!std::filesystem::exists(source)) save(source, LIVE);
+
+        const std::filesystem::path wasm = std::filesystem::path(scratch() / folder) / "wasm" / "live";
+        const std::string exe = (scratch() / ("live_" + folder)).string();
+        const std::string with = "-I " + quote(wasm.string());
+
+        const Run run = build(source, exe, with + " " + quote((wasm / "compiler.wasm.cpp").string()));
+        if (run.code != 0) {
+            out.error = run.err;
+            return out;
+        }
+        out.path = exe;
+        return out;
+    }
+
+    /** Runs a program of the cases over the texts it reads. */
+    inline Run run(const std::string& exe, const std::vector<std::string>& words) {
+        std::string line = quote(exe);
+        for (const auto& one : words) line += " " + quote(one);
+        return shell(line);
     }
 }

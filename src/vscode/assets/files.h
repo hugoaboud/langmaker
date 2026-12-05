@@ -40,12 +40,21 @@ namespace langmaker::vscode::assets {
   ],
   "contributes": {
     "languages": [
+      {
+        "id": "{{LIVE}}",
+        "aliases": ["{{DISPLAY}} Live"]
+      },
 {{LANGUAGES}}
     ],
     "commands": [
       {
         "command": "{{ID}}.inspect",
         "title": "Inspect Grammar",
+        "category": "{{DISPLAY}}"
+      },
+      {
+        "command": "{{ID}}.live",
+        "title": "Live Language Server",
         "category": "{{DISPLAY}}"
       },
       {
@@ -66,6 +75,9 @@ namespace langmaker::vscode::assets {
         {
           "command": "{{ID}}.inspect",
           "when": "{{WHEN}}"
+        },
+        {
+          "command": "{{ID}}.live"
         },
         {
           "command": "{{ID}}.restart"
@@ -116,6 +128,9 @@ export interface LanguageConfig {
 export interface ExtensionConfig {
     id: string;
     name: string;
+    /** The id of the language of the live server, which the documents of a language of the
+        workspace are read as while the server reads it. */
+    live: string;
     languages: LanguageConfig[];
     /** The types of the tokens of every language of the extension. */
     types: string[];
@@ -165,6 +180,7 @@ node ./scripts/wasm.js
 | Command | What it does |
 | --- | --- |
 | `{{DISPLAY}}: Inspect Grammar` | Shows the ast and the cst of the document of the active editor, the props of each node and the errors of it. A row of a tree reveals its text in the editor. |
+| `{{DISPLAY}}: Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `{{DISPLAY}} Live`, so what the language says of them is what the editor says of them. |
 | `{{DISPLAY}}: Restart Language Support` | Loads the modules of the languages again, and reads the documents which are open with them, so a module which was built again is read without reloading the editor. |
 
 ---
@@ -202,7 +218,8 @@ edges of the extension are `out/` and `dist/`.
 #     emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release
 #     cmake --build build
 #
-# `npm run wasm` does both, for every language of the manifest.
+# `npm run wasm` does both, for every language of the manifest and for the compiler of the
+# live server.
 
 cmake_minimum_required(VERSION 3.20)
 project(langmaker_languages CXX)
@@ -242,6 +259,30 @@ foreach(LANGUAGE ${LANGUAGES})
         RUNTIME_OUTPUT_DIRECTORY "${EXTENSION}/dist"
     )
 endforeach()
+
+# The compiler of the live server: it reads a language out of the notations of it at run time,
+# so a language which is being written is read by the editor without a module of it being
+# built. It says what it compiled, and reads a document with what it compiled last.
+add_executable(compiler live/compiler.wasm.cpp)
+
+# the core of langmaker, and the parsers of the notations a language is written in, are the
+# ones of the build of the cli this extension was written by
+target_include_directories(compiler PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/live")
+
+target_link_options(compiler PRIVATE
+    "-sMODULARIZE=1"
+    "-sEXPORT_NAME=create_compiler"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sENVIRONMENT=web,node"
+    "-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_alloc','_langmaker_compile','_langmaker_parse','_langmaker_free','_malloc','_free']"
+    "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','stringToUTF8','lengthBytesUTF8']"
+)
+
+set_target_properties(compiler PROPERTIES
+    OUTPUT_NAME compiler
+    SUFFIX ".js"
+    RUNTIME_OUTPUT_DIRECTORY "${EXTENSION}/dist"
+)
 )CMAKE";
 
     /** `.vscodeignore`: what is not bundled, which is everything the build reads. */

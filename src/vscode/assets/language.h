@@ -168,6 +168,27 @@ export class State {
     }
 }
 
+/** What a tree could not read of a document, as the editor marks it. */
+export function diagnostics_of(state: State, display: string): vscode.Diagnostic[] {
+    const out: vscode.Diagnostic[] = [];
+
+    for (const error of state.errors) {
+        // an error which knows where it is is marked there, and one which does not is marked
+        // at the start of the document
+        const start = Math.min(error.start ?? 0, state.offsets.bytes);
+        const end = Math.min(error.end ?? start, state.offsets.bytes);
+        const span = trimmed(state.text, state.offsets, start, end);
+        const range = state.range(span.start, Math.max(span.end, span.start));
+
+        const one = new vscode.Diagnostic(range, error.message, vscode.DiagnosticSeverity.Error);
+        one.code = error.code;
+        one.source = display;
+        out.push(one);
+    }
+
+    return out;
+}
+
 /** A language of the extension: the module which reads it, and the style of what it reads. */
 export class Language {
     readonly config: LanguageConfig;
@@ -193,6 +214,11 @@ export class Language {
     /** Whether the language holds a parser, or is styled by the text of it alone. */
     get parsed(): boolean {
         return this.config.wasm !== undefined;
+    }
+
+    /** Whether the tree of a document of it is its ast, and not the cst of its notation. */
+    get ast(): boolean {
+        return this.config.ast;
     }
 
     /** Loads the module of the language, once. */
@@ -239,25 +265,7 @@ export class Language {
     /** What the language could not read of a document, as the editor marks it. */
     diagnostics(document: vscode.TextDocument): vscode.Diagnostic[] {
         if (this.module === null) return [];
-
-        const state = this.state_of(document);
-        const out: vscode.Diagnostic[] = [];
-
-        for (const error of state.errors) {
-            // an error which knows where it is is marked there, and one which does not is
-            // marked at the start of the document
-            const start = Math.min(error.start ?? 0, state.offsets.bytes);
-            const end = Math.min(error.end ?? start, state.offsets.bytes);
-            const span = trimmed(state.text, state.offsets, start, end);
-            const range = state.range(span.start, Math.max(span.end, span.start));
-
-            const one = new vscode.Diagnostic(range, error.message, vscode.DiagnosticSeverity.Error);
-            one.code = error.code;
-            one.source = this.display;
-            out.push(one);
-        }
-
-        return out;
+        return diagnostics_of(this.state_of(document), this.display);
     }
 
     /** The tokens of a document: the nodes and references the style sheet assigns a type to. */

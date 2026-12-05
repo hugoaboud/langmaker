@@ -270,6 +270,85 @@ qb_suite(cli_vscode, "cli > vscode", {
         })
     })
 
+    qb_describe("The live server of the extension", {
+
+        qb_test("the extension reads a language of the workspace with its compiler", {
+            const std::string folder = folder_of("live");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("live.langmaker", MANIFEST)) + " -o " + quote(folder));
+            qb_assert(run.code == 0)
+
+            // the sources of the extension are the panel of every command, the live server, and
+            // the webview the panels are made of
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "webview.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "live.ts"))
+
+            // the compiler reads a language at run time, so it holds the core of langmaker and
+            // the parsers of the notations a language is written in
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "compiler.wasm.cpp"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "langmaker.h"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "peg.h"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "gsf.h"))
+
+            // and it is built beside the modules of the languages of the extension
+            const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
+            qb_assert(says(cmake, "add_executable(compiler live/compiler.wasm.cpp)"))
+            qb_assert(says(cmake, "_langmaker_compile"))
+            qb_assert(says(cmake, "_langmaker_syntax"))
+        })
+
+        qb_test("the live language of the extension is declared with its command", {
+            const std::string folder = (scratch() / "live").string();
+            const std::string package = file_of(folder, "package.json");
+
+            // a document is read as the live language while the server reads the language of it
+            qb_assert(says(package, "\"id\": \"zoo-live\""))
+            qb_assert(says(package, "\"aliases\": [\"Zoo Live\"]"))
+            qb_assert(says(package, "\"command\": \"zoo.live\""))
+            qb_assert(says(package, "\"title\": \"Live Language Server\""))
+            qb_assert(says(package, "\"onCommand:zoo.live\""))
+
+            const std::string config = file_of(folder, "src/config.ts");
+            qb_assert(says(config, "live: \"zoo-live\""))
+        })
+
+        qb_test("the compiler of the live server reads a language as it is written", {
+            const Program& program = cli_case::live("live");
+            qb_assert_or(program.path.empty() == false, std::cout << program.error;)
+
+            const std::string path = document("catdog.txt", "catdog");
+            const Run read = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), path });
+
+            qb_assert(read.code == 0)
+            qb_assert(says(read.out, "compile: {\"ok\":true,\"ast\":true}"))
+            // a node is named by the rule of the language it is of, as a module of the
+            // language says it, and not by the index of the rule
+            qb_assert(says(read.out, "\"kind\":\"Zoo\""))
+            qb_assert(says(read.out, "\"kind\":\"Animal\""))
+
+            // a document which is not one of the language is what the parser could not read
+            const Run broken = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), document("catdoge.txt", "catdoge") });
+            qb_assert(broken.code == 0)
+            qb_assert(says(broken.out, "\"ok\":false"))
+
+            // a language of no gsf is read as its syntax, and says the cst of a document
+            const Run cst = cli_case::run(program.path, { example("zoo.peg"), "-", path });
+            qb_assert(cst.code == 0)
+            qb_assert(says(cst.out, "compile: {\"ok\":true,\"ast\":false}"))
+            qb_assert(says(cst.out, "\"cst\":"))
+        })
+
+        qb_test("a language which is not one is not compiled by the live server", {
+            const Program& program = cli_case::live("live");
+            qb_assert_or(program.path.empty() == false, std::cout << program.error;)
+
+            const std::string peg = written("not-a-peg.peg", "this is not a peg");
+            const Run run = cli_case::run(program.path, { peg, "-" });
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "compile: {\"ok\":false"))
+        })
+    })
+
     qb_describe("A manifest which is not one", {
 
         qb_test("a manifest of no language is refused", {

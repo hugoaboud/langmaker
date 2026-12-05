@@ -38,6 +38,7 @@ add_custom_command(
         ${PROJECT_SOURCE_DIR}/include
         ${CMAKE_BINARY_DIR}/langmaker.h
         ${CMAKE_BINARY_DIR}/assets.cpp
+        ${PROJECT_SOURCE_DIR}/langs
     DEPENDS
         amalgamate
         ${PROJECT_SOURCE_DIR}/include/langmaker.h
@@ -81,6 +82,13 @@ target_include_directories(langmaker
     PRIVATE ${PROJECT_SOURCE_DIR}/include
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
     PRIVATE ${PROJECT_SOURCE_DIR}/src
+)
+
+# the parsers of the notations, which a language is read with at run time: the extension the
+# `vscode` command writes reads a language of its workspace with the ones of this build
+target_compile_definitions(langmaker PRIVATE
+    LANGMAKER_PEG_PARSER="${PROJECT_SOURCE_DIR}/langs/peg.h"
+    LANGMAKER_GSF_PARSER="${PROJECT_SOURCE_DIR}/langs/gsf.h"
 )
 
 add_dependencies(langmaker langmaker_header lang_headers)

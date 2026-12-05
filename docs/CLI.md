@@ -191,4 +191,11 @@ vscode/
     syntaxes/         the TextMate grammar of each language, and its configuration
     style/            the style sheet of each language, as json
     wasm/             the project which builds the module of each language
+    wasm/live/        the core of langmaker, and the parsers of the notations, which the live
+                      server of the extension compiles a language of the workspace with
 ```
+
+The extension reads a document of a language of the project with the module of it, and a
+language which is being written with the live server of it: the server compiles the language
+out of the notations of the workspace, so a language is read as it is written, and the
+documents of it are read as `Langmaker Live` while it is selected.
