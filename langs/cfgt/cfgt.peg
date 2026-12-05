@@ -1,0 +1,15 @@
+grammar <- (line / nl)+
+
+line <- ws* name ws* ':' ws* text? nl
+
+text <- [\t -~]+
+
+name <- (letter / '_') (letter / digit / '_' / '-')*
+letter <- [a-zA-Z]
+digit <- [0-9]
+number <- digit+
+
+nl <- ws* comment? eol
+comment <- '//' [\t -~]*
+eol <- '\r'? '\n' / '\r' / '\0'
+ws <- [\t ]

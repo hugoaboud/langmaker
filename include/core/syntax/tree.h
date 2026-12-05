@@ -76,7 +76,7 @@ namespace langmaker::CST {
         std::string to_str(std::string file, uint16_t depth = 0) const {
             std::ostringstream ss;
             if (this->errors.size()) ss << COLOR_RED << "!" << COLOR_NC;
-            else  ss << " ";
+            else  ss << " [" << (uint16_t) iden << "]";
     
             std::string input_format = std::string(this->end-this->start, ' ');
             for (uint16_t i = this->start; i < this->end; i++) {

@@ -1,5 +1,4 @@
-rm src/semantics/impl.cpp
-rm src/styling/impl.cpp
+rm langs/*.h
 
 rm -rf build
 mkdir build

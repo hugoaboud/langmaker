@@ -1,0 +1,6 @@
+[Config]:
+  entries[] = #Entry(line)
+
+Entry:
+  key = text_of(name)
+  value? = text_of(text)
