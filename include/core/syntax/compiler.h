@@ -13,31 +13,17 @@
 
 /*
     Syntax : Compiler
-
-    Compiles the ast of a PEG into the tables a parser reads: every term of every rule and
-    of every group takes a place in one list, so a rule and a group are a range of it. The
-    terms of a rule are kept together, and the terms of the groups inside it follow them,
-    which is the order the parser reads them in.
-
-    The ast is the one the generated parser of the notation holds: a `Definition` for each
-    rule of the grammar, and a `Term` for each term of them, whose content is one of a
-    literal, a charmap, a macro call, or a rule written by name.
 */
 
 namespace langmaker::syntax {
 
-    /** A term as the ast writes it: the term, the text and the ranges it points at. */
-    struct Written {
+    struct CompilerTerm {
         Term term = {};
         std::string text = {};
         std::vector<Range> ranges = {};
-        std::vector<Written> inner = {};
+        std::vector<CompilerTerm> inner = {};
     };
 
-    /**
-        The tables a grammar is compiled into, and what they point at: they live as long as
-        the compiler does, so the grammar of them is a view, and is not copied.
-    */
     struct Compiler {
 
         std::deque<std::string> texts = {};
@@ -115,15 +101,15 @@ namespace langmaker::syntax {
         }
 
         /** The choice which stands between two alternatives, as the parser reads one end. */
-        Written choice() const {
-            Written out;
+        CompilerTerm choice() const {
+            CompilerTerm out;
             out.term.kind = Term::CHOICE;
             return out;
         }
 
         /** The terms of the alternatives a node of the ast holds, with the choices between
             them: a rule and a group are read as the alternatives they are written in. */
-        void written_in(const std::vector<peg::Alternative*>& alternatives, const std::string& input, std::vector<Written>& out) {
+        void written_in(const std::vector<peg::Alternative*>& alternatives, const std::string& input, std::vector<CompilerTerm>& out) {
             bool first = true;
             for (const peg::Alternative* one : alternatives) {
                 if (one == nullptr) continue;
@@ -137,8 +123,8 @@ namespace langmaker::syntax {
         }
 
         /** What a term of the ast reads, and what it holds, as a term of the tables. */
-        Written written(const peg::Term& node, const std::string& input) {
-            Written out;
+        CompilerTerm written(const peg::Term& node, const std::string& input) {
+            CompilerTerm out;
             out.term.predicate = predicate_of(node.predicate);
             out.term.modifier = modifier_of(node.modifier);
 
@@ -171,7 +157,7 @@ namespace langmaker::syntax {
                 out.term.kind = Term::MACRO;
                 out.text = macro->name.text(input);
                 for (const peg::Argument* one : node.arguments) {
-                    Written argument;
+                    CompilerTerm argument;
                     argument.term.kind = Term::GROUP;
                     if (one == nullptr) { out.inner.push_back(argument); continue; }
                     this->written_in(one->alternatives, input, argument.inner);
@@ -188,7 +174,7 @@ namespace langmaker::syntax {
         }
 
         /** Writes a term, and says what place it took in the list of them. */
-        uint32_t write(const Written& node) {
+        uint32_t write(const CompilerTerm& node) {
             const uint32_t at = (uint32_t) terms.size();
             terms.push_back(node.term);
 
@@ -204,11 +190,11 @@ namespace langmaker::syntax {
         }
 
         /** Writes the terms a term holds below the list of the rule they are written in. */
-        void inner(const uint32_t at, const Written& node) {
+        void inner(const uint32_t at, const CompilerTerm& node) {
             if (node.inner.empty()) return;
 
             const uint32_t from = (uint32_t) terms.size();
-            std::vector<std::pair<uint32_t, const Written*>> held = {};
+            std::vector<std::pair<uint32_t, const CompilerTerm*>> held = {};
             for (const auto& it : node.inner) held.emplace_back(write(it), &it);
 
             terms[at].from = from;
@@ -228,10 +214,10 @@ namespace langmaker::syntax {
                 // the terms of a rule are kept together, as the range a parser reads it by
                 const uint32_t from = (uint32_t) terms.size();
 
-                std::vector<Written> written_terms = {};
+                std::vector<CompilerTerm> written_terms = {};
                 this->written_in(one->alternatives, input, written_terms);
 
-                std::vector<std::pair<uint32_t, const Written*>> placed = {};
+                std::vector<std::pair<uint32_t, const CompilerTerm*>> placed = {};
                 for (const auto& it : written_terms) placed.emplace_back(write(it), &it);
                 rules.push_back({
                     .name = hold(name),

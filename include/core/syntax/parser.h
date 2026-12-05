@@ -83,12 +83,7 @@ namespace langmaker::syntax {
     struct Match {
         bool ok = false;
         size_t len = 0;
-
-        /** How many terms of the rule the reading stands for: a macro inlines its own. */
         size_t terms = 1;
-
-        /* The errors a reading raises are held by the node of the rule, of the group or
-            of the text it failed to read, and never by the terms that hold that node. */
         std::vector<err::CST::Error> errors = {};
         std::vector<CST::Node> nodes = {};
     };
@@ -96,38 +91,26 @@ namespace langmaker::syntax {
     /** Squirrel Memo: ... */
     struct Memo {
         Match match = {};
-
-        /** Whether the rule was matched here at all, as a mismatch is a match to keep. */
         bool cached = false;
         bool in_rec_path = false;
         bool in_left_rec_cycle = false;
         uint32_t cycle_depth = 0;
-
-        /** The phase the match was read in: a match with errors is not worth reading
-            again for the other one, but a clean match is. */
         bool recovery = false;
     };
 
-    /**
-        Squirrel Parser
-    */
+    /** Squirrel Parser */
     struct Parser {
+
+        Context context;
 
         const Grammar& grammar;
         const std::string& input;
         const size_t len;
 
-        /** The phase: whether a term the text does not have is read around, as an error. */
         bool recovering = false;
 
-        /** The macros the rules declare as they are read, by the rule that declared them. */
-        Context context;
-
-        /** The rules, at the index the memo of a rule is kept by. */
         std::unordered_map<std::string, size_t> index = {};
         std::vector<std::vector<Memo>> memo = {};
-
-        /** The version of the memo of a position: growing a left recursion bumps it. */
         std::vector<uint32_t> depth = {};
 
         Parser(const Grammar& grammar, const std::string& input, Context context):
@@ -150,8 +133,6 @@ namespace langmaker::syntax {
             return this->grammar.terms[at];
         }
 
-        /** A rule read at a position: cached, and grown to its longest match while it
-            recurses to itself. Squirrel, section 3. */
         Match match(const std::string& name, const size_t pos) {
             const auto found = index.find(name);
             if (found == index.end()) return Match{};
@@ -193,8 +174,6 @@ namespace langmaker::syntax {
             return entry.match;
         }
 
-        /** The text read again with recovery, from where it was read to the end: what
-            nothing reads is kept as the error it is, and reading goes on after it. */
         Match recover() {
             recovering = true;
 
@@ -238,8 +217,6 @@ namespace langmaker::syntax {
 
         // Grammar
 
-        /** The terms of a rule as the alternatives it is written in: the first one
-            that matches wins, and the one that read the most says what was missing. */
         Match match_alternatives(const size_t from, const size_t to, const size_t pos, const size_t base) {
             Match best;
             size_t best_from = from;
@@ -266,9 +243,6 @@ namespace langmaker::syntax {
             return match_sequence(best_from, best_to, pos, base, true);
         }
 
-        /** The terms of one alternative, read in order: all of them, or nothing. With
-            recovery, a term the text does not have is an error the terms after it read
-            around, and the alternative is what it could read. */
         Match match_sequence(const size_t from, const size_t to, const size_t pos, const size_t base, const bool recover) {
             Match out;
             out.ok = true;
@@ -297,7 +271,6 @@ namespace langmaker::syntax {
             return out;
         }
 
-        /** A term read as often as its modifier says, and not a reading less. */
         Match match_term(const size_t at, const size_t index, const size_t pos) {
             Match out;
             out.ok = true;
@@ -326,8 +299,6 @@ namespace langmaker::syntax {
             return out;
         }
 
-        /** One reading of a term: what it takes of the text from `pos`, the node it
-            leaves there, and why it could not when it could not. */
         Match match_once(const Term& term, const size_t index, const size_t pos) {
             size_t it = pos;
             size_t terms = 1;
@@ -422,7 +393,6 @@ namespace langmaker::syntax {
 
         // Macros
 
-        /** Keeps the text a macro rule read, split where the parameters of it are. */
         void add_macro(const Rule& rule, const Match& match) {
             Macro macro;
             add_steps(macro, rule.from, rule.to, match.nodes);
@@ -456,7 +426,6 @@ namespace langmaker::syntax {
             }
         }
 
-        /** Whether the terms of a rule or of a group write a parameter. */
         bool holds_parameter(const size_t from, const size_t to) const {
             for (size_t at = from; at < to; at++) {
                 const Term& term = this->term(at);
@@ -466,7 +435,6 @@ namespace langmaker::syntax {
             return false;
         }
 
-        /** A macro name expanded: the text it kept, read again with the arguments passed. */
         Match expand(const std::string& name, const size_t from, const size_t to, const size_t pos) {
             const auto found = context.macros.find(name);
             if (found == context.macros.end()) return Match{};
@@ -479,8 +447,6 @@ namespace langmaker::syntax {
             return Match{};
         }
 
-        /** The text of a macro, read again: what it kept as it is, and its parameters
-            with the arguments the expansion passes, in the order they come. */
         Match replay(const Macro& macro, const size_t from, const size_t to, const size_t pos) {
             size_t at = pos;
             size_t arg = from;
@@ -518,7 +484,6 @@ namespace langmaker::syntax {
 
         // Errors
 
-        /** Adds an error to a node or to a reading, unless that very error is already there. */
         static void add_error(std::vector<err::CST::Error>& errors, const err::CST::Error& error) {
             for (const auto& one : errors) {
                 if (one.code == error.code && one.refs == error.refs) return;
@@ -526,7 +491,6 @@ namespace langmaker::syntax {
             errors.push_back(error);
         }
 
-        /** What a term reads, as the notation writes it, for the error that names it. */
         static std::string describe(const Term& term) {
             switch (term.kind) {
                 case Term::LITERAL: return "'" + std::string(term.text) + "'";
@@ -540,7 +504,6 @@ namespace langmaker::syntax {
             return "a term";
         }
 
-        /** The text of a charmap, as the notation writes it. */
         static std::string charmap_text(const Range* ranges, const uint32_t count) {
             std::string text = "[";
             for (uint32_t at = 0; at < count; at++) {
@@ -567,7 +530,6 @@ namespace langmaker::syntax {
             return { (char) ch };
         }
 
-        /** A node says the nodes below it hold errors, so a parent knows without looking. */
         static void mark_children_errors(CST::Node& node) {
             for (auto& child : node.children) mark_children_errors(child);
             for (const auto& child : node.children) {
@@ -582,8 +544,6 @@ namespace langmaker::syntax {
         const std::vector<err::CST::Error> errors;
     };
 
-    /** Reads a text against a compiled grammar: the whole text, or what of it could be read
-        with the errors of what could not. */
     inline const res_t parse(const Grammar& grammar, std::string input, Context context = {}) {
         Parser reader(grammar, input, std::move(context));
 

@@ -26,11 +26,11 @@ spchar <- '_' / '-' / '#'
 // a value is a term, or any text quoted with double quotes
 pvalue <- quoted / term
 quoted <- ["] qtext* [""]
-qtext <- [#x09#x0A -!#-~]
+qtext <- [\t\n-!#-~]
 
 // line comments; comment-only and empty lines are plain eols
 comment <- '/' '/' text*
-text <- [#x09 -~]
+text <- [\t -~]
 
-eol <- ws* comment? [#x0A#x0D#x00]
-ws <- [#xA0#x20#x09]
+eol <- ws* comment? [\n\r\0]
+ws <- [\t ]

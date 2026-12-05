@@ -22,7 +22,7 @@ add_custom_target(lang_headers
     COMMAND boot
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     DEPENDS boot
-    COMMENT "Writing the PEG and GSF parsers..."
+    COMMENT "Writing the language parsers..."
 )
 
 # `build/langmaker.h` and `build/assets.cpp`

@@ -17,45 +17,16 @@ namespace lss {
         { .from = 34, .to = 34 },
         { .from = 34, .to = 34 },
         { .from = 34, .to = 34 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 57, .to = 57 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 65, .to = 65 },
-        { .from = 32, .to = 33 },
+        { .from = 9, .to = 9 },
+        { .from = 10, .to = 33 },
         { .from = 35, .to = 126 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 57, .to = 57 },
+        { .from = 9, .to = 9 },
         { .from = 32, .to = 126 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 65, .to = 65 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 68, .to = 68 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 48, .to = 48 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 65, .to = 65 },
-        { .from = 48, .to = 48 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 50, .to = 50 },
-        { .from = 48, .to = 48 },
-        { .from = 35, .to = 35 },
-        { .from = 120, .to = 120 },
-        { .from = 48, .to = 48 },
-        { .from = 57, .to = 57 },
+        { .from = 10, .to = 10 },
+        { .from = 13, .to = 13 },
+        { .from = 0, .to = 0 },
+        { .from = 9, .to = 9 },
+        { .from = 32, .to = 32 },
     };
 
     const syntax::Term GRAMMAR_TERMS[] = {
@@ -156,15 +127,15 @@ namespace lss {
         { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 3, .range_count = 1, .from = 0, .to = 0 },
         { .kind = syntax::Term::RULE, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ZERO_OR_N, .text = "qtext", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
         { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 4, .range_count = 2, .from = 0, .to = 0 },
-        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 6, .range_count = 10, .from = 0, .to = 0 },
+        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 6, .range_count = 3, .from = 0, .to = 0 },
         { .kind = syntax::Term::LITERAL, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "/", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
         { .kind = syntax::Term::LITERAL, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "/", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
         { .kind = syntax::Term::RULE, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ZERO_OR_N, .text = "text", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
-        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 16, .range_count = 5, .from = 0, .to = 0 },
+        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 9, .range_count = 2, .from = 0, .to = 0 },
         { .kind = syntax::Term::RULE, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ZERO_OR_N, .text = "ws", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
         { .kind = syntax::Term::RULE, .predicate = syntax::Term::NONE, .modifier = syntax::Term::OPTIONAL, .text = "comment", .ranges = nullptr, .range_count = 0, .from = 0, .to = 0 },
-        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 21, .range_count = 12, .from = 0, .to = 0 },
-        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 33, .range_count = 12, .from = 0, .to = 0 },
+        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 11, .range_count = 3, .from = 0, .to = 0 },
+        { .kind = syntax::Term::CHARMAP, .predicate = syntax::Term::NONE, .modifier = syntax::Term::ONCE, .text = "", .ranges = GRAMMAR_RANGES + 14, .range_count = 2, .from = 0, .to = 0 },
     };
 
     const syntax::Rule GRAMMAR_RULES[] = {
@@ -819,7 +790,6 @@ namespace lss {
                     out->declarations.push_back(node);
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "Grammar", "declarations" } });
             }
 
             return out;
@@ -854,7 +824,6 @@ namespace lss {
                     out->params.push_back(node);
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeDecl", "params" } });
             }
 
             return out;
@@ -889,7 +858,6 @@ namespace lss {
                     out->params.push_back(node);
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierDecl", "params" } });
             }
 
             return out;
@@ -924,7 +892,6 @@ namespace lss {
                     out->params.push_back(node);
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignDecl", "params" } });
             }
 
             return out;
@@ -1032,7 +999,6 @@ namespace lss {
                     out->modifiers.push_back(as_text(*one));
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignParam", "modifiers" } });
             }
 
             return out;

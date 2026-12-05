@@ -8,7 +8,7 @@
 // The CST wraps every declaration in a `grammar_0` group node, so each
 // declaration is built from one group node.
 [Grammar]:
-  declarations[] = #Declaration(grammar_0)
+  declarations[]? = #Declaration(grammar_0)
 
 
 // A declaration is one of the three blocks, picked by the selector that names
@@ -23,15 +23,15 @@ Declaration<
 
 TypeDecl:
   name = text_of(1)
-  params[] = #TypeParam(6)
+  params[]? = #TypeParam(6)
 
 ModifierDecl:
   name = text_of(1)
-  params[] = #ModifierParam(6)
+  params[]? = #ModifierParam(6)
 
 AssignDecl:
   scope = text_of(scope)
-  params[] = #AssignParam(5)
+  params[]? = #AssignParam(5)
 
 
 // `key: value` inside a type or modifier block
@@ -47,4 +47,4 @@ ModifierParam:
 AssignParam:
   key = text_of(1)
   type? = ref<TypeDecl.name>(5)
-  modifiers[] = ref<ModifierDecl.name>(modifier.3)
+  modifiers[]? = ref<ModifierDecl.name>(modifier.3)
