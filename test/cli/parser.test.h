@@ -1,5 +1,5 @@
 #pragma once
-#include "../test.h"
+#include "test.h"
 
 #include <cstdlib>
 #include <filesystem>

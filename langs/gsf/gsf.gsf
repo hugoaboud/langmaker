@@ -1,17 +1,18 @@
 // The ast of a GSF document: every node a compiler of one reads, out of the cst of it.
 
 [Grammar]:
-  rules[] = #Rule(rule)
-  rulesets[] = #Ruleset(ruleset)
+  rules[]? = #Rule(rule)
+  rulesets[]? = #Ruleset(ruleset)
 
 Rule:
   name = text_of(ast.name) | text_of(ast.root.name)
   is_root = exists(ast.root)
-  props[] = #Prop(prop)
+  props[]? = #Prop(prop)
 
 Prop:
   key = text_of(name)
-  cardinality = choice({
+  // a prop which holds neither a list nor a map holds one node, or one value
+  cardinality? = choice({
     single: absent
     list: list
     map: map
@@ -57,7 +58,7 @@ Step:
   index? = value_of(named.number) | value_of(at.number)
 
 Shaper:
-  entries[] = #Entry(entry)
+  entries[]? = #Entry(entry)
 
 Entry:
   key = text_of(name)
@@ -68,7 +69,7 @@ Path:
 
 Ruleset:
   name = text_of(name)
-  cases[] = #Case(case)
+  cases[]? = #Case(case)
 
 Case:
   name = text_of(name)

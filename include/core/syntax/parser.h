@@ -14,45 +14,23 @@
     https://arxiv.org/html/2601.05012v1
 */
 
-
-// A literal reads the text it was written with
+// [cond] Cursor matches TEXT
 #define __SYNTAX_LITERAL(TEXT) \
     (len - it >= __SYNTAX_SIZE(TEXT) && input.compare(it, __SYNTAX_SIZE(TEXT), TEXT) == 0)
-
-#define __SYNTAX_SIZE(TEXT) std::char_traits<char>::length(TEXT)
-
-// A charmap reads one byte, the one some range of it holds
+    
+// [cond] Cursor matches character in charmap (ranges)
 #define __SYNTAX_CHARMAP(RANGES, COUNT) \
     (it < len && __SYNTAX_HELD(RANGES, COUNT, (uint8_t) input[it]))
 
-// The byte the ranges of a charmap hold
-#define __SYNTAX_HELD(RANGES, COUNT, CH) \
-    [&] { \
-        for (uint32_t __range = 0; __range < COUNT; __range++) { \
-            if (CH >= RANGES[__range].from && CH <= RANGES[__range].to) return true; \
-        } \
-        return false; \
-    }()
-
-// How much text a match took: a match that failed is shorter than one that read nothing
-#define __SYNTAX_TAKEN(MATCH) ((MATCH).ok ? (int32_t) (MATCH).len : -1)
-
-// A predicate reads a term without taking it: no text, no node
-#define __SYNTAX_PREDICATE(PREDICATE) \
-    switch (PREDICATE) { \
-        case Term::NONE: break; \
-        case Term::AND: nodes.clear(); it = pos; break; \
-        case Term::NOT: matched = !matched; nodes.clear(); it = pos; break; \
-    }
-
-// A modifier reads the term again while it matches, `+` needing the first reading
+// [cond] Modifier is * or +
 #define __SYNTAX_MANY(MODIFIER) \
     (MODIFIER == Term::ZERO_OR_N || MODIFIER == Term::ONE_OR_N)
 
+// [cond] Modifier is 1 or +
 #define __SYNTAX_NEEDED(MODIFIER) \
     (MODIFIER == Term::ONCE || MODIFIER == Term::ONE_OR_N)
 
-// The node a term leaves: where it read, under the term of the rule which read it
+// [val] A CST Node
 #define __SYNTAX_NODE(KIND, RULE, TERM, START, END) \
     CST::Node { \
         .kind = CST::Node::Kind::KIND, \
@@ -62,15 +40,26 @@
         .end = (uint32_t) (END), \
     }
 
-// A literal and a charmap read text, a group reads terms, a rule what the rule it names read
+// [val] Length of TEXT
+#define __SYNTAX_SIZE(TEXT) std::char_traits<char>::length(TEXT)
+
+// [val] Char matches character in charmap (ranges)
+#define __SYNTAX_HELD(RANGES, COUNT, CH) \
+    [&] { \
+        for (uint32_t __range = 0; __range < COUNT; __range++) { \
+            if (CH >= RANGES[__range].from && CH <= RANGES[__range].to) return true; \
+        } \
+        return false; \
+    }()
+
+// [val] Length of MATCH or -1
+#define __SYNTAX_TAKEN(MATCH) ((MATCH).ok ? (int32_t) (MATCH).len : -1)
+
+// [val] CST Nodes
 #define __SYNTAX_TEXT_NODE(TERM, START, END) __SYNTAX_NODE(LITERAL, "", TERM, START, END)
 #define __SYNTAX_GROUP_NODE(TERM, START, END) __SYNTAX_NODE(GROUP, "", TERM, START, END)
 #define __SYNTAX_RULE_NODE(NAME, TERM, START, END) __SYNTAX_NODE(RULE, NAME, TERM, START, END)
-
-// The node of a text nothing in the grammar reads
 #define __SYNTAX_ERROR_NODE(TERM, START, END) __SYNTAX_NODE(SYNTAX_ERROR, "", TERM, START, END)
-
-// The node of a text a macro kept, read again as the node the macro was written with
 #define __SYNTAX_STEP_NODE(STEP, START, END) \
     CST::Node { \
         .kind = (STEP).node_kind, \
@@ -80,9 +69,17 @@
         .end = (uint32_t) (END), \
     }
 
+// [frag] Parse predicate
+#define __SYNTAX_PREDICATE(PREDICATE) \
+    switch (PREDICATE) { \
+        case Term::NONE: break; \
+        case Term::AND: nodes.clear(); it = pos; break; \
+        case Term::NOT: matched = !matched; nodes.clear(); it = pos; break; \
+    }
+
 namespace langmaker::syntax {
 
-    /** What a reading of a rule took: the text, the errors of it, and the nodes it left. */
+    /** Squirrel Match: ... */
     struct Match {
         bool ok = false;
         size_t len = 0;
@@ -96,8 +93,7 @@ namespace langmaker::syntax {
         std::vector<CST::Node> nodes = {};
     };
 
-    /** What the parser keeps of a rule at a position: the match of it, and how far the
-        left recursion of it has grown. */
+    /** Squirrel Memo: ... */
     struct Memo {
         Match match = {};
 
@@ -113,9 +109,7 @@ namespace langmaker::syntax {
     };
 
     /**
-        The parser of a compiled grammar: the squirrel algorithm of the article, the
-        two phases of error recovery of it, and the macros above for every term.
-        A generated parser reads with it as it is, having only written the tables.
+        Squirrel Parser
     */
     struct Parser {
 

@@ -6,7 +6,9 @@ section <- '#'+ ws* text nl line+
 test <- '-' ws* tag? ws* text nl+ code
 
 tag <- '`' ('syntax error' / 'semantics error') '`'
-code <- '```' nl text nl '```'
+code <- '```' nl code_lines nl? '```'
+code_lines <- code_line (nl code_line)*
+code_line <- !'```' [\t -~]*
 
 text <- [\t -~]+
 

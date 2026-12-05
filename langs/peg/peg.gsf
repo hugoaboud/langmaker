@@ -57,7 +57,7 @@ Term:
     zero_or_n: modifier.zero_or_n
     one_or_n: modifier.one_or_n
   })
-  content = #Content()
+  content? = #Content()
   // a term holds the alternatives of a group written inside it, and nothing else
   alternatives[]? = #Alternative(group.alternatives.sequence)
   // a call of a macro passes one argument for each parameter of it

@@ -1,5 +1,5 @@
 #pragma once
-#include "../test.h"
+#include "test.h"
 #include "cst.h"
 #include "semantics/parser.h"
 #include "syntax/parser.h"

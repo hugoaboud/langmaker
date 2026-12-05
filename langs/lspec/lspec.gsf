@@ -16,5 +16,5 @@ Test:
   code = #Code(code)
 
 Code:
-  text = text_of(text)
+  text = text_of(code_lines)
 

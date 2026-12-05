@@ -51,14 +51,14 @@ namespace test {
         break; \
     } \
     if (ok) { \
-        test::ok++; \
+        ::test::ok++; \
         std::cout << "    " << __OK << " " << NAME << NC << std::endl; \
     } \
     else { \
-        test::error++; \
+        ::test::error++; \
         std::cout << "    " << __ERROR << " " << NAME << NC << std::endl; \
     } \
-    test::total++; \
+    ::test::total++; \
   }
 
 #define qb_assert(CODE) \
@@ -82,8 +82,8 @@ namespace test {
 
 #define report_test_results() \
   std::cout << std::endl; \
-  std::cout << CYAN << "TOTAL" << NC << " : " << test::total << std::endl; \
-  std::cout << __OK << "    : " << test::ok << std::endl; \
-  std::cout << __ERROR << " : " << test::error << std::endl; \
+  std::cout << CYAN << "TOTAL" << NC << " : " << ::test::total << std::endl; \
+  std::cout << __OK << "    : " << ::test::ok << std::endl; \
+  std::cout << __ERROR << " : " << ::test::error << std::endl; \
   std::cout << std::endl;
   

@@ -1,5 +1,5 @@
 #pragma once
-#include "../../test.h"
+#include "test.h"
 
 #include "core/syntax/bundler.h"
 #include "core/syntax/schema.h"

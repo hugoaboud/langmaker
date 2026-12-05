@@ -1,5 +1,5 @@
 #pragma once
-#include "../../test.h"
+#include "test.h"
 
 #include "core/semantics/compiler.h"
 

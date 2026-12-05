@@ -311,9 +311,16 @@ namespace langmaker::semantics {
             // an occurrence other than the first reads that one, and only that one; the
             // index of a group is the term it is, not an occurrence of the rule
             const bool once = term.kind == Term::RULE && term.index > 0 && !term.group;
+            const bool through = term.kind == Term::RULE && !term.group;
             uint16_t occurrence = term.index;
 
             for (const auto& it : node.children) {
+                // a rule written inside a group is read as the rule it is: the group is
+                // looked through, as the code written of a parser looks through it
+                if (through && it.kind == CST::Node::Kind::GROUP && it.rule != term.rule) {
+                    select(term, it, out);
+                    continue;
+                }
                 if (!matches(term, node, it)) continue;
                 if (!once) { out.push_back(&it); continue; }
                 if (occurrence-- > 0) continue;

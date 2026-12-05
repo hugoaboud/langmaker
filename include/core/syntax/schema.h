@@ -16,18 +16,13 @@
 
 namespace langmaker::syntax {
 
-    /** A range of bytes a charmap holds. */
+    /** A range of bytes (charmap) */
     struct Range {
         uint8_t from = 0;
         uint8_t to = 0;
     };
 
-    /**
-        A term of a compiled grammar: what it reads of the text, and the terms it holds.
-
-        Every term of a grammar lives in one list, and holds the terms inside it as a
-        range of that same list, so a grammar needs no recursion to be walked.
-    */
+    /** A syntax term */
     struct Term {
 
         enum Kind : uint8_t {
@@ -53,17 +48,30 @@ namespace langmaker::syntax {
             ONE_OR_N
         } modifier = ONCE;
 
-        /** The text of a literal, the rule a term reads, or the macro it expands. */
+        /*
+            - LITERAL: literal data
+            - RULE: rule name
+            - MACRO: macro name
+        */
         const char* text = "";
-        /** The ranges of a charmap. */
+        
+        /*
+            - CHARMAP
+        */
         const Range* ranges = nullptr;
         uint32_t range_count = 0;
-        /** The terms inside a group, a parameter, or an expansion. */
+
+        /*
+            Range of children terms from the term list
+            - GROUP
+            - PARAMETER
+            - MACRO
+        */
         uint32_t from = 0;
         uint32_t to = 0;
     };
 
-    /** A rule of a compiled grammar: the terms of it, as a range of the term list. */
+    /** A syntax rule */
     struct Rule {
         const char* name = "";
         uint32_t from = 0;
@@ -71,37 +79,36 @@ namespace langmaker::syntax {
         bool is_macro = false;
     };
 
-    /** A grammar table, compiled: what a generated parser is written from. */
+    /** Syntax definition, compiled */
     struct Grammar {
         const Term* terms = nullptr;
         const Rule* rules = nullptr;
         uint32_t rule_count = 0;
     };
 
-    /**
-        A macro as the text it matched: the nodes of that text in order, and where the
-        parameters of the macro were, whose text the expansion that uses it passes.
+    /*
+        [Syntax Macros]
+        
+        These allow writing meta-syntaxes with PEG: a user-defined parsing behavior for the parser.
     */
+
+    /** One step of a macro */
     struct MacroStep {
         enum Kind {
             TEXT = 0x00,
             PARAMETER
         } kind = Kind::TEXT;
-
-        /* What the text matched, kept so an expansion reads it again as the node the
-           macro was written with. A parameter holds no text: the expansion passes it. */
         CST::Node::Kind node_kind = CST::Node::Kind::LITERAL;
         uint8_t term = 0;
         std::string rule = {};
         std::string text = {};
     };
 
+    /** A macro */
     typedef std::vector<MacroStep> Macro;
 
-    /**
-        What a parser holds before it reads: the macros its rules declare as it goes,
-        and the ones it was handed, by the name of the rule they were declared with.
-    */
+    /** A context of macros, which is filled during parsing.
+        It can also be passed to the parsed with external content. */
     struct Context {
         std::unordered_map<std::string, std::vector<Macro>> macros = {};
     };

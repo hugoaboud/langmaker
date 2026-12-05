@@ -1,7 +1,7 @@
-// This file is a tool which calls "bundle.h" "bundle" function for each languague on the `langs/` folder (peg and gsf).
-// It's run by CMake, wher syntax/assets.cpp was called.
+// This file is a tool which calls "bundle.h" "bundle" function for each language of the `langs/` folder (peg, gsf,
+// and lspec). It's run by CMake, wher syntax/assets.cpp was called.
 
-// The files are output to the `langs/` folder, a single header each ("peg.h", "gsf.h").
+// The files are output to the `langs/` folder, a single header each ("peg.h", "gsf.h", and "lspec.h").
 
 // The tool reads grammars in runtime mode, and writes parsers for precompile mode: the
 // tables of a schema are the ones a runtime parser reads, and the code written holds them.
@@ -717,7 +717,8 @@ int main(int argc, char* argv[]) {
     const Language languages[] = {
         { "peg", "langs/peg/peg.gsf" },
         { "gsf", "langs/gsf/gsf.gsf" },
-        { "spec", "langs/spec/spec.gsf" }
+        { "lspec", "langs/lspec/lspec.gsf" },
+        { "lss", "langs/lss/lss.gsf" }
     };
 
     for (const Language& one : languages) {
@@ -745,10 +746,38 @@ int main(int argc, char* argv[]) {
         const semantics::Grammar semantics = smt_tables.grammar();
         delete read_smt.cst;
 
+        // The syntax of a language: the tables of its peg, which the parser of PEG reads.
+        // The syntax of PEG and the syntax of GSF are the parsers which read every other
+        // peg, so the peg of a language is read only for the ones written after them.
+        stx_transform::Tables own_stx_tables;
+        syntax::Grammar syntax = {};
+
+        if (std::string(one.name) == "peg") syntax = PEG_stx_Grammar;
+        else if (std::string(one.name) == "gsf") syntax = GSF_stx_Grammar;
+        else {
+            const std::string peg_path = std::string("langs/") + one.name + "/" + one.name + ".peg";
+            const std::string peg = load_file(peg_path);
+            if (peg.empty()) {
+                std::cerr << "langs: no " << peg_path << " to read" << std::endl;
+                return 1;
+            }
+
+            const syntax::res_t read_stx = syntax::parse(PEG_stx_Grammar, peg);
+            if (!read_stx.ok || read_stx.cst == nullptr) {
+                report(peg_path.c_str(), read_stx.errors);
+                delete read_stx.cst;
+                return 1;
+            }
+
+            // the cst of the peg of a language is the syntax of it, as the tables a parser reads
+            stx_transform::grammar(own_stx_tables, *read_stx.cst, peg);
+            delete read_stx.cst;
+            syntax = own_stx_tables.grammar();
+        }
+
         // Step 9 and step 10: PEG_stx_Grammar + PEG_smt_Grammar -> PEG_parser_header,
         // and GSF_stx_Grammar + GSF_smt_Grammar -> GSF_parser_header
         // The parser of the syntax of a language, and the ast of its semantics, as one header.
-        const syntax::Grammar& syntax = std::string(one.name) == "peg" ? PEG_stx_Grammar : GSF_stx_Grammar;
         const bundler::res_t written = bundler::bundle(one.name, syntax, semantics);
         if (!written.ok) {
             std::cerr << "langs: the " << one.name << " parser was not written" << std::endl;
