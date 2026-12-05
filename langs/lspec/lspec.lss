@@ -31,7 +31,6 @@ semantics {
   Section.name: title
   Test.name: test
   Test.tag: tag
-  Code.text: code
 }
 
 regex {

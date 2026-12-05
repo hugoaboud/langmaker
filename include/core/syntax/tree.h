@@ -116,7 +116,8 @@ namespace langmaker::CST {
             ss << ",\"term\":" << +this->term;
             ss << ",\"start\":" << this->start;
             ss << ",\"end\":" << this->end;
-            ss << ",\"iden\":" << this->iden;
+            // a byte is written as a number, and not as the character it holds
+            ss << ",\"iden\":" << +this->iden;
             ss << ",\"text\":\"" << json_escape(this->text(file)) << '"';
             if (this->errors.size() > 0) {
                 ss << ",\"errors\":[";

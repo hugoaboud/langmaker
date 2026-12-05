@@ -83,6 +83,10 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(run.code == 0)
             qb_assert(says(run.out, "\"ok\":true"))
             qb_assert(says(run.out, "\"cst\":"))
+            // a byte of a node is said as the number it holds, and not as the character it is:
+            // the answer is read as a C string, which a NUL of it would cut
+            qb_assert(says(run.out, "\"iden\":0"))
+            qb_assert(says(run.out, "\"rule\":\"animal\""))
         })
 
         qb_test("the core is written inside the module when it is asked to", {
