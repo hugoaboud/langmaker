@@ -27,8 +27,9 @@ cst <- shaper / selector
 shaper <- '{' (ws / eol)* (entry (ws / eol)*)* '}'
 entry <- name ws* ':' ws* cst
 selector <- step (ws* '.' ws* step)*
-step <- parent / at / named
+step <- parent / self / at / named
 parent <- '^'
+self <- '$'
 at <- number
 named <- name (ws* '[' ws* number ws* ']')?
 name <- (letter / '_') (letter / digit / '_' / '-')*

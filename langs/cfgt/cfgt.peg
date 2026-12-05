@@ -1,6 +1,10 @@
 grammar <- (line / nl)+
 
-line <- ws* name ws* ':' ws* text? nl
+@iden <- ws*
+
+line <- %iden name ws* ':' ws* value? nl
+
+value <- text / (nl* line)+
 
 text <- [\t -~]+
 

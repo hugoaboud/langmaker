@@ -3,4 +3,10 @@
 
 Entry:
   key = text_of(name)
-  value? = text_of(text)
+  value? = text_of(value.text)
+  children[]? = #Entry(value.line)
+
+  // @check Entry must have value or children {
+  //   $.value != empty
+  //   OR $.children.length > 0
+  // }
