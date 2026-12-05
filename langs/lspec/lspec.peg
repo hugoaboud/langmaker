@@ -1,11 +1,16 @@
-grammar <- line+
+grammar <- section
 
-line <- (section / text) nl
-section <- ws* '#'+ ws* text nl line+
+line <- (comment / section / test / text)? nl
 
-text <- ![\r\n]+
+section <- '#'+ ws* text nl line+
+test <- '-' ws* tag? ws* text nl+ code
+
+tag <- '`' ('syntax error' / 'semantics error') '`'
+code <- '```' nl text nl '```'
+
+text <- [\t -~]+
 
 nl <- ws* comment? eol
 comment <- '//' [\t -~]*
-eol <- '\r'? '\n' / '\r'
+eol <- '\r'? '\n' / '\r' / '\0'
 ws <- [\t ]

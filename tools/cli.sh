@@ -1,9 +1,4 @@
 set -e
 
-clear 2>/dev/null || true
-cd build
-cmake ..
-make
-
-cd ..
-valgrind -s --leak-check=full build/langmaker parser zoo examples/zoo/zoo.peg examples/zoo/zoo.gsf -e
+valgrind -s --leak-check=full build/langmaker parse langs/lspec/lspec.peg "$(cat langs/lspec/x.lspec)"
+valgrind -s --leak-check=full build/langmaker parse langs/lspec/lspec.peg --smt langs/lspec/lspec.gsf "$(cat langs/lspec/x.lspec)"

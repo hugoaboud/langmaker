@@ -716,7 +716,8 @@ int main(int argc, char* argv[]) {
 
     const Language languages[] = {
         { "peg", "langs/peg/peg.gsf" },
-        { "gsf", "langs/gsf/gsf.gsf" }
+        { "gsf", "langs/gsf/gsf.gsf" },
+        { "spec", "langs/spec/spec.gsf" }
     };
 
     for (const Language& one : languages) {

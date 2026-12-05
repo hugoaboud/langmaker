@@ -1,0 +1,20 @@
+[Spec]:
+  root = #Section(section)
+
+Entry<
+  Section: 0.section
+  Test: 0.test
+>
+
+Section:
+  name = text_of(text)
+  entries[] = #Entry(line)
+
+Test:
+  tag? = text_of(tag.1)
+  name = text_of(text)
+  code = #Code(code)
+
+Code:
+  text = text_of(text)
+

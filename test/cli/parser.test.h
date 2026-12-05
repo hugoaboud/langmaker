@@ -237,10 +237,20 @@ int main(int argc, char* argv[]) {
     /** The header the cli writes for the example, into a folder of the cases: the one of the
         whole language, or the one of a language which holds no gsf. */
     inline Run write_header(const std::string& folder, const bool embed = false, const bool syntax_only = false) {
-        std::string line = cli() + " parser zoo " + quote(example("zoo.peg"));
+        std::string line = cli() + " write zoo " + quote(example("zoo.peg"));
         if (!syntax_only) line += " " + quote(example("zoo.gsf"));
         line += " -o " + quote((scratch() / folder / "zoo.h").string());
         if (embed) line += " -e";
+        return checked(line);
+    }
+
+    /** Runs the cli over a text, with the tables of the example: the gsf of it is read as
+        well, unless the language is asked for by its syntax alone. */
+    inline Run parsed(const std::string& text, const bool gsf = true, const bool json = false) {
+        std::string line = cli() + " parse " + quote(example("zoo.peg"));
+        if (gsf) line += " --smt " + quote(example("zoo.gsf"));
+        if (json) line += " --json";
+        line += " " + quote(text);
         return checked(line);
     }
 
@@ -289,12 +299,62 @@ int main(int argc, char* argv[]) {
 
             qb_test("the folder of a header is made as it goes", {
                 const Run run = shell(
-                    cli() + " parser zoo " + quote(example("zoo.peg")) + " " + quote(example("zoo.gsf"))
+                    cli() + " write zoo " + quote(example("zoo.peg")) + " " + quote(example("zoo.gsf"))
                     + " -o " + quote((scratch() / "deep" / "one" / "two" / "zoo.h").string())
                 );
 
                 qb_assert(run.code == 0)
                 qb_assert(std::filesystem::exists(scratch() / "deep" / "one" / "two" / "zoo.h"))
+            })
+        })
+
+        qb_describe("The ast of a text", {
+
+            qb_test("reads a text into the ast of its gsf", {
+                const Run run = parsed("catdog");
+
+                qb_assert(run.code == 0)
+                // the ast of `catdog` holds the two animals of the example, one after the other
+                qb_assert(holds(run.out, "animals: 2 nodes"))
+                qb_assert(holds(run.out, "type: 'cat'"))
+                qb_assert(holds(run.out, "type: 'dog'"))
+            })
+
+            qb_test("says the ast as json when it is asked", {
+                const Run run = parsed("catdog", true, true);
+
+                qb_assert(run.code == 0)
+                qb_assert(holds(run.out, "{\"kind\":"))
+                qb_assert(holds(run.out, "\"animals\":["))
+                qb_assert(holds(run.out, "\"type\":\"cat\""))
+            })
+
+            qb_test("says the cst of a language which holds no gsf", {
+                const Run run = parsed("catdog", false);
+
+                qb_assert(run.code == 0)
+                // a language with no gsf has no ast, so what was read of the text is said
+                qb_assert(holds(run.out, "GRAMMAR"))
+                qb_assert(holds(run.out, "RULE(animal)"))
+                qb_assert(holds(run.out, "animals") == false)
+            })
+
+            qb_test("says what it could not read of a text", {
+                const Run run = parsed("bird");
+
+                qb_assert(run.code == 1)
+                qb_assert(holds(run.err, "is not of the language of"))
+                // a text which is not one is read as far as it could be, and no further
+                qb_assert(holds(run.err, "no match"))
+            })
+
+            qb_test("a gsf of no root rule builds no ast", {
+                const std::string gsf = (scratch() / "noroot-parse.gsf").string();
+                save(gsf, "Animal:\n  type = text_of()\n");
+
+                const Run run = checked(cli() + " parse " + quote(example("zoo.peg")) + " --smt " + quote(gsf) + " catdog");
+                qb_assert(run.code == 1)
+                qb_assert(holds(run.err, "root rule"))
             })
         })
 
@@ -343,7 +403,7 @@ int main(int argc, char* argv[]) {
                 const std::string peg = (scratch() / "broken.peg").string();
                 save(peg, "grammar <- (<-\n");
 
-                const Run run = checked(cli() + " parser zoo " + quote(peg) + " -o " + quote((scratch() / "broken" / "zoo.h").string()));
+                const Run run = checked(cli() + " write zoo " + quote(peg) + " -o " + quote((scratch() / "broken" / "zoo.h").string()));
                 qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "is not a peg a parser is written of"))
                 // nothing is written of a language which could not be read
@@ -354,7 +414,7 @@ int main(int argc, char* argv[]) {
                 const std::string peg = (scratch() / "norule.peg").string();
                 save(peg, "animal <- 'cat' / 'dog'\n");
 
-                const Run run = shell(cli() + " parser zoo " + quote(peg) + " -o " + quote((scratch() / "norule" / "zoo.h").string()));
+                const Run run = shell(cli() + " write zoo " + quote(peg) + " -o " + quote((scratch() / "norule" / "zoo.h").string()));
                 qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "was not written"))
                 qb_assert(holds(run.err, "'grammar' rule"))
@@ -365,7 +425,7 @@ int main(int argc, char* argv[]) {
                 save(gsf, "Zoo:\n  animals[] = #Animal(animal\n");
 
                 const Run run = checked(
-                    cli() + " parser zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
+                    cli() + " write zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
                     + " -o " + quote((scratch() / "badgsf" / "zoo.h").string())
                 );
                 qb_assert(run.code == 1)
@@ -378,7 +438,7 @@ int main(int argc, char* argv[]) {
                 save(gsf, "Animal:\n  type = text_of()\n");
 
                 const Run run = checked(
-                    cli() + " parser zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
+                    cli() + " write zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
                     + " -o " + quote((scratch() / "noroot" / "zoo.h").string())
                 );
                 qb_assert(run.code == 1)
@@ -387,7 +447,7 @@ int main(int argc, char* argv[]) {
             })
 
             qb_test("a file which is not there is refused", {
-                const Run run = shell(cli() + " parser zoo " + quote((scratch() / "nowhere.peg").string()));
+                const Run run = shell(cli() + " write zoo " + quote((scratch() / "nowhere.peg").string()));
 
                 qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "cannot read"))
@@ -400,16 +460,28 @@ int main(int argc, char* argv[]) {
                 const Run run = shell(cli() + " -h");
 
                 qb_assert(run.code == 0)
-                qb_assert(holds(run.out, "langmaker parser <lang> <lang.peg>"))
+                qb_assert(holds(run.out, "langmaker write <lang> <lang.peg>"))
                 qb_assert(holds(run.out, "-e, --embed"))
+                qb_assert(holds(run.out, "langmaker parse <lang.peg>"))
+                qb_assert(holds(run.out, "--json"))
             })
 
             qb_test("the help of a command is the one of the command", {
-                const Run run = shell(cli() + " parser --help");
+                const Run run = shell(cli() + " write --help");
 
                 qb_assert(run.code == 0)
-                qb_assert(holds(run.out, "usage: langmaker parser"))
+                qb_assert(holds(run.out, "usage: langmaker write"))
                 qb_assert(holds(run.out, "syntax only"))
+            })
+
+            qb_test("the help of parse is the one of parse", {
+                const Run run = shell(cli() + " parse -h");
+
+                qb_assert(run.code == 0)
+                qb_assert(holds(run.out, "usage: langmaker parse"))
+                qb_assert(holds(run.out, "--smt"))
+                // a language with no gsf is read as its syntax only, so the gsf is no word
+                qb_assert(holds(run.out, "cst"))
             })
 
             qb_test("a command which is not one is refused", {
@@ -420,17 +492,24 @@ int main(int argc, char* argv[]) {
             })
 
             qb_test("an option which is not one is refused", {
-                const Run run = shell(cli() + " parser zoo " + quote(example("zoo.peg")) + " -x");
+                const Run run = shell(cli() + " write zoo " + quote(example("zoo.peg")) + " -x");
 
                 qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "no option -x"))
             })
 
             qb_test("an option with no path after it is refused", {
-                const Run run = shell(cli() + " parser zoo " + quote(example("zoo.peg")) + " -o");
+                const Run run = shell(cli() + " write zoo " + quote(example("zoo.peg")) + " -o");
 
                 qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "no path after -o"))
+            })
+
+            qb_test("an smt with no path after it is refused", {
+                const Run run = shell(cli() + " parse " + quote(example("zoo.peg")) + " --smt");
+
+                qb_assert(run.code == 1)
+                qb_assert(holds(run.err, "no path after --smt"))
             })
         })
     })
