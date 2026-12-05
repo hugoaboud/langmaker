@@ -108,7 +108,9 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         }
 
         languages.push(language);
-        register(language);
+        // a language which holds no parser is styled by the grammar of its text, which the
+        // editor reads of the manifest of the extension
+        if (language.parsed) register(language);
     }
 
     for (const document of vscode.workspace.textDocuments) refresh(document);
@@ -138,6 +140,13 @@ function inspect(): void {
     const language = language_of(editor.document);
     if (language === null) {
         vscode.window.showInformationMessage(EXTENSION.name + ": " + editor.document.languageId + " is not a language of this extension");
+        return;
+    }
+
+    // a language which holds no parser holds no tree to show: its text is colored by the
+    // grammar of it, and no node of it is read
+    if (!language.parsed) {
+        vscode.window.showInformationMessage(EXTENSION.name + ": " + language.display + " is styled by its text only, and holds no tree");
         return;
     }
 

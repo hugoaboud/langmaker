@@ -276,14 +276,20 @@ namespace langmaker::cli {
 
                         if (name == "syntax") language.peg = path_of(folder, held);
                         else if (name == "semantics") language.gsf = path_of(folder, held);
-                        else if (name == "style") language.lss = path_of(folder, held);
+                        else if (name == "style" || name == "styling") language.lss = path_of(folder, held);
                         else if (name == "extensions") language.extensions = extensions_of(held);
                         else if (name == "display") language.display = held;
                     }
 
-                    // a language of a manifest is one with a syntax, as the notation says
-                    if (language.peg.empty()) {
-                        errors.push_back(language.display + " holds no syntax: a language of a manifest reads one");
+                    // a language of a manifest reads a syntax, or holds no parser at all and
+                    // is styled by the patterns of the text of it: what no language is, is a
+                    // language of neither, and a semantics is read by a syntax alone
+                    if (language.peg.empty() && language.lss.empty()) {
+                        errors.push_back(language.display + " holds neither a syntax nor a styling: a language of a manifest reads one of them");
+                        continue;
+                    }
+                    if (language.peg.empty() && !language.gsf.empty()) {
+                        errors.push_back(language.display + " holds a semantics but no syntax, and no semantics is read without one");
                         continue;
                     }
                     if (language.extensions.empty()) language.extensions.push_back("." + language.id);
@@ -404,7 +410,9 @@ namespace langmaker::cli {
 
             // the types of the `regex` assignments are colored by the text, so their colors
             // are rules of the grammar, and the ones of `semantics` are rules of the tokens
+            // a type is colored once, however many patterns of the extension name it
             std::vector<std::string> textmate = {};
+            std::vector<std::string> scopes = {};
             for (const auto& language : manifest.languages) {
                 for (const auto& assignment : language.style.regex) {
                     const Style::Type* type = nullptr;
@@ -412,6 +420,8 @@ namespace langmaker::cli {
                         if (one.name == assignment.type) type = &one;
                     }
                     if (type == nullptr) continue;
+                    if (std::find(scopes.begin(), scopes.end(), type->name) != scopes.end()) continue;
+                    scopes.push_back(type->name);
 
                     std::ostringstream one;
                     one << "{\"scope\": \"langmaker." << json_escape(type->name) << "\", \"settings\": " << settings_of(*type) << "}";
@@ -423,6 +433,7 @@ namespace langmaker::cli {
             ss << "      },\n";
 
             std::vector<std::string> semantic = {};
+            std::vector<std::string> selectors = {};
             for (const auto& language : manifest.languages) {
                 for (const auto& assignment : language.style.semantics) {
                     const Style::Type* type = nullptr;
@@ -444,6 +455,8 @@ namespace langmaker::cli {
 
                     std::string selector = type->name;
                     for (const auto& modifier : assignment.modifiers) selector += "." + modifier;
+                    if (std::find(selectors.begin(), selectors.end(), selector) != selectors.end()) continue;
+                    selectors.push_back(selector);
 
                     std::ostringstream one;
                     one << "\"" << json_escape(selector) << "\": " << settings_of(*type, &held);
@@ -475,7 +488,9 @@ namespace langmaker::cli {
                     ss << (at > 0 ? ", " : "") << '"' << json_escape(language.extensions[at]) << '"';
                 }
                 ss << "],\n";
-                ss << "            wasm: \"" << language.id << ".mjs\",\n";
+                // a language which holds no parser is styled by the text of it alone, so it
+                // holds no module, and the extension reads it as a grammar
+                if (!language.peg.empty()) ss << "            wasm: \"" << language.id << ".js\",\n";
                 ss << "            style: \"style/" << language.id << ".lss.json\",\n";
                 ss << "            ast: " << (language.gsf.empty() ? "false" : "true") << "\n";
                 ss << "        }";
@@ -575,7 +590,8 @@ namespace langmaker::cli {
                     out += (at > 0 ? ", " : "") + std::string("`") + language.extensions[at] + "`";
                 }
                 out += " | ";
-                out += language.gsf.empty() ? "its syntax" : "its syntax and its ast";
+                if (language.peg.empty()) out += "its text only";
+                else out += language.gsf.empty() ? "its syntax" : "its syntax and its ast";
                 out += " |\n";
             }
             return out;
@@ -609,13 +625,20 @@ namespace langmaker::cli {
 
             // what the editor reads of the extension
             std::string marker = {};
-            for (size_t at = 0; at < held.languages.size(); at++) {
-                marker += (at > 0 ? ",\n" : "") + std::string("    \"onLanguage:") + held.languages[at].id + "\"";
+            for (const auto& language : held.languages) {
+                // a language of a grammar alone activates nothing: its text is colored by
+                // the editor, and the extension holds no parser for it
+                if (language.peg.empty()) continue;
+                marker += (marker.empty() ? "" : ",\n") + std::string("    \"onLanguage:") + language.id + "\"";
             }
 
+            // the inspector shows trees, so it is offered for the languages which read one
             std::string when = "editorLangId =~ /^(";
-            for (size_t at = 0; at < held.languages.size(); at++) {
-                when += (at > 0 ? "|" : "") + held.languages[at].id;
+            bool first_when = true;
+            for (const auto& language : held.languages) {
+                if (language.peg.empty()) continue;
+                when += (first_when ? "" : "|") + language.id;
+                first_when = false;
             }
             when += ")$/";
 
@@ -661,10 +684,9 @@ namespace langmaker::cli {
 
             // the build of the modules, which is a project of one file for each of them
             std::string sources_of_wasm = {};
-            for (size_t at = 0; at < held.languages.size(); at++) {
-                const auto& language = held.languages[at];
-                if (at > 0) sources_of_wasm += "\n";
-                sources_of_wasm += "    " + language.id;
+            for (const auto& language : held.languages) {
+                if (language.peg.empty()) continue;
+                sources_of_wasm += (sources_of_wasm.empty() ? "" : "\n") + std::string("    ") + language.id;
             }
             const std::string cmake = substitute(assets::WASM_CMAKE, "LANGUAGES", sources_of_wasm);
             if (!write((std::filesystem::path(folder) / "wasm" / "CMakeLists.txt").string(), cmake)) return fail("cannot write " + folder + "/wasm/CMakeLists.txt");
@@ -672,28 +694,33 @@ namespace langmaker::cli {
 
             // what each language is read by, and what it is styled with
             for (const auto& language : held.languages) {
-                const Read read = read_language(language.peg, language.gsf);
-                if (!read.ok()) return fail(read.error, read.errors);
+                // the style of a language is written of every language, and the parser of it
+                // only of the ones which read one
+                if (!language.peg.empty()) {
+                    const Read read = read_language(language.peg, language.gsf);
+                    if (!read.ok()) return fail(read.error, read.errors);
 
-                const bool ast = read.semantics != nullptr;
-                const semantics::Grammar& grammar = ast ? read.semantics->grammar : semantics::Grammar();
-                const std::string root = ast && grammar.root != nullptr ? grammar.root->name : "";
-                if (ast && root.empty()) return fail(language.gsf + " names no root rule, so no module of it is written");
+                    const bool ast = read.semantics != nullptr;
+                    const semantics::Grammar& grammar = ast ? read.semantics->grammar : semantics::Grammar();
+                    const std::string root = ast && grammar.root != nullptr ? grammar.root->name : "";
+                    if (ast && root.empty()) return fail(language.gsf + " names no root rule, so no module of it is written");
 
-                // the header of the language and the module which reads it, as `wasm` writes them
-                const bundler::res_t parser = ast
-                    ? bundler::bundle(language.id, *read.syntax, *read.semantics, true)
-                    : bundler::bundle(language.id, *read.syntax, true);
-                if (!parser.ok) return fail("the parser of " + language.id + " was not written", parser.errors);
+                    // the header of the language and the module which reads it, as `wasm` writes them
+                    const bundler::res_t parser = ast
+                        ? bundler::bundle(language.id, *read.syntax, *read.semantics, true)
+                        : bundler::bundle(language.id, *read.syntax, true);
+                    if (!parser.ok) return fail("the parser of " + language.id + " was not written", parser.errors);
 
-                const std::string header_path = (std::filesystem::path(folder) / "wasm" / (language.id + ".h")).string();
-                if (!write(header_path, parser.parser)) return fail("cannot write " + header_path);
+                    const std::string header_path = (std::filesystem::path(folder) / "wasm" / (language.id + ".h")).string();
+                    if (!write(header_path, parser.parser)) return fail("cannot write " + header_path);
 
-                const std::string module_path = (std::filesystem::path(folder) / "wasm" / (language.id + ".wasm.cpp")).string();
-                if (!write(module_path, module_of(language.id, parser.parser, root, ast, false))) return fail("cannot write " + module_path);
+                    const std::string module_path = (std::filesystem::path(folder) / "wasm" / (language.id + ".wasm.cpp")).string();
+                    if (!write(module_path, module_of(language.id, parser.parser, root, ast, false))) return fail("cannot write " + module_path);
 
-                const std::string typings_path = (std::filesystem::path(folder) / "src" / (language.id + ".ts")).string();
-                if (!write(typings_path, typings_of(language.id, grammar, root, ast))) return fail("cannot write " + typings_path);
+                    const std::string typings_path = (std::filesystem::path(folder) / "src" / (language.id + ".ts")).string();
+                    if (!write(typings_path, typings_of(language.id, grammar, root, ast))) return fail("cannot write " + typings_path);
+
+                }
 
                 const std::string style_path = (std::filesystem::path(folder) / "style" / (language.id + ".lss.json")).string();
                 if (!write(style_path, style_json(language.style))) return fail("cannot write " + style_path);

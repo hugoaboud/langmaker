@@ -25,7 +25,8 @@ namespace langmaker::cli {
                 << "// `langmaker_alloc`, and reads the answer of `langmaker_parse`: the ast of the"
                 << " document\n"
                 << "// as json, or what the parser could not read of it. `langmaker_free` gives the\n"
-                << "// memory of an answer back, and one document is read at a time.\n\n";
+                << "// memory of an answer back, and one document is read at a time. A text written\n"
+                << "// with its terminator reads as the text before it.\n\n";
 
             // the parser of the language is the header of it, which the module reads, or holds
             if (embed) {
@@ -110,7 +111,11 @@ LANGMAKER_EXPORT char* langmaker_alloc(const int size) {
 }
 
 LANGMAKER_EXPORT const char* langmaker_parse() {
-    answer = answer_of(input);
+    // a host which writes a text as a C string writes the terminator of it as well, and a
+    // document ends before that: the grammar of a language reads the end of a text as a
+    // term of its own, so the terminator of the memory of a module is not a term of it
+    const std::string text = (!input.empty() && input.back() == '\0') ? input.substr(0, input.size() - 1) : input;
+    answer = answer_of(text);
     return answer.c_str();
 }
 

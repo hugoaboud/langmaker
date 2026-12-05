@@ -45,6 +45,14 @@ languages:
   Zoo:
     syntax: {{PEG}}
 )MANIFEST";
+
+    /** The manifest of a language of a styling only: its text is styled by its patterns. */
+    const char* const ONLY_STYLE = R"MANIFEST(name: Zoo
+languages:
+
+  Peg:
+    styling: {{LSS}}
+)MANIFEST";
 }
 
 using namespace cli_vscode_case;
@@ -59,6 +67,9 @@ static std::string manifest_of(const std::string& name, const std::string& text)
 
     const size_t gsf = held.find("{{GSF}}");
     if (gsf != std::string::npos) held = held.replace(gsf, 7, example("zoo.gsf"));
+
+    const size_t lss = held.find("{{LSS}}");
+    if (lss != std::string::npos) held = held.replace(lss, 7, (root() / "langs" / "peg" / "peg.lss").string());
 
     return written(name, held);
 }
@@ -123,7 +134,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             const std::string config = file_of(folder, "src/config.ts");
 
             qb_assert(says(config, "id: \"zoo\""))
-            qb_assert(says(config, "wasm: \"zoo.mjs\""))
+            qb_assert(says(config, "wasm: \"zoo.js\""))
             qb_assert(says(config, "style: \"style/zoo.lss.json\""))
             // a language of a gsf holds an ast, and the module of it says that ast
             qb_assert(says(config, "ast: true"))
@@ -149,6 +160,35 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(typings, "export interface Animal") == false)
         })
 
+        qb_test("a language of a styling only is styled by the grammar of its text", {
+            const std::string folder = folder_of("styled-only");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("styled-only.langmaker", ONLY_STYLE)) + " -o " + quote(folder));
+
+            qb_assert(run.code == 0)
+
+            // the language holds no parser, so no module of it is written, and the editor
+            // reads it as a grammar alone
+            const std::string config = file_of(folder, "src/config.ts");
+            qb_assert(says(config, "id: \"peg\""))
+            // a language of a grammar alone holds no module, so the extension loads none
+            qb_assert(says(config, "wasm:") == false)
+            qb_assert(says(config, "ast: false"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "peg.ts") == false)
+
+            const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
+            qb_assert(says(cmake, "    peg") == false)
+
+            const std::string package = file_of(folder, "package.json");
+            qb_assert(says(package, "\"onLanguage:peg\"") == false)
+            qb_assert(says(package, "\"path\": \"./syntaxes/peg.tmLanguage.json\""))
+
+            // the patterns of its style are the grammar of its text, as a language of a
+            // parser has them
+            const std::string grammar = file_of(folder, "syntaxes/peg.tmLanguage.json");
+            qb_assert(says(grammar, "\"match\": \"//.*\""))
+            qb_assert(says(grammar, "\"name\": \"langmaker.comment\""))
+        })
+
         qb_test("the extension is written beside the manifest by default", {
             const std::string manifest = manifest_of("beside/.langmaker", ONLY_SYNTAX);
             const Run run = checked(command() + " vscode " + quote(manifest));
@@ -168,6 +208,9 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(cmake, "add_executable(${LANGUAGE} ${LANGUAGE}.wasm.cpp)"))
             qb_assert(says(cmake, "    zoo"))
             qb_assert(says(cmake, "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_free'"))
+            qb_assert(says(cmake, "SUFFIX \".js\""))
+            // the module is a commonjs one, as the extension which reads it is
+            qb_assert(says(cmake, "-sEXPORT_ES6") == false)
             qb_assert(says(cmake, "RUNTIME_OUTPUT_DIRECTORY \"${EXTENSION}/dist\""))
 
             // what the build reads is not bundled: the module it wrote is
@@ -186,7 +229,7 @@ qb_suite(cli_vscode, "cli > vscode", {
                 std::string("name: Zoo\nversion: 0.2.0\nauthor: Hugo Aboud\n\nlanguages:\n\n  Zoo:\n")
                 + "    syntax: " + example("zoo.peg") + "\n"
                 + "    semantics: " + example("zoo.gsf") + "\n"
-                + "    style: " + written("zoo.lss", STYLE) + "\n";
+                + "    styling: " + written("zoo.lss", STYLE) + "\n";
 
             const Run run = checked(command() + " vscode " + quote(written("styled.langmaker", text)) + " -o " + quote(folder));
             qb_assert(run.code == 0)
@@ -237,12 +280,23 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(run.err, "names no language"))
         })
 
-        qb_test("a language of no syntax is refused", {
-            const std::string path = written("nosyntax.langmaker", "name: Zoo\nlanguages:\n\n  Zoo:\n    semantics: " + example("zoo.gsf") + "\n");
+        qb_test("a language of neither a syntax nor a styling is refused", {
+            const std::string path = written("nosyntax.langmaker", "name: Zoo\nlanguages:\n\n  Zoo:\n    extensions: zoo\n");
 
             const Run run = checked(command() + " vscode " + quote(path));
             qb_assert(run.code == 1)
-            qb_assert(says(run.err, "holds no syntax"))
+            qb_assert(says(run.err, "holds neither a syntax nor a styling"))
+        })
+
+        qb_test("a language of a semantics and no syntax is refused", {
+            // a semantics is read by a syntax, and a styling is no syntax
+            const std::string path = written("nosyntax-ast.langmaker",
+                "name: Zoo\nlanguages:\n\n  Zoo:\n    semantics: " + example("zoo.gsf")
+                + "\n    styling: " + (root() / "langs" / "peg" / "peg.lss").string() + "\n");
+
+            const Run run = checked(command() + " vscode " + quote(path));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "holds a semantics but no syntax"))
         })
 
         qb_test("a manifest which is not one is refused", {

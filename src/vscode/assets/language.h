@@ -13,7 +13,6 @@ namespace langmaker::vscode::assets {
 
     inline const char* const LANGUAGE_TS = R"TS(import * as fs from "fs";
 import * as path from "path";
-import * as url from "url";
 import * as vscode from "vscode";
 
 import { LanguageConfig } from "./config";
@@ -191,14 +190,23 @@ export class Language {
         return this.config.display;
     }
 
+    /** Whether the language holds a parser, or is styled by the text of it alone. */
+    get parsed(): boolean {
+        return this.config.wasm !== undefined;
+    }
+
     /** Loads the module of the language, once. */
     load(folder: string): Promise<void> {
+        // a language of a grammar alone holds no parser to load
+        if (this.config.wasm === undefined) return Promise.resolve();
         if (this.module !== null) return Promise.resolve();
         if (this.loading !== null) return this.loading;
 
         this.loading = (async () => {
-            const file = url.pathToFileURL(path.join(folder, this.config.wasm)).href;
-            const factory = (await import(file)).default;
+            // a module is a commonjs one, as the extension is, so it is read as a file of the
+            // extension: an import of a path would be resolved against the sources instead
+            const held = require(path.join(folder, this.config.wasm as string));
+            const factory = typeof held === "function" ? held : held.default;
             this.module = await factory();
         })();
 
@@ -399,7 +407,7 @@ export class Language {
             const named = (found as Ref).text;
             let nearest: Node | null = null;
             for (const node of state.nodes) {
-                if (node.kind !== target || node.text !== named) continue;
+                if (node.kind !== target || this.name_of(state, node) !== named) continue;
                 if (nearest === null) nearest = node;
                 if (node.start <= at) nearest = node;
             }
@@ -409,6 +417,18 @@ export class Language {
         }
 
         return null;
+    }
+
+    /**
+     * The name a node is known by: the prop a rule of the ast names it with, or the text of
+     * the node, which a rule which holds a single name reads whole.
+     */
+    private name_of(state: State, node: Node): string {
+        for (const key of ["name", "key", "id"]) {
+            const value = state.prop(node, key);
+            if (value !== null && is_data(value)) return value.text;
+        }
+        return node.text.trim();
     }
 
     dispose(): void {

@@ -35,5 +35,5 @@ regex {
   "\[[^\]\n]*\]": regexp
   "#x[0-9A-Fa-f]+": enum
   "[0-9]+": number
-  "::=|[|?*+]": keyword
+  "<-|[/?*+]": keyword
 }

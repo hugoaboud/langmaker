@@ -104,8 +104,9 @@ export interface LanguageConfig {
     display: string;
     /** The names a document of it may be called by. */
     extensions: string[];
-    /** The module which reads it, from the folder of the extension. */
-    wasm: string;
+    /** The module which reads it, from the folder of the extension: none when it holds no
+        parser, and is styled by the TextMate grammar of its text alone. */
+    wasm?: string;
     /** The style sheet of it, as json, from the folder of the extension. */
     style: string;
     /** Whether it holds an ast, or its syntax only. */
@@ -196,7 +197,7 @@ edges of the extension are `out/` and `dist/`.
 #
 # A module is the parser of a language, written as one C++ file which holds the tables of it,
 # and built with Emscripten into the module the extension loads. The extension reads
-# `dist/<name>.mjs`, so every module is written there after it is built:
+# `dist/<name>.js`, so every module is written there after it is built:
 #
 #     emcmake cmake -B build -DCMAKE_BUILD_TYPE=Release
 #     cmake --build build
@@ -224,10 +225,10 @@ foreach(LANGUAGE ${LANGUAGES})
     add_executable(${LANGUAGE} ${LANGUAGE}.wasm.cpp)
 
     # the module is a library of one language: it exports what a host calls of it, and
-    # nothing of what the parser of it is made of
+    # nothing of what the parser of it is made of. It is a commonjs one, as the extension
+    # which reads it is, so that `require` reads it as it reads any other file of its own
     target_link_options(${LANGUAGE} PRIVATE
         "-sMODULARIZE=1"
-        "-sEXPORT_ES6=1"
         "-sEXPORT_NAME=create_language"
         "-sALLOW_MEMORY_GROWTH=1"
         "-sENVIRONMENT=web,node"
@@ -237,7 +238,7 @@ foreach(LANGUAGE ${LANGUAGES})
 
     set_target_properties(${LANGUAGE} PROPERTIES
         OUTPUT_NAME ${LANGUAGE}
-        SUFFIX ".mjs"
+        SUFFIX ".js"
         RUNTIME_OUTPUT_DIRECTORY "${EXTENSION}/dist"
     )
 endforeach()

@@ -1,0 +1,39 @@
+// Style sheet for the LSPEC notation.
+//
+// An lspec is read for what it says of a language, so a title and a test are names, a tag is
+// what a test expects of its code, and a block of code is the document the test is about.
+// The blocks are marked by the parser, which reads them whole, and the comments by the text.
+
+#title {
+  color: #c678dd
+  bold: true
+}
+
+#test {
+  color: #e5c07b
+}
+
+#tag {
+  color: #d19a66
+  italic: true
+}
+
+#code {
+  color: #98c379
+}
+
+#comment {
+  color: #7f848e
+  italic: true
+}
+
+semantics {
+  Section.name: title
+  Test.name: test
+  Test.tag: tag
+  Code.text: code
+}
+
+regex {
+  "//.*": comment
+}
