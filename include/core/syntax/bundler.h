@@ -44,6 +44,8 @@ namespace langmaker::syntax {
                 case syntax::Term::GROUP: return "syntax::Term::GROUP";
                 case syntax::Term::PARAMETER: return "syntax::Term::PARAMETER";
                 case syntax::Term::MACRO: return "syntax::Term::MACRO";
+                case syntax::Term::STACK: return "syntax::Term::STACK";
+                case syntax::Term::END: return "syntax::Term::END";
                 case syntax::Term::CHOICE: return "syntax::Term::CHOICE";
             }
             return "syntax::Term::CHOICE";
@@ -151,6 +153,8 @@ namespace langmaker::syntax {
                         << ", .from = " << rule.from
                         << ", .to = " << rule.to
                         << ", .is_macro = " << (rule.is_macro ? "true" : "false")
+                        << ", .is_stack = " << (rule.is_stack ? "true" : "false")
+                        << ", .root_permanent = " << (rule.root_permanent ? "true" : "false")
                         << " },\n";
                 }
                 body << "    };\n\n";

@@ -71,8 +71,16 @@ namespace syntax_bundler_test {
             return this->terms[place];
         }
 
-        void rule(const std::string& name, const uint32_t from, const uint32_t to, const bool is_macro = false) {
-            this->rules.push_back({ .name = this->hold(name), .from = from, .to = to, .is_macro = is_macro });
+        void rule(const std::string& name, const uint32_t from, const uint32_t to, const bool is_macro = false,
+                  const bool is_stack = false, const bool root_permanent = false) {
+            this->rules.push_back({
+                .name = this->hold(name),
+                .from = from,
+                .to = to,
+                .is_macro = is_macro,
+                .is_stack = is_stack,
+                .root_permanent = root_permanent
+            });
         }
 
         /** The tables, as the view a bundler reads: they live as long as the schema does. */
@@ -139,6 +147,16 @@ qb_suite(syntax_bundler, "syntax > bundler", {
             const std::string code = written(schema);
             qb_assert(holds(code, ".kind = syntax::Term::LITERAL"))
             qb_assert(holds(code, ".text = \"abc\""))
+        })
+
+        qb_test("a term which reads a stack is written as one", {
+            Schema schema;
+            schema.term(syntax::Term::STACK, "stack");
+            schema.rule("grammar", 0, 1);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, ".kind = syntax::Term::STACK"))
+            qb_assert(holds(code, ".text = \"stack\""))
         })
 
         qb_test("a text is written as the string of the language", {
@@ -277,8 +295,8 @@ qb_suite(syntax_bundler, "syntax > bundler", {
 
             const std::string code = written(schema);
             qb_assert(holds(code, "const syntax::Rule GRAMMAR_RULES[] = {"))
-            qb_assert(holds(code, "{ .name = \"grammar\", .from = 0, .to = 1, .is_macro = false },"))
-            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false },"))
+            qb_assert(holds(code, "{ .name = \"grammar\", .from = 0, .to = 1, .is_macro = false, .is_stack = false, .root_permanent = false },"))
+            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false, .is_stack = false, .root_permanent = false },"))
             qb_assert(holds(code, ".rule_count = 2u,"))
         })
 
@@ -290,7 +308,18 @@ qb_suite(syntax_bundler, "syntax > bundler", {
             schema.rule("@verb", 1, 2, true);
 
             const std::string code = written(schema);
-            qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true },"))
+            qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true, .is_stack = false, .root_permanent = false },"))
+        })
+
+        qb_test("a rule declared as a stack is written as one", {
+            Schema schema;
+            schema.term(syntax::Term::LITERAL, "a");
+            schema.rule("grammar", 0, 1);
+            schema.term(syntax::Term::LITERAL, "b");
+            schema.rule("stack", 1, 2, false, true, true);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, "{ .name = \"stack\", .from = 1, .to = 2, .is_macro = false, .is_stack = true, .root_permanent = true },"))
         })
 
         qb_test("the grammar table reads the tables which were written", {

@@ -132,6 +132,12 @@ grammar <- 'literal'
 grammar <- '\''
 ```
 
+- `'\0'` reads the end of the text
+
+```
+grammar <- 'a' '\0'
+```
+
 ## CharMap
 
 - grammar <- [abc]
@@ -290,6 +296,45 @@ grammar <- @op{[a-z] [a-z]} [\n]
 
 ```
 grammar <- @op{verb verb}
+```
+
+## Stack
+
+- a rule written with the sign is a stack
+
+```
+%stack <- [a-z]+
+grammar <- %stack
+```
+
+- a stack written with two signs keeps its first value
+
+```
+%%stack <- [a-z]+
+grammar <- %stack
+```
+
+- a term which reads a stack
+
+```
+grammar <- %stack ':' rule
+rule <- %stack ':' rule?
+%stack <- [a-z]+
+```
+
+- the signs which split the terms of a stack
+
+```
+%stack_left <- '#' [0-9] << [a-z]+
+%stack_right <- [a-z]+ >> '#' [0-9]
+grammar <- %stack_left %stack_right
+```
+
+- `syntax error` a stack with no name
+
+```
+% <- [a-z]+
+grammar <- 'a'
 ```
 
 ## Complex

@@ -82,6 +82,25 @@ namespace syntax_compiler_test {
         return out;
     }
 
+    inline peg::Node* ast_stack(const std::string& name) {
+        peg::Stack* out = kept(new peg::Stack());
+        out->name = text(name);
+        return out;
+    }
+
+    /** A sign which splits the terms of a stack rule in two, written as the text it is. */
+    inline peg::Node* ast_sign_left() {
+        peg::MarkerLeft* out = kept(new peg::MarkerLeft());
+        out->sign = text("<<");
+        return out;
+    }
+
+    inline peg::Node* ast_sign_right() {
+        peg::MarkerRight* out = kept(new peg::MarkerRight());
+        out->sign = text(">>");
+        return out;
+    }
+
     // The terms of the ast
 
     /** The branch of the ast a content of the cst is read as. */
@@ -89,6 +108,9 @@ namespace syntax_compiler_test {
         if (dynamic_cast<const peg::Literal*>(content) != nullptr) return peg::Term::Kind::LITERAL;
         if (dynamic_cast<const peg::Charmap*>(content) != nullptr) return peg::Term::Kind::CHARMAP;
         if (dynamic_cast<const peg::Macro*>(content) != nullptr) return peg::Term::Kind::MACRO;
+        if (dynamic_cast<const peg::Stack*>(content) != nullptr) return peg::Term::Kind::STACK;
+        if (dynamic_cast<const peg::MarkerLeft*>(content) != nullptr) return peg::Term::Kind::MARKER_LEFT;
+        if (dynamic_cast<const peg::MarkerRight*>(content) != nullptr) return peg::Term::Kind::MARKER_RIGHT;
         if (dynamic_cast<const peg::Rule*>(content) != nullptr) return peg::Term::Kind::RULE;
         return peg::Term::Kind::GROUP;
     }
@@ -156,17 +178,21 @@ namespace syntax_compiler_test {
     // The rules of the ast
 
     /** A rule of the ast, written as the alternatives it holds. */
-    inline peg::Definition* ast_alt_def(const std::string& name, const std::vector<std::vector<peg::Term*>>& alternatives, const bool is_macro = false) {
+    inline peg::Definition* ast_alt_def(const std::string& name, const std::vector<std::vector<peg::Term*>>& alternatives,
+        const bool is_macro = false, const bool is_stack = false, const bool root_permanent = false) {
         peg::Definition* out = kept(new peg::Definition());
         out->name = text(name);
         out->is_macro = flag(is_macro);
+        out->is_stack = flag(is_stack);
+        out->root_permanent = flag(root_permanent);
         for (const auto& one : alternatives) out->alternatives.push_back(ast_alt(one));
         return out;
     }
 
     /** A rule of the ast written as one alternative. */
-    inline peg::Definition* ast_def(const std::string& name, const std::vector<peg::Term*>& terms, const bool is_macro = false) {
-        return ast_alt_def(name, { terms }, is_macro);
+    inline peg::Definition* ast_def(const std::string& name, const std::vector<peg::Term*>& terms,
+        const bool is_macro = false, const bool is_stack = false, const bool root_permanent = false) {
+        return ast_alt_def(name, { terms }, is_macro, is_stack, root_permanent);
     }
 
     /** The grammar of a document: a definition for each rule of it. */
@@ -201,6 +227,13 @@ inline const syntax::Rule* schema_rule(const syntax::Grammar& grammar, const cha
     qb_assert(rule->is_macro == true) \
     qb_assert(rule->to - rule->from == COUNT)
 
+// A rule declared as a stack is read by the terms which name it, and never as a rule
+#define STACK_OF(GRAMMAR, NAME, COUNT) \
+    const syntax::Rule* rule = schema_rule(GRAMMAR, NAME); \
+    qb_assert(rule != nullptr) \
+    qb_assert(rule->is_stack == true) \
+    qb_assert(rule->to - rule->from == COUNT)
+
 // A term of the rule: what it is, and what it reads
 #define TERM_IS(TERM, KIND) qb_assert((TERM).kind == syntax::Term::KIND)
 
@@ -229,6 +262,17 @@ qb_suite(syntax_compiler, "syntax > compiler", {
             TERM_IS(grammar.terms[rule->from], LITERAL)
             TERM_SAYS(grammar.terms[rule->from], "abc")
             TERM_IS_READ(grammar.terms[rule->from], NONE, ONCE)
+        })
+
+        qb_test("a literal of the byte 0 is the end of the text", {
+            const peg::Grammar peg = ast_grammar({ ast_def("grammar", { ast_term(ast_lit("'\\0'")) }) });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            RULE_OF(grammar, "grammar", 1)
+            TERM_IS(grammar.terms[rule->from], END)
+            TERM_SAYS(grammar.terms[rule->from], "")
         })
 
         qb_test("a charmap", {
@@ -399,6 +443,72 @@ qb_suite(syntax_compiler, "syntax > compiler", {
             // the arguments of the expansion follow it in the list
             TERM_HOLDS(grammar.terms[rule->from], rule->from + 1, rule->from + 2)
             TERM_IS(grammar.terms[rule->from + 1], GROUP)
+        })
+    })
+
+    qb_describe("Stacks", {
+
+        qb_test("a stack rule", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_term(ast_ref("stack")) }),
+                ast_def("stack", { ast_term(ast_chars("a-z"), peg::Term::Predicate::NONE, peg::Term::Modifier::ONE_OR_N) }, false, true)
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+            qb_assert(grammar.rule_count == 2)
+
+            STACK_OF(grammar, "stack", 1)
+            qb_assert(rule->root_permanent == false)
+            TERM_IS(grammar.terms[rule->from], CHARMAP)
+        })
+
+        qb_test("a stack rule whose first value stays", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_term(ast_ref("stack")) }),
+                ast_def("stack", { ast_term(ast_chars("a-z")) }, false, true, true)
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            STACK_OF(grammar, "stack", 1)
+            qb_assert(rule->root_permanent == true)
+        })
+
+        qb_test("a term which reads a stack", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_term(ast_stack("stack")) })
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            RULE_OF(grammar, "grammar", 1)
+            TERM_IS(grammar.terms[rule->from], STACK)
+            TERM_SAYS(grammar.terms[rule->from], "stack")
+        })
+
+        qb_test("the signs of a stack rule read the literals they are written as", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_term(ast_ref("stack")) }),
+                ast_def("stack", {
+                    ast_term(ast_chars("a-z")),
+                    ast_term(ast_sign_left()),
+                    ast_term(ast_chars("0-9")),
+                    ast_term(ast_sign_right())
+                }, false, true)
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            STACK_OF(grammar, "stack", 4)
+            // the term of a rule which is a stack starts where the rule does
+            TERM_IS(grammar.terms[rule->from + 1], LITERAL)
+            TERM_SAYS(grammar.terms[rule->from + 1], "<<")
+            TERM_IS(grammar.terms[rule->from + 3], LITERAL)
+            TERM_SAYS(grammar.terms[rule->from + 3], ">>")
         })
     })
 

@@ -32,7 +32,12 @@ namespace langmaker::syntax {
             GROUP,
             PARAMETER,
             CHOICE,
-            MACRO
+            MACRO,
+            /* A stack read where it is written: `text` names the rule of the stack, which
+               is read with the value the term read before, or with the terms of it. */
+            STACK,
+            /* The end of the text, which a literal holding the byte 0 reads: `'\0'` */
+            END
         } kind = CHOICE;
 
         enum Predicate : uint8_t {
@@ -77,6 +82,10 @@ namespace langmaker::syntax {
         uint32_t from = 0;
         uint32_t to = 0;
         bool is_macro = false;
+        /** Whether the rule is a stack, read by the terms which name it, and whether the
+            first value it captured stays for the terms of that depth. */
+        bool is_stack = false;
+        bool root_permanent = false;
     };
 
     /** Syntax definition, compiled */

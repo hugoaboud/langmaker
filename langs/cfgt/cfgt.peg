@@ -1,11 +1,7 @@
-grammar <- (line / nl)+
+// a key owns the lines written below it, and a blank line may stand between any of them
+grammar <- (nl* line)*
 
-@iden <- ws*
-
-line <- %iden name ws* ':' ws* value? nl
-
-value <- text / (nl* line)+
-
+line <- %iden name ws* ':' ws* text? nl (nl* line)*
 text <- [\t -~]+
 
 name <- (letter / '_') (letter / digit / '_' / '-')*
@@ -15,5 +11,7 @@ number <- digit+
 
 nl <- ws* comment? eol
 comment <- '//' [\t -~]*
-eol <- '\r'? '\n' / '\r' / '\0'
+eol <- '\r\n' / '\n' / '\0'
 ws <- [\t ]
+
+%%iden <- ws* >> ws+

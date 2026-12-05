@@ -1,10 +1,17 @@
 [Config]:
   entries[] = #Entry(line)
 
+  // @check `name` is required at root {
+  //   entries.#.name == project
+  // }
+  // @check `name` is required at root {
+  //   entries.#.name == project
+  // }
+
 Entry:
   key = text_of(name)
-  value? = text_of(value.text)
-  children[]? = #Entry(value.line)
+  value? = text_of(text)
+  children[]? = #Entry(line)
 
   // @check Entry must have value or children {
   //   $.value != empty

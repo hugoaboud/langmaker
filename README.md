@@ -16,6 +16,9 @@ A C++ tool for building language toolkits.
     - [Macros](#macros)
       - [Macro Parameters](#macro-parameters)
       - [Ordering and External Macros](#ordering-and-external-macros)
+    - [Stacks](#stacks)
+      - [Stack Expanders](#stack-expanders)
+      - [Root Permanence](#root-permanence)
   - [Semantics: General Semantics Form (GSF)](#semantics-general-semantics-form-gsf)
     - [Rules](#rules)
     - [Properties](#properties)
@@ -247,6 +250,16 @@ Into the following CST:
     [animal] dog
 ```
 
+#### The end of the text
+
+A text ends with the byte `0`, which is no part of it. A literal of that byte is how a grammar reads the end of the text, so a rule may require the text to end where it stopped:
+
+```ebnf
+grammar <- 'cat'|'dog' '\0'
+```
+
+A literal which holds any other byte reads that text, and a charmap reads the bytes it writes: `[\0]` reads a byte `0` of the text, which a document may hold, and `[#x00]` is no escape of this notation.
+
 #### Macros
 
 Langmaker support a non-standard EBNF feature: macros.
@@ -340,6 +353,104 @@ This means that a macro expansion can only use macros declared before it.
 
 The parse function allows receiving a `Context` object, with pre-defined macros.
 It's not used for now, but must be implemented as an optional argument to the parse function.
+
+#### Stacks
+
+Langmaker support another non-standard PEG feature: stacks.
+
+A rule can be a `stack`, by adding a `%` before it's name:
+```
+%stack <- [a-z]+
+```
+
+A term can reference a stack, by adding a `%` before it's name:
+```
+rule <- %stack
+```
+
+The parser keeps a stack of the captured value for this term name.
+The next time it parses the term, it uses the latest capture from the stack.
+
+So on the following PEG:
+
+```
+grammar <- rule+
+rule <- %stack ':'
+%stack <- [a-z]+
+```
+
+It matches anything, since it's acting as a normal term at every depth 0 term:
+```
+a:bc:def:
+```
+
+Now, if `rule` recurses on itself:
+```
+grammar <- rule
+rule <- %stack ':' rule?
+%stack <- [a-z]+
+```
+
+It matches:
+```
+a:ab:abc:
+``` 
+First as <empty>, then as "a", then as "ab".
+
+But not:
+```
+a:ab:bab:
+```
+
+Because bab doesn't match "ab".
+
+##### Stack Expanders
+
+Stack rules can specify "expanders", using `<<` or `>>`:
+
+```
+%stack_left <- '#' [0-9] << [a-z]+
+%stack_right <- [a-z]+ >> '#' [0-9]
+```
+
+The first capture occurs with the terms to the right of `<<`, and to the left of `>>`, which are the stack terms. The other side contains the "expander terms".
+The (n>1) capture is performed with `(expander terms) 'stack top as literal'` if `<<` or `'stack top as literal' (expander terms)` if `>>`.
+
+This allows the stack term to grow each time it's captured.
+
+##### Root Permanence
+
+When a stack with expanders is applied to multiple children:
+
+```
+grammar <- rule+
+rule <- %stack '(' rule* ')'
+%stack <- [a-z]+ >> [0-9]
+```
+
+It expands the term for each new child, which means the matched term might differ for each child:
+
+```
+a(a0()a1())b(b0()b1())
+```
+
+A stack rule can be flagged as _root permanent_ by using `%%` instead of `%`:
+```
+grammar <- rule+
+rule <- %stack '(' rule* ')'
+%%stack <- [a-z]+ >> [0-9]
+```
+
+Which causes two things:
+- Once the stack gets it's first element, this element is never removed. And it's used to match all terms of that stack at depth 0.
+- Expanders are never recalculated for the same depth.
+
+Which means the example above wouldn't match at "a1" (which differs from "a0") and "b1" and "b" (which differs from "a").
+
+Forcing the syntax to be:
+```
+a(a0()a0())b(b0()b0())
+```
 
 ### Semantics: General Semantics Form (GSF)
 

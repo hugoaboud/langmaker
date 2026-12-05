@@ -137,14 +137,33 @@ namespace langmaker::syntax {
                 }
                 case peg::Term::Kind::LITERAL: {
                     const auto* literal = dynamic_cast<const peg::Literal*>(node.content);
-                    out.term.kind = Term::LITERAL;
-                    out.text = literal == nullptr ? "" : delimited(literal->value.text(input));
+                    const std::string text = literal == nullptr ? "" : delimited(literal->value.text(input));
+                    // a text ends with the byte 0, and holds none of it: a literal which is
+                    // that byte is the end of the text, which a grammar writes as `'\0'`
+                    const bool end = text.find('\0') != std::string::npos;
+                    out.term.kind = end ? Term::END : Term::LITERAL;
+                    out.text = end ? "" : text;
                     return out;
                 }
                 case peg::Term::Kind::CHARMAP: {
                     const auto* charmap = dynamic_cast<const peg::Charmap*>(node.content);
                     out.term.kind = Term::CHARMAP;
                     out.ranges = charmap == nullptr ? std::vector<Range>() : ranges_of(delimited(charmap->value.text(input)));
+                    return out;
+                }
+                // the signs of a stack rule are read as the literals they are written as
+                case peg::Term::Kind::MARKER_LEFT:
+                case peg::Term::Kind::MARKER_RIGHT: {
+                    const auto* marker = dynamic_cast<const peg::MarkerLeft*>(node.content);
+                    const auto* other = dynamic_cast<const peg::MarkerRight*>(node.content);
+                    out.term.kind = Term::LITERAL;
+                    out.text = marker != nullptr ? marker->sign.text(input) : other == nullptr ? "" : other->sign.text(input);
+                    return out;
+                }
+                case peg::Term::Kind::STACK: {
+                    const auto* stack = dynamic_cast<const peg::Stack*>(node.content);
+                    out.term.kind = Term::STACK;
+                    out.text = stack == nullptr ? "" : stack->name.text(input);
                     return out;
                 }
                 case peg::Term::Kind::MACRO:
@@ -223,7 +242,9 @@ namespace langmaker::syntax {
                     .name = hold(name),
                     .from = from,
                     .to = (uint32_t) terms.size(),
-                    .is_macro = one->is_macro.value.boolean
+                    .is_macro = one->is_macro.value.boolean,
+                    .is_stack = one->is_stack.value.boolean,
+                    .root_permanent = one->root_permanent.value.boolean
                 });
 
                 for (const auto& [at, it] : placed) inner(at, *it);

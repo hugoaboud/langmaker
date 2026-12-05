@@ -173,10 +173,13 @@ namespace stx_transform {
 
     Node literal(const std::string& text, const syntax::Term::Predicate predicate, const syntax::Term::Modifier modifier) {
         Node out;
-        out.term.kind = syntax::Term::LITERAL;
+        // a text ends with the byte 0, and holds none of it: a literal which is that byte
+        // is the end of the text, which a grammar writes as `'\0'`
+        const bool end = text.find('\0') != std::string::npos;
+        out.term.kind = end ? syntax::Term::END : syntax::Term::LITERAL;
         out.term.predicate = predicate;
         out.term.modifier = modifier;
-        out.text = text;
+        out.text = end ? "" : text;
         return out;
     }
 
@@ -283,6 +286,26 @@ namespace stx_transform {
             return out;
         }
 
+        // the signs of a stack rule are the literals which split the terms of it
+        if (find(node, "marker_left") != nullptr || find(node, "marker_right") != nullptr) {
+            Node out;
+            out.term.kind = syntax::Term::LITERAL;
+            out.term.predicate = predicate;
+            out.term.modifier = modifier;
+            out.text = find(node, "marker_left") != nullptr ? "<<" : ">>";
+            return out;
+        }
+
+        // `%name` reads the stack of that name, where the term is written
+        if (const CST::Node* stack = find(node, "stack")) {
+            Node out;
+            out.term.kind = syntax::Term::STACK;
+            out.term.predicate = predicate;
+            out.term.modifier = modifier;
+            out.text = name_of(*stack, input);
+            return out;
+        }
+
         // `@name{ a, b }` passes one argument for each parameter of the macro
         const CST::Node* held = find(node, "macro");
         Node out;
@@ -351,6 +374,16 @@ namespace stx_transform {
             const uint32_t from = (uint32_t) tables.terms.size();
             const std::vector<Node> written = body(*held, input);
 
+            // a rule written `%name` is a stack, and one written `%%name` keeps what it
+            // captured first, where every term of it reads
+            bool is_stack = false;
+            bool root_permanent = false;
+            for (const auto& child : one->children) {
+                if (child.kind != CST::Node::Kind::LITERAL || child.text(input) != "%") continue;
+                if (child.term == 1) is_stack = true;
+                if (child.term == 2) root_permanent = true;
+            }
+
             std::vector<std::pair<uint32_t, const Node*>> placed = {};
             for (const auto& it : written) placed.emplace_back(tables.write(it), &it);
             tables.rules.push_back({
@@ -358,7 +391,9 @@ namespace stx_transform {
                 .from = from,
                 .to = (uint32_t) tables.terms.size(),
                 // a rule written `@name` keeps what it reads, for the expansions of it
-                .is_macro = false
+                .is_macro = false,
+                .is_stack = is_stack,
+                .root_permanent = root_permanent
             });
 
             for (const auto& [at, it] : placed) tables.inner(at, *it);
@@ -718,7 +753,8 @@ int main(int argc, char* argv[]) {
         { "peg", "langs/peg/peg.gsf" },
         { "gsf", "langs/gsf/gsf.gsf" },
         { "lspec", "langs/lspec/lspec.gsf" },
-        { "lss", "langs/lss/lss.gsf" }
+        { "lss", "langs/lss/lss.gsf" },
+        { "cfgt", "langs/cfgt/cfgt.gsf" }
     };
 
     for (const Language& one : languages) {

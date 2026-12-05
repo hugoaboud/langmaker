@@ -14,6 +14,7 @@
 #include "lang/peg.test.h"
 #include "lang/gsf.test.h"
 #include "lang/lss.test.h"
+#include "lang/cfgt.test.h"
 
 int main(int argc, char* argv[]) {
     test_syntax_parser();
@@ -28,6 +29,7 @@ int main(int argc, char* argv[]) {
     test_lang_peg();
     test_lang_gsf();
     test_lang_lss();
+    test_lang_cfgt();
 
     report_test_results();
     return 0;

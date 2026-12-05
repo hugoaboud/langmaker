@@ -7,6 +7,9 @@
 Definition:
   name = text_of(name)
   is_macro = exists(predicate)
+  // a rule read as a stack is written `%name`, and one whose first capture stays is `%%`
+  is_stack = exists(1)
+  root_permanent = exists(2)
   alternatives[] = #Alternative(alternatives.sequence)
 
 // An alternative of a rule, or of a group: the terms written in it
@@ -19,6 +22,9 @@ Content<
   Literal: literal
   Charmap: charmap
   Macro: macro
+  Stack: stack
+  MarkerLeft: marker_left
+  MarkerRight: marker_right
   Rule: name
 >
 
@@ -31,6 +37,17 @@ Charmap:
 Macro:
   name = text_of(name)
 
+// A term which reads a stack: the value of it is the text the term read before it
+Stack:
+  name = text_of(name)
+
+// The signs of a stack rule, which split the terms of it in two: `<<` and `>>`
+MarkerLeft:
+  sign = text_of()
+
+MarkerRight:
+  sign = text_of()
+
 Rule:
   name = text_of()
 
@@ -41,6 +58,9 @@ Term:
     charmap: charmap
     group: group
     macro: macro
+    stack: stack
+    marker_left: marker_left
+    marker_right: marker_right
     rule: name
   })
   // a term is read before by nothing, or by one of the two predicates, and after by

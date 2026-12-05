@@ -3,7 +3,9 @@ version: 1.0.0
 author: Hugo Aboud
 
 languages:
+
   PEG:
     syntax: peg/peg.peg
+
   GSF:
     syntax: gsf/gsf.peg

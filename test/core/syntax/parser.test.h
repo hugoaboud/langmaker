@@ -75,6 +75,21 @@ static T param(const std::vector<T>& inner) {
 }
 
 /** The expansion of a macro, with the arguments it passes for the parameters of it. */
+/** A term which reads the end of the text, which a grammar writes as `'\0'`. */
+static T end_of_text() {
+    T out;
+    out.term.kind = syntax::Term::END;
+    return out;
+}
+
+/** A term which reads a stack: what the term read before it is the value of the stack. */
+static T stack(const char* name) {
+    T out;
+    out.term.kind = syntax::Term::STACK;
+    out.term.text = name;
+    return out;
+}
+
 static T expand(const char* name, const std::vector<T>& args) {
     T out;
     out.term.kind = syntax::Term::MACRO;
@@ -131,15 +146,28 @@ struct SyntaxSchema {
     }
 
     /** A rule, and the terms of it, as the range of the list a parser reads. */
-    SyntaxSchema& rule(const char* name, const std::vector<T>& body, const bool is_macro = false) {
+    SyntaxSchema& rule(const char* name, const std::vector<T>& body, const bool is_macro = false,
+                       const bool is_stack = false, const bool root_permanent = false) {
         const uint32_t from = (uint32_t) terms.size();
 
         std::vector<std::pair<uint32_t, const T*>> held = {};
         for (const auto& it : body) held.emplace_back(place(it), &it);
-        rules.push_back({ .name = hold(name), .from = from, .to = (uint32_t) terms.size(), .is_macro = is_macro });
+        rules.push_back({
+            .name = hold(name),
+            .from = from,
+            .to = (uint32_t) terms.size(),
+            .is_macro = is_macro,
+            .is_stack = is_stack,
+            .root_permanent = root_permanent
+        });
 
         for (const auto& [at, node] : held) write(at, *node);
         return *this;
+    }
+
+    /** A stack rule: a rule whose value is kept for the terms which name it. */
+    SyntaxSchema& stack_rule(const char* name, const std::vector<T>& body, const bool root_permanent = false) {
+        return this->rule(name, body, false, true, root_permanent);
     }
 
     /** The schema, as the parser reads it: it holds the tables, they are not copied. */
@@ -327,6 +355,20 @@ qb_suite(syntax_parser, "syntax > parser", {
             NODE(read.cst->children[2], LITERAL, 2, 2, 3)
             delete read.cst;
         })
+
+        qb_test("the end of the text is where a rule stops reading", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { lit("a"), end_of_text() });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a");
+            READS(read, "a")
+            delete read.cst;
+
+            // a text which reads on is not at the end of it
+            const syntax::res_t more = syntax::parse(schema.grammar(), "ab");
+            FAILS(more)
+            delete more.cst;
+        })
     })
 
     qb_describe("Modifiers", {
@@ -470,6 +512,175 @@ qb_suite(syntax_parser, "syntax > parser", {
             const CST::Node& expr = read.cst->children[2].children[0];
             qb_assert(expr.rule == "expr")
             qb_assert(expr.text(text) == "q+i\n")
+            delete read.cst;
+        })
+    })
+
+    qb_describe("Stacks", {
+
+        qb_test("a stack read where it is empty acts as the terms of it", {
+            // nothing is on the stack at a depth 0 term, so each rule reads [a-z]+ and ':'
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit(":") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })) });
+
+            const std::string text = "a:bc:def:";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            qb_assert(read.cst->children.size() == 3)
+            delete read.cst;
+        })
+
+        qb_test("a stack read again grows by what the rule read of it", {
+            // the rule below reads what the rule above it read, and then the next letter
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("rule") });
+            schema.rule("rule", { stack("stack"), lit(":"), optional(ref("rule")) });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })) });
+
+            const std::string text = "a:ab:abc:";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a stack read again refuses a text it does not grow", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("rule") });
+            schema.rule("rule", { stack("stack"), lit(":"), optional(ref("rule")) });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a:ab:bab:");
+            FAILS(read)
+            delete read.cst;
+        })
+
+        qb_test("the terms after the sign of a stack read the value before them", {
+            // `>>` reads the value the term read before, and then the terms after the sign
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) });
+
+            const std::string text = "a(a0()a1())b(b0()b1())";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("the terms before the sign of a stack read before the value", {
+            // `<<` reads the terms before the sign first, and the value read before after them
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("rule") });
+            schema.rule("rule", { stack("stack"), lit(":"), optional(ref("rule")) });
+            schema.stack_rule("stack", { lit("#"), chr({ { '0', '9' } }), lit("<<"), one_or_n(chr({ { 'a', 'z' } })) });
+
+            const std::string text = "ab:#1ab:#2#1ab:";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays is read again as it is", {
+            // `%%` keeps what it read at a depth, so every child of it reads the same value
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
+
+            const std::string text = "a(a0()a0())b(b0()b0())";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays refuses a child which grew again", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0()a1())b(b0()b1())");
+            FAILS(read)
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays is emptied where the rule ends", {
+            // the first value stays for the rule it was read in, and not for the one after
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0())b(b0())");
+            READS(read, "a(a0())b(b0())")
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays reads a depth again after the ones below it", {
+            // `a0` is read after the child of a child, and `a` again where a rule starts
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
+
+            const std::string text = "a(a0()a0(a00())a0())a(a1()a1())";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays reads a line again where its level is read", {
+            // a level is as many `#` as its depth, and the level of a line is read again
+            // after the lines below it, so the value of a depth is kept for each of them
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("line")) });
+            schema.rule("line", { stack("iden"), ref("name"), lit(":"), ref("value") });
+            schema.rule("value", { alt({
+                group({ lit("("), zero_or_n(ref("line")), lit(")") }),
+                one_or_n(chr({ { '0', '9' } }))
+            }) });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.stack_rule("iden", { zero_or_n(chr({ { ' ', ' ' } })), lit(">>"), lit("#") }, true);
+
+            const std::string text = "x:(#y:(##a:5)#z:3)a:9";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            // the line of the level 1 is read again after the line of the level 2 read
+            qb_assert(read.cst->children.size() == 2)
+            qb_assert(read.cst->children[0].rule == "line")
+            qb_assert(read.cst->children[0].text(text) == "x:(#y:(##a:5)#z:3)")
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays reads an indented level again", {
+            // a level is one more space of indent than the level above it, and the keys of
+            // a level are read again after the keys below them, as a tree of keys is read
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("line")) });
+            schema.rule("line", { stack("iden"), ref("name"), lit(":"), ref("value") });
+            schema.rule("value", { alt({
+                one_or_n(group({ zero_or_n(ref("nl")), ref("line") })),
+                group({ zero_or_n(chr({ { ' ', ' ' } })), one_or_n(ref("text")), ref("nl") })
+            }) });
+            schema.rule("text", { one_or_n(chr({ { ' ', '~' } })) });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.rule("nl", { chr({ { '\n', '\n' } }) });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            const std::string text = "x:\n y:\n  a:\n   b:5\n   b:6\n  u:2\n z:3\nl:9\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            // the key of a level is read again after the keys below it, and the indent of
+            // the level below it is no part of it
+            qb_assert(read.cst->children.size() == 2)
+            qb_assert(read.cst->children[0].text(text) == "x:\n y:\n  a:\n   b:5\n   b:6\n  u:2\n z:3\n")
+            qb_assert(read.cst->children[1].text(text) == "l:9\n")
             delete read.cst;
         })
     })
