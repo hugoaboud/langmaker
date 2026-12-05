@@ -1,0 +1,437 @@
+#pragma once
+
+/*
+    The languages of the extension
+
+    A language is a wasm module and the style sheet of it: the module reads a document and
+    says the tree of it, and the style sheet says what the types of the editor the nodes of
+    that tree are. What a language says of a document is kept, so a hover, a definition and
+    a token of a document are read of one parse of it.
+*/
+
+namespace langmaker::vscode::assets {
+
+    inline const char* const LANGUAGE_TS = R"TS(import * as fs from "fs";
+import * as path from "path";
+import * as url from "url";
+import * as vscode from "vscode";
+
+import { LanguageConfig } from "./config";
+import { Offsets, trimmed } from "./offsets";
+
+/** An error of a document: what it is, and where it is, when the parser knows. */
+export interface ParseError {
+    code: string;
+    message: string;
+    start?: number;
+    end?: number;
+}
+
+/** A value of a prop: what it is, where it was read, and the text of it. */
+export interface Text {
+    kind: "text";
+    start: number;
+    end: number;
+    text: string;
+}
+
+/** A reference: the name of a node of the ast, and the text of it. */
+export interface Ref {
+    kind: "ref";
+    start: number;
+    end: number;
+    text: string;
+}
+
+/** A node of an ast, as the module says it. */
+export interface Node {
+    kind: string;
+    start: number;
+    end: number;
+    text: string;
+    errors?: ParseError[];
+    props?: { [key: string]: Value };
+}
+
+/** A node of a cst, for a language which holds no ast. */
+export interface CstNode {
+    kind: string;
+    rule?: string;
+    term?: number;
+    start: number;
+    end: number;
+    children?: CstNode[];
+}
+
+export type Value = Node | Value[] | { [key: string]: Value } | Text | Ref | string | number | boolean | null;
+
+/** What a module says of a document. */
+interface Answer {
+    ok: boolean;
+    ast?: Node;
+    cst?: CstNode;
+    errors?: ParseError[];
+}
+
+/** A type of the editor, as the style sheet of a language declares it. */
+export interface StyleType {
+    name: string;
+    color?: string | null;
+    italic?: boolean;
+    bold?: boolean;
+    underline?: boolean;
+}
+
+/** An assignment of the style sheet: what a node, a prop or a regex is styled as. */
+export interface Assignment {
+    selector: string;
+    type: string;
+    modifiers: string[];
+}
+
+/** The style sheet of a language, as the cli wrote it. */
+export interface Style {
+    types: StyleType[];
+    modifiers: StyleType[];
+    semantics: Assignment[];
+    regex: Assignment[];
+}
+
+/** Whether a value of a prop is a text or a reference, and not a node. */
+export function is_data(value: Value): value is Text | Ref {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    const kind = (value as Text).kind;
+    return (kind === "text" || kind === "ref") && (value as Node).props === undefined;
+}
+
+/** Whether a value of a prop is a node of the ast. */
+export function is_node(value: Value): value is Node {
+    return value !== null && typeof value === "object" && !Array.isArray(value) && (value as Node).props !== undefined;
+}
+
+/**
+ * What a language said of a document: the tree of it, the errors of that tree, and the
+ * nodes of it in the order they were read, which the providers of the language walk.
+ */
+export class State {
+    readonly version: number;
+    readonly text: string;
+    readonly offsets: Offsets;
+    readonly root: Node | null;
+    readonly cst: CstNode | null;
+    readonly nodes: Node[] = [];
+    readonly errors: ParseError[] = [];
+
+    constructor(version: number, text: string, answer: Answer) {
+        this.version = version;
+        this.text = text;
+        this.offsets = new Offsets(text);
+        this.root = answer.ast ?? null;
+        this.cst = answer.cst ?? null;
+        this.errors = answer.errors ?? [];
+
+        if (this.root !== null) this.collect(this.root, this.nodes);
+    }
+
+    /** The nodes of a tree, a node before the nodes it holds. */
+    private collect(node: Node, out: Node[]): void {
+        out.push(node);
+        for (const error of node.errors ?? []) this.errors.push(error);
+        for (const value of Object.values(node.props ?? {})) this.values_of(value, out);
+    }
+
+    /** The nodes a value of a prop holds, however deep it is held. */
+    private values_of(value: Value, out: Node[]): void {
+        if (Array.isArray(value)) {
+            for (const one of value) this.values_of(one, out);
+            return;
+        }
+        if (is_node(value)) {
+            this.collect(value, out);
+            return;
+        }
+        if (value !== null && typeof value === "object") {
+            for (const one of Object.values(value)) this.values_of(one as Value, out);
+        }
+    }
+
+    /** The range of an editor a span of bytes is. */
+    range(start: number, end: number): vscode.Range {
+        return this.offsets.range(start, end);
+    }
+
+    /** The prop of a node a selector names, as `Kind.prop` writes it. */
+    prop(node: Node, key: string): Value | null {
+        const props = node.props;
+        if (props === undefined) return null;
+        const value = props[key];
+        return value === undefined ? null : value;
+    }
+}
+
+/** A language of the extension: the module which reads it, and the style of what it reads. */
+export class Language {
+    readonly config: LanguageConfig;
+    readonly style: Style;
+
+    private module: any = null;
+    private held: State | null = null;
+    private loading: Promise<void> | null = null;
+
+    constructor(config: LanguageConfig, style: Style) {
+        this.config = config;
+        this.style = style;
+    }
+
+    get id(): string {
+        return this.config.id;
+    }
+
+    get display(): string {
+        return this.config.display;
+    }
+
+    /** Loads the module of the language, once. */
+    load(folder: string): Promise<void> {
+        if (this.module !== null) return Promise.resolve();
+        if (this.loading !== null) return this.loading;
+
+        this.loading = (async () => {
+            const file = url.pathToFileURL(path.join(folder, this.config.wasm)).href;
+            const factory = (await import(file)).default;
+            this.module = await factory();
+        })();
+
+        return this.loading;
+    }
+
+    /** What the language said of a document, reading it when it changed. */
+    state_of(document: vscode.TextDocument): State {
+        if (this.held !== null && this.held.version === document.version) return this.held;
+        this.held = this.parse(document.version, document.getText());
+        return this.held;
+    }
+
+    /** The tree a text is read as, as the module of the language reads it. */
+    parse(version: number, text: string): State {
+        if (this.module === null) return new State(version, text, { ok: false, errors: [] });
+
+        // a host writes the text of a document into the memory of the module, and reads
+        // the answer of it: the tree of the document, or what the parser made of it
+        const size = this.module.lengthBytesUTF8(text) + 1;
+        const pointer = this.module._langmaker_alloc(size);
+        this.module.stringToUTF8(text, pointer, size);
+
+        const answer = JSON.parse(this.module.UTF8ToString(this.module._langmaker_parse()));
+        this.module._langmaker_free();
+
+        return new State(version, text, answer as Answer);
+    }
+
+    /** What the language could not read of a document, as the editor marks it. */
+    diagnostics(document: vscode.TextDocument): vscode.Diagnostic[] {
+        if (this.module === null) return [];
+
+        const state = this.state_of(document);
+        const out: vscode.Diagnostic[] = [];
+
+        for (const error of state.errors) {
+            // an error which knows where it is is marked there, and one which does not is
+            // marked at the start of the document
+            const start = Math.min(error.start ?? 0, state.offsets.bytes);
+            const end = Math.min(error.end ?? start, state.offsets.bytes);
+            const span = trimmed(state.text, state.offsets, start, end);
+            const range = state.range(span.start, Math.max(span.end, span.start));
+
+            const one = new vscode.Diagnostic(range, error.message, vscode.DiagnosticSeverity.Error);
+            one.code = error.code;
+            one.source = this.display;
+            out.push(one);
+        }
+
+        return out;
+    }
+
+    /** The tokens of a document: the nodes and references the style sheet assigns a type to. */
+    tokens(document: vscode.TextDocument, types: string[], modifiers: string[]): vscode.SemanticTokens {
+        const state = this.state_of(document);
+        const spans: number[][] = [];
+
+        const push = (start: number, end: number, type: string, mods: string[]) => {
+            const at = types.indexOf(type);
+            if (at < 0 || end <= start) return;
+
+            let bits = 0;
+            for (const modifier of mods) {
+                const bit = modifiers.indexOf(modifier);
+                if (bit >= 0) bits |= 1 << bit;
+            }
+
+            const span = trimmed(state.text, state.offsets, start, end);
+            if (span.end <= span.start) return;
+            spans.push([span.start, span.end, at, bits]);
+        };
+
+        for (const assignment of this.style.semantics) {
+            const selector = assignment.selector;
+
+            // `ref<Type>` styles the references which name a node of that type
+            const reference = /^ref\s*<\s*([^>]+)\s*>$/.exec(selector);
+            if (reference !== null) {
+                for (const node of state.nodes) {
+                    for (const value of Object.values(node.props ?? {})) {
+                        this.refs_of(value, (one) => push(one.start, one.end, assignment.type, assignment.modifiers));
+                    }
+                }
+                continue;
+            }
+
+            // `Type.prop` styles a prop of a node, and `Type` the node itself
+            const dot = selector.indexOf(".");
+            const kind = dot < 0 ? selector : selector.substring(0, dot);
+            const key = dot < 0 ? null : selector.substring(dot + 1);
+
+            for (const node of state.nodes) {
+                if (node.kind !== kind) continue;
+                if (key === null) {
+                    push(node.start, node.end, assignment.type, assignment.modifiers);
+                    continue;
+                }
+                const value = state.prop(node, key);
+                if (value === null) continue;
+                this.leaves_of(value, (start, end) => push(start, end, assignment.type, assignment.modifiers));
+            }
+        }
+
+        // a language which holds no ast is styled by the TextMate grammar of it alone
+        if (state.root === null) return new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
+
+        return new vscode.SemanticTokens(this.encode(spans, state.offsets), types.length.toString());
+    }
+
+    /** The references a value of a prop holds. */
+    private refs_of(value: Value, out: (ref: Ref) => void): void {
+        if (Array.isArray(value)) {
+            for (const one of value) this.refs_of(one, out);
+            return;
+        }
+        if (is_data(value)) {
+            if (value.kind === "ref") out(value);
+            return;
+        }
+        if (value !== null && typeof value === "object") {
+            for (const one of Object.values(value)) this.refs_of(one as Value, out);
+        }
+    }
+
+    /** The spans a value of a prop holds, as the text of the document reads them. */
+    private leaves_of(value: Value, out: (start: number, end: number) => void): void {
+        if (Array.isArray(value)) {
+            for (const one of value) this.leaves_of(one, out);
+            return;
+        }
+        if (value === null) return;
+        if (typeof value === "object") {
+            if (is_data(value)) {
+                out(value.start, value.end);
+                return;
+            }
+            if (is_node(value)) {
+                out(value.start, value.end);
+                return;
+            }
+            for (const one of Object.values(value)) this.leaves_of(one as Value, out);
+        }
+    }
+
+    /** The tokens of a document, as the editor reads them: relative, line by line. */
+    private encode(spans: number[][], offsets: Offsets): Uint32Array {
+        spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+        const out: number[] = [];
+        let line = 0;
+        let column = 0;
+        let last = -1;
+
+        for (const span of spans) {
+            // a token which starts before the one before it ends is part of that one
+            if (span[0] < last) continue;
+            last = span[1];
+
+            const at = offsets.line(span[0]);
+            const start = offsets.column(span[0]);
+            const length = offsets.toChar(span[1]) - offsets.toChar(span[0]);
+            if (length <= 0) continue;
+
+            out.push(at - line, at === line ? start - column : start, length, span[2], span[3]);
+            line = at;
+            column = start;
+        }
+
+        return new Uint32Array(out);
+    }
+
+    /**
+     * The node a reference under a position names. A reference is resolved by the style
+     * sheet, which says the type of the nodes it names, so a name is looked for among the
+     * nodes of that type, and the one nearest the reference is the one it names.
+     */
+    definition(document: vscode.TextDocument, position: vscode.Position): vscode.Location | null {
+        const state = this.state_of(document);
+        const at = state.offsets.byteOf(position);
+
+        for (const assignment of this.style.semantics) {
+            const reference = /^ref\s*<\s*([^>]+)\s*>$/.exec(assignment.selector);
+            if (reference === null) continue;
+
+            const target = reference[1].trim();
+            let found: Ref | null = null;
+
+            for (const node of state.nodes) {
+                for (const value of Object.values(node.props ?? {})) {
+                    this.refs_of(value, (one) => {
+                        if (found === null && one.start <= at && at <= one.end) found = one;
+                    });
+                }
+            }
+            if (found === null) continue;
+
+            const named = (found as Ref).text;
+            let nearest: Node | null = null;
+            for (const node of state.nodes) {
+                if (node.kind !== target || node.text !== named) continue;
+                if (nearest === null) nearest = node;
+                if (node.start <= at) nearest = node;
+            }
+            if (nearest === null) return null;
+
+            return new vscode.Location(document.uri, state.range(nearest.start, nearest.end));
+        }
+
+        return null;
+    }
+
+    dispose(): void {
+        this.module = null;
+        this.held = null;
+        this.loading = null;
+    }
+}
+
+/** The style sheet of a language, as the cli wrote it, or an empty one. */
+export function read_style(file: string): Style {
+    try {
+        const held = JSON.parse(fs.readFileSync(file, "utf8"));
+        return {
+            types: held.types ?? [],
+            modifiers: held.modifiers ?? [],
+            semantics: held.semantics ?? [],
+            regex: held.regex ?? []
+        };
+    } catch {
+        return { types: [], modifiers: [], semantics: [], regex: [] };
+    }
+}
+)TS";
+
+}

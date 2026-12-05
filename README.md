@@ -211,6 +211,7 @@ writes, or tests, or says what it was asked for.
 ```
 langmaker header <lang.peg> [lang.gsf] [-o <path>] [-e]
 langmaker wasm   <lang.peg> [lang.gsf] [-o <path>] [-e]
+langmaker vscode <path/.langmaker> [-o <path>]
 langmaker test   <lang.peg> [lang.gsf] <lang.lspec>
 langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 ```
@@ -218,7 +219,8 @@ langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 | Command | What it does |
 | --- | --- |
 | `header` | Writes the parser of a language as one header, which holds its tables, and the ast of its gsf when one is given. |
-| `wasm` | Writes the parser of a language as the module a wasm host reads, `<lang>.wasm.cpp`, and the typings of the ast it says of a document, `<lang>.ts`. |
+| `wasm` | Writes the parser of a language as the module a wasm host reads, `<lang>.wasm.cpp`, which includes `<lang>.h`, and the typings of the ast it says of a document, `<lang>.ts`. `-e` writes the header inside the module, so one file holds the language whole. |
+| `vscode` | Writes a VS Code extension for the languages a manifest lists, beside the manifest: the TextMate grammar of each notation, its style as semantic tokens, the modules which read them, and an inspector of their trees. |
 | `test` | Runs the tests of an lspec with the tables of the language, and says what they found of it. |
 | `parse` | Reads a text, and says the tree of it: the ast of the gsf, or the cst of a language which holds none. A text which is not one of the language answers with `-1`. |
 
@@ -228,8 +230,25 @@ reads, so `langmaker parse zoo.peg zoo.gsf catdog` says the ast of `catdog`, and
 `langmaker parse zoo.peg catdog` says the cst of it.
 
 What a command writes is written beside the peg of the language, and `-o, --output` says
-where that is: a folder, or the file itself. `-e, --embed` writes the core a parser reads
-inside of what it writes, so that what is written needs nothing beside it.
+where that is: a folder, or the file itself. `-e, --embed` writes what a parser reads inside of
+what it writes, so what is written needs nothing beside it: the core for `header`, and the
+header of the language for `wasm`.
+
+The `vscode` command reads the manifest of a project, which is a document of the
+[CFGT](langs/cfgt/cfgt.peg) notation: a language holds a `syntax`, and may hold a `semantics`
+and a `style`. Of it, the extension it writes holds a folder of sources, of which the `src/`
+and `wasm/` are not bundled:
+
+```
+vscode/
+    package.json      what the editor reads of the extension, and what it contributes
+    README.md         what it is, and how it is built
+    tsconfig.json     how its sources are compiled
+    src/              the sources of the extension, and the typings of each language
+    syntaxes/         the TextMate grammar of each language, and its configuration
+    style/            the style sheet of each language, as json
+    wasm/             the project which builds the module of each language
+```
 
 ## Notations
 

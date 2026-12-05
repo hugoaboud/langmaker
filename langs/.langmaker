@@ -4,8 +4,7 @@ author: Hugo Aboud
 
 languages:
 
-  PEG:
-    syntax: peg/peg.peg
-
   GSF:
     syntax: gsf/gsf.peg
+    semantics: gsf/gsf.gsf
+    styling: gsf/gsf.lss

@@ -403,6 +403,19 @@ namespace stx_transform {
 
 namespace smt_transform {
 
+    /** A group of a rule is named `rule_3` in a selector, and holds no rule of its own. */
+    inline bool split_group(const std::string& name, std::string& rule, uint16_t& index) {
+        const size_t at = name.rfind('_');
+        if (at == std::string::npos || at == 0 || at + 1 >= name.size()) return false;
+
+        const std::string digits = name.substr(at + 1);
+        if (digits.find_first_not_of("0123456789") != std::string::npos) return false;
+
+        rule = name.substr(0, at);
+        index = (uint16_t) std::stoul(digits);
+        return true;
+    }
+
     /**
         Step 7 and 8: the tables of the semantics of a language, out of the cst the parser
         of GSF read of the gsf of it. A prop of a rule is filled by the first transform of
@@ -496,9 +509,20 @@ namespace smt_transform {
             // a step of a name reads that rule, and the occurrence of it written after the name
             const CST::Node* named = find(*one, "named");
             const CST::Node* occurrence = named == nullptr ? nullptr : find(*named, "number");
+            const std::string name = named == nullptr ? "" : name_of(*named, input);
+
+            // `rule_3` is the group a rule writes as its fourth term, and no rule at all, as
+            // the compiler of a gsf read at runtime says it
+            std::string rule = {};
+            uint16_t group = 0;
+            if (split_group(name, rule, group)) {
+                steps.push_back({ .kind = semantics::Term::RULE, .rule = tables.name_of(rule), .index = group, .group = true });
+                continue;
+            }
+
             steps.push_back({
                 .kind = semantics::Term::RULE,
-                .rule = tables.name_of(named == nullptr ? "" : name_of(*named, input)),
+                .rule = tables.name_of(name),
                 .index = occurrence == nullptr ? (uint16_t) 0 : (uint16_t) std::stoul(occurrence->text(input))
             });
         }

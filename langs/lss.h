@@ -185,6 +185,19 @@ using namespace langmaker;
 
 namespace lss {
 
+    namespace {
+
+        /** The json of a value a prop holds: what it is, where it was read,
+            and the text of it. A reference says it is one, so a reader of the
+            json of a tree finds the node it names. */
+        inline std::string data_json(const char* kind, const uint32_t start, const uint32_t end, std::string text) {
+            std::ostringstream ss;
+            ss << "{\"kind\":\"" << kind << "\",\"start\":" << start;
+            ss << ",\"end\":" << end << ",\"text\":\"" << json_escape(text) << "\"}";
+            return ss.str();
+        }
+    }
+
     /** The base of every node of this ast. */
     struct Node : AST::node_t {
         virtual ~Node() = default;
@@ -391,7 +404,7 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "name" << "\":";
-            ss << '"' << json_escape(this->name.text(file)) << '"';
+            ss << data_json("text", this->name.start, this->name.end, this->name.text(file));
             ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
@@ -436,7 +449,7 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "name" << "\":";
-            ss << '"' << json_escape(this->name.text(file)) << '"';
+            ss << data_json("text", this->name.start, this->name.end, this->name.text(file));
             ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
@@ -481,7 +494,7 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "scope" << "\":";
-            ss << '"' << json_escape(this->scope.text(file)) << '"';
+            ss << data_json("text", this->scope.start, this->scope.end, this->scope.text(file));
             ss << "," << "\"" << "params" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->params.size(); i++) {
@@ -530,9 +543,9 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "key" << "\":";
-            ss << '"' << json_escape(this->key.text(file)) << '"';
+            ss << data_json("text", this->key.start, this->key.end, this->key.text(file));
             ss << "," << "\"" << "value" << "\":";
-            ss << '"' << json_escape(this->value.text(file)) << '"';
+            ss << data_json("text", this->value.start, this->value.end, this->value.text(file));
             ss << '}';
             ss << '}';
             return ss.str();
@@ -574,9 +587,9 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "key" << "\":";
-            ss << '"' << json_escape(this->key.text(file)) << '"';
+            ss << data_json("text", this->key.start, this->key.end, this->key.text(file));
             ss << "," << "\"" << "value" << "\":";
-            ss << '"' << json_escape(this->value.text(file)) << '"';
+            ss << data_json("text", this->value.start, this->value.end, this->value.text(file));
             ss << '}';
             ss << '}';
             return ss.str();
@@ -621,14 +634,14 @@ namespace lss {
             ss << ",\"text\":\"" << json_escape(AST::node_t::text(file)) << '"';
             ss << ",\"props\":{";
             ss << "" << "\"" << "key" << "\":";
-            ss << '"' << json_escape(this->key.text(file)) << '"';
+            ss << data_json("text", this->key.start, this->key.end, this->key.text(file));
             ss << "," << "\"" << "type" << "\":";
-            ss << '"' << json_escape(this->type.text(file)) << '"';
+            ss << data_json("ref", this->type.start, this->type.end, this->type.text(file));
             ss << "," << "\"" << "modifiers" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->modifiers.size(); i++) {
                 if (i > 0) ss << ',';
-                ss << '"' << json_escape(this->modifiers[i].text(file)) << '"';
+                ss << data_json("ref", this->modifiers[i].start, this->modifiers[i].end, this->modifiers[i].text(file));
             }
             ss << ']';
             ss << '}';
@@ -782,7 +795,7 @@ namespace lss {
             {
                 bool filled = false;
                 Nodes found = { &cst };
-                found = by_rule(found, "grammar_0", 0);
+                found = by_group(found, "grammar", 0);
                 for (const auto* one : found) {
                     Node* node = build_Declaration(*one, input);
                     if (node == nullptr) continue;

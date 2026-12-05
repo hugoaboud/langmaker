@@ -1,0 +1,263 @@
+#pragma once
+#include "lib.h"
+
+#include <filesystem>
+#include <string>
+
+using namespace cli_case;
+
+namespace cli_vscode_case {
+
+    /** The manifest of the example: one language, which holds a syntax and a semantics. */
+    const char* const MANIFEST = R"MANIFEST(name: Zoo
+version: 0.2.0
+author: Hugo Aboud
+
+languages:
+
+  Zoo:
+    syntax: {{PEG}}
+    semantics: {{GSF}}
+)MANIFEST";
+
+    /** The style sheet of the cases: a type of a node, a modifier, and a pattern of text. */
+    const char* const STYLE = R"STYLE(#keyword {
+  color: #c678dd
+}
+
+@declaration {
+  bold: true
+}
+
+regex {
+  "//.*": keyword
+}
+
+semantics {
+  Animal: keyword [declaration]
+}
+)STYLE";
+
+    /** The manifest of a language of syntax only: a language may hold no semantics. */
+    const char* const ONLY_SYNTAX = R"MANIFEST(name: Zoo
+languages:
+
+  Zoo:
+    syntax: {{PEG}}
+)MANIFEST";
+}
+
+using namespace cli_vscode_case;
+
+/** A manifest written where the cases live, with the paths of the example read into it. */
+static std::string manifest_of(const std::string& name, const std::string& text) {
+    std::string held = text;
+
+    // a manifest holds the notations it names, and only those
+    const size_t peg = held.find("{{PEG}}");
+    if (peg != std::string::npos) held = held.replace(peg, 7, example("zoo.peg"));
+
+    const size_t gsf = held.find("{{GSF}}");
+    if (gsf != std::string::npos) held = held.replace(gsf, 7, example("zoo.gsf"));
+
+    return written(name, held);
+}
+
+/** The text of a file of an extension the cases wrote, or nothing. */
+static std::string file_of(const std::string& folder, const std::string& path) {
+    return load((std::filesystem::path(folder) / path).string());
+}
+
+qb_suite(cli_vscode, "cli > vscode", {
+
+    qb_describe("The extension of a project", {
+
+        qb_test("the extension of a manifest is written where it is asked for", {
+            const std::string folder = folder_of("plain");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("plain.langmaker", MANIFEST)) + " -o " + quote(folder));
+
+            qb_assert(run.code == 0)
+            qb_assert(run.err.empty())
+            qb_assert(says(run.out, folder))
+
+            // what the editor reads of the extension, and what the build of it reads
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "package.json"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "README.md"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "tsconfig.json"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / ".vscodeignore"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "extension.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "language.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "inspector.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "offsets.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "config.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "zoo.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "CMakeLists.txt"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "zoo.h"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "zoo.wasm.cpp"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "scripts" / "wasm.js"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "syntaxes" / "zoo.tmLanguage.json"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "style" / "zoo.lss.json"))
+        })
+
+        qb_test("the manifest of the extension is the one of its languages", {
+            const std::string folder = folder_of("declared");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("declared.langmaker", MANIFEST)) + " -o " + quote(folder));
+            qb_assert(run.code == 0)
+
+            const std::string package = file_of(folder, "package.json");
+            qb_assert(says(package, "\"name\": \"zoo\""))
+            qb_assert(says(package, "\"version\": \"0.2.0\""))
+            qb_assert(says(package, "\"displayName\": \"Zoo\""))
+            // the editor activates the extension for a document of one of its languages
+            qb_assert(says(package, "\"onLanguage:zoo\""))
+            qb_assert(says(package, "\"scopeName\": \"source.zoo\""))
+            qb_assert(says(package, "./syntaxes/zoo.tmLanguage.json"))
+            // the two commands of the extension, which the palette offers
+            qb_assert(says(package, "\"command\": \"zoo.inspect\""))
+            qb_assert(says(package, "\"command\": \"zoo.restart\""))
+            qb_assert(says(package, "editorLangId =~ /^(zoo)$/"))
+        })
+
+        qb_test("the language of the extension is read by the module of it", {
+            const std::string folder = (scratch() / "declared").string();
+            const std::string config = file_of(folder, "src/config.ts");
+
+            qb_assert(says(config, "id: \"zoo\""))
+            qb_assert(says(config, "wasm: \"zoo.mjs\""))
+            qb_assert(says(config, "style: \"style/zoo.lss.json\""))
+            // a language of a gsf holds an ast, and the module of it says that ast
+            qb_assert(says(config, "ast: true"))
+
+            const std::string module = file_of(folder, "wasm/zoo.wasm.cpp");
+            qb_assert(says(module, "#include \"zoo.h\""))
+            qb_assert(says(module, "langmaker_parse"))
+            qb_assert(says(module, "langmaker_alloc"))
+            qb_assert(says(module, "langmaker_free"))
+        })
+
+        qb_test("a language with no gsf is written as the syntax of it only", {
+            const std::string folder = folder_of("syntax");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("syntax.langmaker", ONLY_SYNTAX)) + " -o " + quote(folder));
+
+            qb_assert(run.code == 0)
+
+            const std::string config = file_of(folder, "src/config.ts");
+            qb_assert(says(config, "ast: false"))
+
+            const std::string typings = file_of(folder, "src/zoo.ts");
+            qb_assert(says(typings, "export interface CstNode"))
+            qb_assert(says(typings, "export interface Animal") == false)
+        })
+
+        qb_test("the extension is written beside the manifest by default", {
+            const std::string manifest = manifest_of("beside/.langmaker", ONLY_SYNTAX);
+            const Run run = checked(command() + " vscode " + quote(manifest));
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "vscode"))
+            qb_assert(std::filesystem::exists(scratch() / "beside" / "vscode" / "package.json"))
+        })
+
+        qb_test("the module of a language is built by the project of the extension", {
+            const std::string folder = (scratch() / "declared").string();
+            const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
+
+            // the project is a CMake one, built with Emscripten into the folder the
+            // extension reads its modules from
+            qb_assert(says(cmake, "if(NOT EMSCRIPTEN)"))
+            qb_assert(says(cmake, "add_executable(${LANGUAGE} ${LANGUAGE}.wasm.cpp)"))
+            qb_assert(says(cmake, "    zoo"))
+            qb_assert(says(cmake, "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_free'"))
+            qb_assert(says(cmake, "RUNTIME_OUTPUT_DIRECTORY \"${EXTENSION}/dist\""))
+
+            // what the build reads is not bundled: the module it wrote is
+            const std::string ignore = file_of(folder, ".vscodeignore");
+            qb_assert(says(ignore, "wasm/**"))
+            qb_assert(says(ignore, "src/**"))
+        })
+    })
+
+    qb_describe("The style of a language", {
+
+        qb_test("the style sheet of a language is read into the manifest of the extension", {
+            const std::string folder = folder_of("styled");
+
+            const std::string text =
+                std::string("name: Zoo\nversion: 0.2.0\nauthor: Hugo Aboud\n\nlanguages:\n\n  Zoo:\n")
+                + "    syntax: " + example("zoo.peg") + "\n"
+                + "    semantics: " + example("zoo.gsf") + "\n"
+                + "    style: " + written("zoo.lss", STYLE) + "\n";
+
+            const Run run = checked(command() + " vscode " + quote(written("styled.langmaker", text)) + " -o " + quote(folder));
+            qb_assert(run.code == 0)
+
+            const std::string package = file_of(folder, "package.json");
+            // a type of the style sheet is a type of the tokens of the editor, and a
+            // modifier of it is a modifier of them
+            qb_assert(says(package, "\"id\": \"keyword\""))
+            qb_assert(says(package, "\"id\": \"declaration\""))
+            qb_assert(says(package, "editor.semanticHighlighting.enabled"))
+            qb_assert(says(package, "{\"scope\": \"langmaker.keyword\", \"settings\": {\"foreground\": \"#c678dd\"}}"))
+            // a type of the `semantics` block draws the nodes the style sheet assigns it to
+            qb_assert(says(package, "\"keyword.declaration\": {\"foreground\": \"#c678dd\", \"fontStyle\": \"bold\"}"))
+
+            // the patterns of the `regex` block are the grammar of the text of the language
+            const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
+            qb_assert(says(grammar, "\"match\": \"//.*\""))
+            qb_assert(says(grammar, "\"name\": \"langmaker.keyword\""))
+
+            // the `semantics` block styles the nodes of the ast, through the parser of it
+            const std::string style = file_of(folder, "style/zoo.lss.json");
+            qb_assert(says(style, "\"name\": \"keyword\""))
+            qb_assert(says(style, "\"selector\": \"Animal\""))
+            qb_assert(says(style, "\"type\": \"keyword\""))
+            qb_assert(says(style, "\"modifiers\": [\"declaration\"]"))
+        })
+
+        qb_test("a language with no style sheet is styled by its grammar alone", {
+            const std::string folder = (scratch() / "plain").string();
+            const std::string style = file_of(folder, "style/zoo.lss.json");
+
+            qb_assert(says(style, "\"types\": ["))
+            qb_assert(says(style, "\"keyword\"") == false)
+
+            const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
+            qb_assert(says(grammar, "\"patterns\": ["))
+            qb_assert(says(grammar, "\"match\"") == false)
+        })
+    })
+
+    qb_describe("A manifest which is not one", {
+
+        qb_test("a manifest of no language is refused", {
+            const std::string path = written("empty.langmaker", "name: Nothing\n");
+
+            const Run run = checked(command() + " vscode " + quote(path));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "names no language"))
+        })
+
+        qb_test("a language of no syntax is refused", {
+            const std::string path = written("nosyntax.langmaker", "name: Zoo\nlanguages:\n\n  Zoo:\n    semantics: " + example("zoo.gsf") + "\n");
+
+            const Run run = checked(command() + " vscode " + quote(path));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "holds no syntax"))
+        })
+
+        qb_test("a manifest which is not one is refused", {
+            const std::string path = written("broken.langmaker", "name\n");
+
+            const Run run = checked(command() + " vscode " + quote(path));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "is not a manifest a project is read of"))
+        })
+
+        qb_test("a file which is not there is refused", {
+            const Run run = checked(command() + " vscode " + quote((scratch() / "nowhere.langmaker").string()));
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "cannot read"))
+        })
+    })
+})

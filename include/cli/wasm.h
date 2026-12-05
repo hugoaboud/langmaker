@@ -4,6 +4,12 @@
 
 namespace langmaker::cli {
 
+    /** The text of a module: the parser of a language, and what a host calls of it. */
+    std::string module_of(const std::string& name, const std::string& parser, const std::string& root, const bool ast, const bool embed);
+
+    /** The typings of what a module says of a document: the tree, and how to call it. */
+    std::string typings_of(const std::string& name, const semantics::Grammar& grammar, const std::string& root, const bool ast);
+
     /** `langmaker wasm <peg> [gsf] [-o <path>] [-e]`: the parser of a language, written out
         as the source of a wasm module, and as the typings of the ast it says. */
     int run_wasm(const Args& args);

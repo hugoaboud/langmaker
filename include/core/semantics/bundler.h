@@ -60,6 +60,22 @@ namespace langmaker::semantics {
                 return transform == nullptr || transform->kind != Transform::RULE;
             }
 
+            /** Whether a prop holds a reference: a text which names a node of the ast. */
+            bool ref(const Prop& prop) const {
+                const Transform* transform = this->first(prop);
+                return transform != nullptr && transform->kind == Transform::REF;
+            }
+
+            /**
+                The code of the json of a value a prop holds: what it is, where it was read,
+                and the text of it. A reference says it is one, so a reader of the json finds
+                the node it names, as an editor does.
+            */
+            std::string value_json(const std::string& data, const Prop& prop) const {
+                const std::string kind = this->ref(prop) ? "ref" : "text";
+                return "ss << data_json(\"" + kind + "\", " + data + ".start, " + data + ".end, " + data + ".text(file))";
+            }
+
             /** The first transform of a prop, when it names the branch the cst node is of. */
             const Transform* choice_of(const Prop& prop) const {
                 const Transform* transform = this->first(prop);
@@ -119,6 +135,18 @@ namespace langmaker::semantics {
             // The nodes of the ast
 
             void base() {
+                // the json of a value a prop holds, written once for every prop of every rule
+                out << "    namespace {\n\n";
+                out << "        /** The json of a value a prop holds: what it is, where it was read,\n";
+                out << "            and the text of it. A reference says it is one, so a reader of the\n";
+                out << "            json of a tree finds the node it names. */\n";
+                out << "        inline std::string data_json(const char* kind, const uint32_t start, const uint32_t end, std::string text) {\n";
+                out << "            std::ostringstream ss;\n";
+                out << "            ss << \"{\\\"kind\\\":\\\"\" << kind << \"\\\",\\\"start\\\":\" << start;\n";
+                out << "            ss << \",\\\"end\\\":\" << end << \",\\\"text\\\":\\\"\" << json_escape(text) << \"\\\"}\";\n";
+                out << "            return ss.str();\n";
+                out << "        }\n";
+                out << "    }\n\n";
                 out << "    /** The base of every node of this ast. */\n";
                 out << "    struct Node : AST::node_t {\n";
                 out << "        virtual ~Node() = default;\n";
@@ -262,15 +290,15 @@ namespace langmaker::semantics {
                 out << "            ss << \"{\\\"kind\\\":\\\"\" << " << quoted(rule.name) << " << '\"';\n";
                 out << "            ss << \",\\\"start\\\":\" << this->start << \",\\\"end\\\":\" << this->end;\n";
                 out << "            ss << \",\\\"text\\\":\\\"\" << json_escape(AST::node_t::text(file)) << '\"';\n";
-                if (rule.to > rule.from) {
-                    out << "            ss << \",\\\"props\\\":{\";\n";
-                    bool first = true;
-                    for (uint32_t at = rule.from; at < rule.to; at++) {
-                        this->json(rule.name, this->grammar.props[at], first);
-                        first = false;
-                    }
-                    out << "            ss << '}';\n";
+                // a node always says the props it holds, so a reader of a tree tells a node
+                // from the value of a prop, which holds a text or a reference and no props
+                out << "            ss << \",\\\"props\\\":{\";\n";
+                bool first = true;
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    this->json(rule.name, this->grammar.props[at], first);
+                    first = false;
                 }
+                out << "            ss << '}';\n";
                 out << "            ss << '}';\n";
                 out << "            return ss.str();\n";
                 out << "        }\n";
@@ -338,7 +366,7 @@ namespace langmaker::semantics {
                         out << "            ss << '[';\n";
                         out << "            for (size_t i = 0; i < this->" << prop.key << ".size(); i++) {\n";
                         out << "                if (i > 0) ss << ',';\n";
-                        out << "                ss << '\"' << json_escape(this->" << prop.key << "[i].text(file)) << '\"';\n";
+                        out << "                " << this->value_json(std::string("this->") + prop.key + "[i]", prop) << ";\n";
                         out << "            }\n";
                         out << "            ss << ']';\n";
                     }
@@ -348,7 +376,7 @@ namespace langmaker::semantics {
                         out << "            for (const auto& it : this->" << prop.key << ") {\n";
                         out << "                ss << (entry ? \"\" : \",\") << '\"' << json_escape(it.first) << \"\\\":\";\n";
                         out << "                entry = false;\n";
-                        out << "                ss << '\"' << json_escape(it.second.text(file)) << '\"';\n";
+                        out << "                " << this->value_json("it.second", prop) << ";\n";
                         out << "            }\n";
                         out << "            ss << '}';\n";
                     }
@@ -356,7 +384,7 @@ namespace langmaker::semantics {
                 }
 
                 if (this->value(prop)) {
-                    out << "            ss << '\"' << json_escape(this->" << prop.key << ".text(file)) << '\"';\n";
+                    out << "            " << this->value_json(std::string("this->") + prop.key, prop) << ";\n";
                     return;
                 }
                 if (prop.cardinality == Prop::SINGLE) {

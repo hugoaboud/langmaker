@@ -13,6 +13,7 @@
 
 #include "cli/header.h"
 #include "cli/parse.h"
+#include "cli/vscode.h"
 #include "cli/test.h"
 #include "cli/wasm.h"
 
@@ -25,6 +26,7 @@ namespace {
     const Command* const commands[] = {
         &header_command,
         &wasm_command,
+        &vscode_command,
         &test_command,
         &parse_command
     };

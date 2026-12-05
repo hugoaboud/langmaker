@@ -1,70 +1,25 @@
 #pragma once
 
-#include "errors.h"
+#include "cli/command.h"
 
-#include <string>
-#include <utility>
-#include <vector>
-#include "styling/writer.h"
+namespace langmaker::cli {
 
-namespace vscode {
+    /** `langmaker vscode <path/.langmaker>`: a VS Code extension for the languages a manifest
+        lists, written beside the peg of each of them. */
+    int run_vscode(const Args& args);
 
-    struct File {
-        const std::string path;
-        const std::string content;
+    /** What the cli says of the command. */
+    inline const Command vscode_command = {
+        "vscode",
+        "langmaker vscode <path/.langmaker> [-o <path>]",
+        "Write a VS Code extension for the languages of a manifest.\n"
+        "        The extension reads each language with the parser langmaker compiles of it,\n"
+        "        as a wasm module, and styles it with its `.lss` sheet: it holds the grammar\n"
+        "        of the notation, the semantic tokens of the style, the errors of a document,\n"
+        "        and an inspector of its trees.\n"
+        "        -o, --output <path>   where the extension is written, in the folder of the\n"
+        "                             language it is written for by default",
+        1,
+        run_vscode
     };
-
-    typedef std::vector<File> Files;
-
-    struct Language {
-        /** Language id: prefixes the style, wasm and syntax files of the language. */
-        const std::string name;
-        /** Display name; the capitalized id when empty. */
-        const std::string display = "";
-        /** File extensions of the language, e.g. {".lss"}. */
-        const std::vector<std::string> extensions = {};
-        /** A wasm parser is shipped with the extension, enabling diagnostics and hover. */
-        const bool parser = true;
-        /** The wasm module exports an AST, enabling semantic tokens and AST errors. */
-        const bool ast = true;
-        /** Style sheet of the language. */
-        const lss::Schema style = {};
-        /** JSON form of the style sheet, shipped with the extension; empty for none. */
-        const std::string style_json = "";
-        /**
-            TextMate grammar of the language, derived from the `regex` assignments
-            of its style sheet. Empty means the language has no patterns.
-        */
-        const std::string grammar = "";
-    };
-
-    struct Extension {
-        /** Extension id, e.g. "mylang". */
-        const std::string name;
-        /** Extension display name; the capitalized id when empty. */
-        const std::string display = "";
-        /** Publisher, e.g. the author of the project; the extension id when empty. */
-        const std::string publisher = "";
-        /** Version of the extension, e.g. "1.0.0". */
-        const std::string version = "";
-        /** Contents of the README shipped with the extension; nothing when empty. */
-        const std::string readme = "";
-        /** Languages the extension supports. */
-        const std::vector<Language> languages = {};
-    };
-
-    struct res_t {
-        typedef err::Code Code;
-        const Code code;
-        const Files files;
-    };
-
-    const std::string extension_id(const std::string& langname);
-
-    /** Extension with one or more languages. */
-    res_t write_extension(const Extension& extension);
-
-    /** Single-language extension, as written by the language bundler. */
-    res_t write_extension(const std::string& langname, const lss::Schema& style, const std::string& grammar, const std::string& style_json = "");
-
 }

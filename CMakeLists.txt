@@ -71,6 +71,7 @@ add_executable(langmaker
     src/cli/main.cpp
     src/cli/header.cpp
     src/cli/wasm.cpp
+    src/cli/vscode.cpp
     src/cli/test.cpp
     src/cli/parse.cpp
     ${CMAKE_BINARY_DIR}/assets.cpp
@@ -79,6 +80,7 @@ add_executable(langmaker
 target_include_directories(langmaker
     PRIVATE ${PROJECT_SOURCE_DIR}/include
     PRIVATE ${PROJECT_SOURCE_DIR}/langs
+    PRIVATE ${PROJECT_SOURCE_DIR}/src
 )
 
 add_dependencies(langmaker langmaker_header lang_headers)

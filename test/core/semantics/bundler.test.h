@@ -394,7 +394,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "ss << \"{\\\"kind\\\":\\\"\" << \"Word\" << '\"';"))
                 // the key of a prop is quoted on both of its sides, as json says one
                 qb_assert(holds(code, "ss << \"\" << \"\\\"\" << \"text\" << \"\\\":\";"))
-                qb_assert(holds(code, "ss << '\"' << json_escape(this->text.text(file)) << '\"';"))
+                qb_assert(holds(code, "ss << data_json(\"text\", this->text.start, this->text.end, this->text.text(file));"))
                 qb_assert(holds(code, "ss << (this->word == nullptr ? \"null\" : this->word->to_json(file));"))
                 qb_assert(holds(code, "ss << (this->words[i] == nullptr ? \"null\" : this->words[i]->to_json(file));"))
             })

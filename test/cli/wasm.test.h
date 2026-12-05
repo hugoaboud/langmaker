@@ -1,5 +1,5 @@
 #pragma once
-#include "harness.h"
+#include "lib.h"
 
 #include <filesystem>
 #include <string>
@@ -18,9 +18,11 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(run.out, "zoo.wasm.cpp"))
             qb_assert(says(run.out, "zoo.ts"))
 
-            // the module holds the parser of the language, and what a host calls of it
+            // the module reads the header of the language, and holds what a host calls of it
             const std::string module = load((scratch() / "plain" / "zoo.wasm.cpp").string());
-            qb_assert(says(module, "namespace zoo {"))
+            qb_assert(says(module, "#include \"zoo.h\""))
+            qb_assert(says(module, "namespace zoo {") == false)
+            qb_assert(load((scratch() / "plain" / "zoo.h").string()).empty() == false)
             qb_assert(says(module, "langmaker_alloc"))
             qb_assert(says(module, "langmaker_parse"))
             qb_assert(says(module, "langmaker_free"))
@@ -34,7 +36,7 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(typings, "export interface Zoo {"))
             qb_assert(says(typings, "animals: Animal[];"))
             qb_assert(says(typings, "export interface Animal {"))
-            qb_assert(says(typings, "type: string;"))
+            qb_assert(says(typings, "type: Text;"))
             qb_assert(says(typings, "ast: Zoo"))
         })
 
@@ -48,8 +50,8 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(run.code == 0)
             qb_assert(says(run.out, "\"ok\":true"))
             qb_assert(says(run.out, "\"animals\":["))
-            qb_assert(says(run.out, "\"type\":\"cat\""))
-            qb_assert(says(run.out, "\"type\":\"dog\""))
+            // a value says where it was read, so a token of it is a span of the document
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
         })
 
         qb_test("the module says what it could not read of a document", {

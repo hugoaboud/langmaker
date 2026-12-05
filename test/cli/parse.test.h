@@ -1,5 +1,5 @@
 #pragma once
-#include "harness.h"
+#include "lib.h"
 
 #include <string>
 
@@ -28,7 +28,8 @@ qb_suite(cli_parse, "cli > parse", {
             qb_assert(run.code == 0)
             qb_assert(says(run.out, "{\"kind\":"))
             qb_assert(says(run.out, "\"animals\":["))
-            qb_assert(says(run.out, "\"type\":\"cat\""))
+            // a value says what it is, where it was read, and the text of it
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
         })
 
         qb_test("says the cst of a language which holds no gsf", {

@@ -1,6 +1,6 @@
 #pragma once
 #include "cli/test.h"
-#include "harness.h"
+#include "lib.h"
 
 #include <string>
 

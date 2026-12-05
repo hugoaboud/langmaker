@@ -14,10 +14,8 @@
 
 namespace langmaker::cli {
 
-    namespace {
-
         /** The text of a module: the parser of the language, and what a host calls of it. */
-        std::string module_of(const std::string& name, const std::string& parser, const std::string& root, const bool ast) {
+    std::string module_of(const std::string& name, const std::string& parser, const std::string& root, const bool ast, const bool embed) {
             std::ostringstream out;
 
             out << "// " << name << ": the parser of a language, as the wasm module of it, written by"
@@ -29,8 +27,12 @@ namespace langmaker::cli {
                 << "// as json, or what the parser could not read of it. `langmaker_free` gives the\n"
                 << "// memory of an answer back, and one document is read at a time.\n\n";
 
-            // the parser of the language is the header of it, which holds the tables of it
-            out << parser << "\n\n";
+            // the parser of the language is the header of it, which the module reads, or holds
+            if (embed) {
+                out << parser << "\n\n";
+            } else {
+                out << "// the parser of the language, as the header of it\n#include \"" << name << ".h\"\n\n";
+            }
 
             out << R"(#include <string>
 #include <vector>
@@ -129,6 +131,8 @@ LANGMAKER_EXPORT void langmaker_free() {
                 switch (transform.kind) {
                     case semantics::Transform::TEXT_OF:
                     case semantics::Transform::VALUE_OF:
+                        // a value says what it is, where it was read, and the text of it
+                        return "Text";
                     case semantics::Transform::CHOICE:
                         return "string";
                     case semantics::Transform::EXISTS:
@@ -139,9 +143,8 @@ LANGMAKER_EXPORT void langmaker_free() {
                         if (transform.name_from < transform.name_to) return grammar.names[transform.name_from];
                         break;
                     case semantics::Transform::REF:
-                        // a reference points at the node it resolved to, which is named
-                        if (transform.name_from < transform.name_to) return grammar.names[transform.name_from];
-                        break;
+                        // a reference names a node of the ast, and says the text of the name
+                        return "Ref";
                 }
             }
             return "unknown";
@@ -149,7 +152,7 @@ LANGMAKER_EXPORT void langmaker_free() {
 
         /** The text of the typings of an ast: a type to each rule of it, as the module of the
             language says it, and what a host calls of the module. */
-        std::string typings_of(const std::string& name, const semantics::Grammar& grammar, const std::string& root, const bool ast) {
+    std::string typings_of(const std::string& name, const semantics::Grammar& grammar, const std::string& root, const bool ast) {
             std::ostringstream out;
 
             out << "// " << name << ": the tree a document of the language is read as, written by"
@@ -193,6 +196,23 @@ LANGMAKER_EXPORT void langmaker_free() {
                 }
             }
 
+            if (ast) {
+                out << "\n/** A value a prop holds: what it is, where it was read, and the text of it. */\n"
+                    << "export interface Text {\n"
+                    << "    kind: \"text\";\n"
+                    << "    start: number;\n"
+                    << "    end: number;\n"
+                    << "    text: string;\n"
+                    << "}\n\n"
+                    << "/** A reference: the name of a node of the ast, and the text of it. */\n"
+                    << "export interface Ref {\n"
+                    << "    kind: \"ref\";\n"
+                    << "    start: number;\n"
+                    << "    end: number;\n"
+                    << "    text: string;\n"
+                    << "}\n";
+            }
+
             // what a host calls of the module, and what it reads of an answer
             out << "\nexport interface Error {\n"
                 << "    code: string;\n"
@@ -229,7 +249,6 @@ LANGMAKER_EXPORT void langmaker_free() {
 
             return out.str();
         }
-    }
 
     int run_wasm(const Args& args) {
         if (args.words.size() != 1) {
@@ -243,10 +262,11 @@ LANGMAKER_EXPORT void langmaker_free() {
         const Read language = read_language(peg_path, args.gsf);
         if (!language.ok()) return fail(language.error, language.errors);
 
-        // the parser of the language, which the module holds as one header
+        // the parser of the language, as the header the module includes, and the core it
+        // reads inside of it, so that what is written reads what it is written with
         const bundler::res_t written = language.semantics != nullptr
-            ? bundler::bundle(name, *language.syntax, *language.semantics, args.embed)
-            : bundler::bundle(name, *language.syntax, args.embed);
+            ? bundler::bundle(name, *language.syntax, *language.semantics, true)
+            : bundler::bundle(name, *language.syntax, true);
         if (!written.ok) return fail("the parser of " + name + " was not written", written.errors);
 
         const bool ast = language.semantics != nullptr;
@@ -256,15 +276,21 @@ LANGMAKER_EXPORT void langmaker_free() {
         if (ast && root.empty()) return fail(args.gsf + " names no root rule, so no module of it is written");
 
         // the module a wasm host reads, and the typings of what it says
-        const std::string module = module_of(name, written.parser, root, ast);
+        const std::string module = module_of(name, written.parser, root, ast, args.embed);
         const std::string typings = typings_of(name, grammar, root, ast);
 
         const std::string folder = folder_of(args, peg_path);
+        const std::string header_path = (std::filesystem::path(folder) / (name + ".h")).string();
         const std::string module_path = (std::filesystem::path(folder) / (name + ".wasm.cpp")).string();
         const std::string typings_path = names_file(args.output)
             ? args.output
             : (std::filesystem::path(folder) / (name + ".ts")).string();
 
+        // a module reads the header of its language, unless it is asked to hold it
+        if (!args.embed) {
+            if (!save(header_path, written.parser)) return fail("cannot write " + header_path);
+            std::cout << header_path << std::endl;
+        }
         if (!save(module_path, module)) return fail("cannot write " + module_path);
         if (!save(typings_path, typings)) return fail("cannot write " + typings_path);
 

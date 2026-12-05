@@ -44,6 +44,14 @@ namespace langmaker::AST {
         }
     };
 
+    /** The json of a value a prop holds: what it is, where it was read, and the text of it. */
+    inline std::string data_json(const char* kind, const uint32_t start, const uint32_t end, std::string text) {
+        std::ostringstream ss;
+        ss << "{\"kind\":\"" << kind << "\",\"start\":" << start;
+        ss << ",\"end\":" << end << ",\"text\":\"" << json_escape(text) << "\"}";
+        return ss.str();
+    }
+
     /** A node of the ast, before a semantics schema says what it holds. */
     struct node_t {
         // The node start and end position on file
@@ -208,7 +216,9 @@ namespace langmaker::AST {
                 }
                 ss << ']';
             }
-            if (this->props.size() > 0) {
+            {
+                // a node always says the props it holds, so a reader of a tree tells a node
+                // from the value of a prop, which holds a text or a reference and no props
                 ss << ",\"props\":{";
                 bool first = true;
                 for (const auto& [key, prop] : this->props) {
@@ -220,7 +230,8 @@ namespace langmaker::AST {
                         case Prop::DATA:
                             switch (prop.value.data.kind) {
                                 case Data::STRING:
-                                    ss << '"' << json_escape(prop.value.data.text(file)) << '"';
+                                    // a reference says it is one, so a reader finds what it names
+                                    ss << data_json("text", prop.value.data.start, prop.value.data.end, prop.value.data.text(file));
                                     break;
                                 case Data::NUMBER: ss << prop.value.data.value.number; break;
                                 case Data::BOOLEAN: ss << (prop.value.data.value.boolean ? "true" : "false"); break;
