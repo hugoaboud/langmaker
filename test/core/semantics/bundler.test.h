@@ -398,6 +398,28 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "ss << (this->words[i] == nullptr ? \"null\" : this->words[i]->to_json(file));"))
             })
 
+            qb_test("a tree of nodes is destroyed at its root", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                // a node of an ast owns what it holds, so a tree is destroyed at its root
+                qb_assert(holds(code, "void destroy() const override;"))
+                qb_assert(holds(code, "inline void Word::destroy() const {"))
+                // a node destroys what it holds, and is not destroyed with it
+                qb_assert(holds(code, "if (this->word != nullptr) this->word->destroy();"))
+                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) it->destroy();"))
+                qb_assert(holds(code, "for (const auto& it : this->entries) if (it.second != nullptr) it.second->destroy();"))
+                qb_assert(holds(code, "delete this;"))
+                // nothing else frees a node of the ast: the root of a tree does
+                qb_assert(holds(code, "inline void free(") == false)
+            })
+
             qb_test("what a node holds is collected as its own", {
                 Schema schema;
                 schema.selector({ step("word") });

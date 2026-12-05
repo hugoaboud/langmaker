@@ -150,13 +150,20 @@ namespace {
         if (peg_text.empty()) return fail("cannot read " + peg_path);
 
         const syntax::res_t read_peg = peg::parse(peg_text);
-        if (!read_peg.ok || read_peg.cst == nullptr) return fail(peg_path + " is not a peg a parser is written of", read_peg.errors);
-        // the ast of a document is kept until the process ends: the nodes of one free none
-        // of the nodes it holds
+        if (!read_peg.ok || read_peg.cst == nullptr) {
+            // a text which is not a peg was read as far as it could be, and that is the
+            // caller's to free
+            delete read_peg.cst;
+            return fail(peg_path + " is not a peg a parser is written of", read_peg.errors);
+        }
+
         const peg::Grammar* peg_ast = peg::build(*read_peg.cst, peg_text);
         delete read_peg.cst;
 
+        // the tree of an ast is destroyed at its root, which owns the nodes below it
         const syntax::Compiled syntax = syntax::compile(*peg_ast, peg_text);
+        peg_ast->destroy();
+
         if (!syntax.ok) return fail(peg_path + " is not a peg a parser is written of");
 
         // the gsf of the language, as the parser of GSF reads it, and the ast of it
@@ -167,11 +174,17 @@ namespace {
             if (gsf_text.empty()) return fail("cannot read " + gsf_path);
 
             const syntax::res_t read_gsf = gsf::parse(gsf_text);
-            if (!read_gsf.ok || read_gsf.cst == nullptr) return fail(gsf_path + " is not a gsf a parser is written of", read_gsf.errors);
+            if (!read_gsf.ok || read_gsf.cst == nullptr) {
+                delete read_gsf.cst;
+                return fail(gsf_path + " is not a gsf a parser is written of", read_gsf.errors);
+            }
+
             const gsf::Grammar* gsf_ast = gsf::build(*read_gsf.cst, gsf_text);
             delete read_gsf.cst;
 
+            // the ast of the gsf is read as the tables of it, which hold nothing of it
             semantics.emplace(*gsf_ast, gsf_text);
+            gsf_ast->destroy();
         }
 
         // the parser of the language, as one header

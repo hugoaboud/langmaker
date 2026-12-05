@@ -126,6 +126,7 @@ namespace langmaker::semantics {
                 out << "        virtual void collect_errors(std::vector<err::AST::Error>& out) const = 0;\n";
                 out << "        virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;\n";
                 out << "        virtual std::string to_json(std::string file) const = 0;\n";
+                out << "        virtual void destroy() const = 0;\n";
                 out << "    };\n\n";
             }
 
@@ -189,12 +190,39 @@ namespace langmaker::semantics {
                 out << "        const char* kind_str() const override;\n\n";
                 out << "        void collect_errors(std::vector<err::AST::Error>& out) const override;\n\n";
                 out << "        std::string to_str(std::string file, uint16_t depth = 0) const override;\n\n";
-                out << "        std::string to_json(std::string file) const override;\n";
+                out << "        std::string to_json(std::string file) const override;\n\n";
+                out << "        void destroy() const override;\n";
             }
 
             /** The methods of every node, written once all of them are declared. */
             void bodies() {
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->body(this->grammar.rules[at]);
+            }
+
+            /** The code which destroys a tree of nodes: a node owns the nodes it holds, so
+                a tree is destroyed at its root, once, and never a node at a time. */
+            void destroyers() {
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
+                    const Rule& rule = this->grammar.rules[at];
+
+                    out << "    inline void " << rule.name << "::destroy() const {\n";
+                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                        const Prop& prop = this->grammar.props[prop_at];
+                        if (this->value(prop)) continue;
+
+                        if (prop.cardinality == Prop::SINGLE) {
+                            out << "        if (this->" << prop.key << " != nullptr) this->" << prop.key << "->destroy();\n";
+                        }
+                        else if (prop.cardinality == Prop::LIST) {
+                            out << "        for (const auto* it : this->" << prop.key << ") if (it != nullptr) it->destroy();\n";
+                        }
+                        else {
+                            out << "        for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->destroy();\n";
+                        }
+                    }
+                    out << "        delete this;\n";
+                    out << "    }\n\n";
+                }
             }
 
             /** What a node of the ast says of itself, and what it holds. */
@@ -696,6 +724,7 @@ namespace langmaker::semantics {
         writer.forwards();
         writer.rules();
         writer.bodies();
+        writer.destroyers();
         writer.helpers();
         writer.builders();
         writer.close();

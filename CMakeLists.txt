@@ -63,21 +63,6 @@ add_custom_target(langmaker_header
     DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h
 )
 
-# Tests
-
-add_executable(test test/main.cpp)
-
-target_include_directories(test
-    PRIVATE ${PROJECT_SOURCE_DIR}/include
-    PRIVATE ${PROJECT_SOURCE_DIR}/langs
-)
-
-# the cases of the cli run the one this build writes, and build a parser with the compiler
-# it was made with
-target_compile_definitions(test PRIVATE LANGMAKER_CXX="${CMAKE_CXX_COMPILER}")
-
-add_dependencies(test lang_headers langmaker)
-
 # CLI
 
 set_source_files_properties(${CMAKE_BINARY_DIR}/assets.cpp PROPERTIES GENERATED TRUE)
@@ -93,3 +78,18 @@ target_include_directories(langmaker
 )
 
 add_dependencies(langmaker langmaker_header lang_headers)
+
+# Tests
+
+add_executable(test test/main.cpp)
+
+target_include_directories(test
+    PRIVATE ${PROJECT_SOURCE_DIR}/include
+    PRIVATE ${PROJECT_SOURCE_DIR}/langs
+)
+
+# the cases of the cli run the one this build writes, and build a parser with the compiler
+# it was made with
+target_compile_definitions(test PRIVATE LANGMAKER_CXX="${CMAKE_CXX_COMPILER}")
+
+add_dependencies(test lang_headers langmaker)

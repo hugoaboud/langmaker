@@ -1,0 +1,21 @@
+# Root
+
+## Terms
+
+- A literal term 
+
+```
+rule <- 'a'
+```
+
+- `syntax error` A literal term not closed
+
+```
+rule <- 'a'
+```
+
+- `semantics error` A literal term not closed
+
+```
+rule <- 'a'
+```

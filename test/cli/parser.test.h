@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <sys/wait.h>
 #include <vector>
 
 /*
@@ -97,9 +98,10 @@ namespace cli_parser_test {
 #endif
     }
 
-    /** What a command said: the code it exited by, and what it wrote where. */
+    /** What a command said: the code it exited by, or -1 when it did not exit, and what it
+        wrote where. */
     struct Run {
-        int status = 0;
+        int code = -1;
         std::string out = {};
         std::string err = {};
     };
@@ -113,11 +115,42 @@ namespace cli_parser_test {
         if (!folder.empty()) line += "cd " + quote(folder) + " && ";
         line += command + " > " + quote(out_path) + " 2> " + quote(err_path);
 
+        const int waited = std::system(line.c_str());
+
         Run out = {};
-        out.status = std::system(line.c_str());
+        out.code = WIFEXITED(waited) ? WEXITSTATUS(waited) : -1;
         out.out = load(out_path);
         out.err = load(err_path);
         return out;
+    }
+
+    /**
+        Valgrind, when it is here: the cases which write the header of a language, and the
+        ones which read a document with it, run the program of the project through valgrind,
+        so a leak of the cli or of a parser is a case which fails, and not one to be found by
+        hand. The cases which refuse a command line do not: they exit before a document is
+        read, and every one of the paths they take is read by a case which is checked.
+
+        The programs are checked one at a time, and not by tracing the children of the tests
+        with `--trace-children`: the cases also run the compiler, which would then be read by
+        valgrind as well, and its own reports would say nothing of this project.
+    */
+    inline const std::string& valgrind() {
+        static const std::string held = [] {
+            if (std::system("command -v valgrind > /dev/null 2>&1") != 0) return std::string("");
+
+            // `-q` leaves the streams of the program as it writes them, and a leak it finds
+            // is a code of its own, so a case tells a leak from the error it asked for
+            return std::string("valgrind -q --leak-check=full --show-leak-kinds=definite,indirect"
+                " --errors-for-leak-kinds=definite,indirect --error-exitcode=66");
+        }();
+        return held;
+    }
+
+    /** Runs a program of the project, and checks the memory of it. */
+    inline Run checked(const std::string& command) {
+        if (valgrind().empty()) return shell(command);
+        return shell(valgrind() + " " + command);
     }
 
     /** The peg and the gsf of the example every case writes the parser of. */
@@ -149,15 +182,20 @@ int main(int argc, char* argv[]) {
 
     const syntax::res_t read = zoo::parse(text);
     if (!read.ok || read.cst == nullptr) {
+        // what could be read of a document is the caller's to free, as the document was
+        delete read.cst;
         std::cout << "invalid" << std::endl;
         return 1;
     }
 
     const zoo::Zoo* ast = zoo::build(*read.cst, text);
-    // the cst of a document is the caller's to free, and the ast of it frees itself not
     delete read.cst;
+
     std::cout << "animals " << ast->animals.size() << std::endl;
     for (const auto* one : ast->animals) std::cout << one->type.text(text) << std::endl;
+
+    // a tree of nodes is destroyed at its root, which owns the nodes below it
+    ast->destroy();
     return 0;
 }
 )ZOO";
@@ -188,7 +226,7 @@ int main(int argc, char* argv[]) {
         line += " -o " + quote(exe) + " " + quote(source);
 
         const Run run = shell(line);
-        if (run.status != 0) {
+        if (run.code != 0) {
             out.error = run.err;
             return out;
         }
@@ -203,7 +241,7 @@ int main(int argc, char* argv[]) {
         if (!syntax_only) line += " " + quote(example("zoo.gsf"));
         line += " -o " + quote((scratch() / folder / "zoo.h").string());
         if (embed) line += " -e";
-        return shell(line);
+        return checked(line);
     }
 
     qb_suite(cli_parser, "cli > parser", {
@@ -213,7 +251,7 @@ int main(int argc, char* argv[]) {
             qb_test("the header of a language is written where it is asked for", {
                 const Run run = write_header("plain");
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
                 // a command which writes a parser says nothing, and writes one file
                 qb_assert(run.err.empty())
                 qb_assert(holds(run.out, "zoo.h"))
@@ -229,7 +267,7 @@ int main(int argc, char* argv[]) {
             qb_test("a language with no gsf is written as a parser of its syntax only", {
                 const Run run = write_header("syntax", false, true);
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
 
                 const std::string code = load((scratch() / "syntax" / "zoo.h").string());
                 qb_assert(holds(code, "namespace zoo {"))
@@ -240,7 +278,7 @@ int main(int argc, char* argv[]) {
             qb_test("the core is written inside the header when it is asked to", {
                 const Run run = write_header("embedded", true);
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
 
                 const std::string code = load((scratch() / "embedded" / "zoo.h").string());
                 qb_assert(holds(code, "struct Animal : Node {"))
@@ -255,7 +293,7 @@ int main(int argc, char* argv[]) {
                     + " -o " + quote((scratch() / "deep" / "one" / "two" / "zoo.h").string())
                 );
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
                 qb_assert(std::filesystem::exists(scratch() / "deep" / "one" / "two" / "zoo.h"))
             })
         })
@@ -263,13 +301,13 @@ int main(int argc, char* argv[]) {
         qb_describe("The header the cli wrote", {
 
             qb_test("reads a document of its language", {
-                qb_assert(write_header("plain").status == 0)
+                qb_assert(write_header("plain").code == 0)
 
                 const Reader& plain = reader(false);
                 qb_assert_or(plain.path.empty() == false, std::cout << plain.error;)
 
-                const Run run = shell(quote(plain.path) + " " + quote(document("catdog.txt", "catdog")));
-                qb_assert(run.status == 0)
+                const Run run = checked(quote(plain.path) + " " + quote(document("catdog.txt", "catdog")));
+                qb_assert(run.code == 0)
                 // `catdog` holds the two animals of the example, one after the other
                 qb_assert(holds(run.out, "animals 2"))
                 qb_assert(holds(run.out, "cat"))
@@ -277,13 +315,13 @@ int main(int argc, char* argv[]) {
             })
 
             qb_test("reads it with the core inside it, and nothing beside it", {
-                qb_assert(write_header("embedded", true).status == 0)
+                qb_assert(write_header("embedded", true).code == 0)
 
                 const Reader& embedded = reader(true);
                 qb_assert_or(embedded.path.empty() == false, std::cout << embedded.error;)
 
-                const Run run = shell(quote(embedded.path) + " " + quote(document("catdog.txt", "catdog")));
-                qb_assert(run.status == 0)
+                const Run run = checked(quote(embedded.path) + " " + quote(document("catdog.txt", "catdog")));
+                qb_assert(run.code == 0)
                 qb_assert(holds(run.out, "animals 2"))
             })
 
@@ -291,9 +329,9 @@ int main(int argc, char* argv[]) {
                 const Reader& plain = reader(false);
                 qb_assert_or(plain.path.empty() == false, std::cout << plain.error;)
 
-                const Run run = shell(quote(plain.path) + " " + quote(document("bird.txt", "bird")));
+                const Run run = checked(quote(plain.path) + " " + quote(document("bird.txt", "bird")));
                 // a parser says it read nothing, and says nothing of an ast it did not build
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.out, "invalid"))
                 qb_assert(holds(run.out, "animals") == false)
             })
@@ -305,8 +343,8 @@ int main(int argc, char* argv[]) {
                 const std::string peg = (scratch() / "broken.peg").string();
                 save(peg, "grammar <- (<-\n");
 
-                const Run run = shell(cli() + " parser zoo " + quote(peg) + " -o " + quote((scratch() / "broken" / "zoo.h").string()));
-                qb_assert(run.status != 0)
+                const Run run = checked(cli() + " parser zoo " + quote(peg) + " -o " + quote((scratch() / "broken" / "zoo.h").string()));
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "is not a peg a parser is written of"))
                 // nothing is written of a language which could not be read
                 qb_assert(std::filesystem::exists(scratch() / "broken" / "zoo.h") == false)
@@ -317,7 +355,7 @@ int main(int argc, char* argv[]) {
                 save(peg, "animal <- 'cat' / 'dog'\n");
 
                 const Run run = shell(cli() + " parser zoo " + quote(peg) + " -o " + quote((scratch() / "norule" / "zoo.h").string()));
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "was not written"))
                 qb_assert(holds(run.err, "'grammar' rule"))
             })
@@ -326,11 +364,11 @@ int main(int argc, char* argv[]) {
                 const std::string gsf = (scratch() / "broken.gsf").string();
                 save(gsf, "Zoo:\n  animals[] = #Animal(animal\n");
 
-                const Run run = shell(
+                const Run run = checked(
                     cli() + " parser zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
                     + " -o " + quote((scratch() / "badgsf" / "zoo.h").string())
                 );
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "is not a gsf a parser is written of"))
                 qb_assert(std::filesystem::exists(scratch() / "badgsf" / "zoo.h") == false)
             })
@@ -339,11 +377,11 @@ int main(int argc, char* argv[]) {
                 const std::string gsf = (scratch() / "noroot.gsf").string();
                 save(gsf, "Animal:\n  type = text_of()\n");
 
-                const Run run = shell(
+                const Run run = checked(
                     cli() + " parser zoo " + quote(example("zoo.peg")) + " " + quote(gsf)
                     + " -o " + quote((scratch() / "noroot" / "zoo.h").string())
                 );
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "was not written"))
                 qb_assert(holds(run.err, "root rule"))
             })
@@ -351,7 +389,7 @@ int main(int argc, char* argv[]) {
             qb_test("a file which is not there is refused", {
                 const Run run = shell(cli() + " parser zoo " + quote((scratch() / "nowhere.peg").string()));
 
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "cannot read"))
             })
         })
@@ -361,7 +399,7 @@ int main(int argc, char* argv[]) {
             qb_test("the help says what the commands do", {
                 const Run run = shell(cli() + " -h");
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
                 qb_assert(holds(run.out, "langmaker parser <lang> <lang.peg>"))
                 qb_assert(holds(run.out, "-e, --embed"))
             })
@@ -369,7 +407,7 @@ int main(int argc, char* argv[]) {
             qb_test("the help of a command is the one of the command", {
                 const Run run = shell(cli() + " parser --help");
 
-                qb_assert(run.status == 0)
+                qb_assert(run.code == 0)
                 qb_assert(holds(run.out, "usage: langmaker parser"))
                 qb_assert(holds(run.out, "syntax only"))
             })
@@ -377,21 +415,21 @@ int main(int argc, char* argv[]) {
             qb_test("a command which is not one is refused", {
                 const Run run = shell(cli() + " zebra");
 
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "no command zebra"))
             })
 
             qb_test("an option which is not one is refused", {
                 const Run run = shell(cli() + " parser zoo " + quote(example("zoo.peg")) + " -x");
 
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "no option -x"))
             })
 
             qb_test("an option with no path after it is refused", {
                 const Run run = shell(cli() + " parser zoo " + quote(example("zoo.peg")) + " -o");
 
-                qb_assert(run.status != 0)
+                qb_assert(run.code == 1)
                 qb_assert(holds(run.err, "no path after -o"))
             })
         })

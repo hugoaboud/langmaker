@@ -1,0 +1,11 @@
+grammar <- line+
+
+line <- (section / text) nl
+section <- ws* '#'+ ws* text nl line+
+
+text <- ![\r\n]+
+
+nl <- ws* comment? eol
+comment <- '//' [\t -~]*
+eol <- '\r'? '\n' / '\r'
+ws <- [\t ]
