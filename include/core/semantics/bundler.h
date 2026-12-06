@@ -660,7 +660,8 @@ namespace langmaker::semantics {
 
                     if (!prop.optional) {
                         out << indent << "    if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "
-                            << quoted(rule.name) << ", " << quoted(prop.key) << " } });\n";
+                            << quoted(rule.name) << ", " << quoted(prop.key) << " }"
+                            << ", .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });\n";
                     }
                     out << indent << "}\n\n";
                 }

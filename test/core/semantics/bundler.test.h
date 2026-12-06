@@ -510,7 +510,7 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 // a prop written as required says why it is not there
-                qb_assert(holds(code, "if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { \"Word\", \"text\" } });"))
+                qb_assert(holds(code, "if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { \"Word\", \"text\" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });"))
                 // and one written as optional does not
                 qb_assert(holds(code, ".refs = { \"Word\", \"maybe\" }") == false)
             })

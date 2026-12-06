@@ -53,6 +53,9 @@ namespace langmaker::cli {
         // the ast of the document, as the semantics of the language builds it out of the cst
         const semantics::res_t built = semantics::parse(*language.semantics, *read.cst, input);
         const bool ok = read.ok && built.ok;
+        // a text the syntax of the language does not read says nothing of the semantics of
+        // it: what it could not read is the error of it, and not what follows from it
+        const std::vector<err::CST::Error> syntax_errors = read.errors;
         delete read.cst;
 
         if (built.ast == nullptr) {
@@ -61,10 +64,18 @@ namespace langmaker::cli {
         }
 
         say(*built.ast, input, args.json);
-
-        if (!ok) fail("the text is not of the language of " + peg_path, built.errors);
         delete built.ast;
 
-        return ok ? 0 : -1;
+        // a text which is not one of the language answers with -1, which the cli exits by
+        if (!ok && !read.ok) {
+            fail("the text is not of the language of " + peg_path, syntax_errors);
+            return -1;
+        }
+        if (!ok) {
+            fail("the text is not of the language of " + peg_path, built.errors);
+            return -1;
+        }
+
+        return 0;
     }
 }

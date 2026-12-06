@@ -129,7 +129,12 @@ namespace langmaker::semantics {
                 if (fill(prop, node, out)) continue;
                 // a prop nothing filled is an error, unless the gsf says it is optional
                 if (prop.optional) continue;
-                out.errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { rule.name, prop.key } });
+                out.errors.push_back({
+                    .code = err::AST::MISSING_PROP,
+                    .refs = { rule.name, prop.key },
+                    .start = node.start,
+                    .end = node.start
+                });
             }
             return out;
         }

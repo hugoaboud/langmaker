@@ -572,7 +572,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             qb_assert(res.ok == false)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors.front().code == err::AST::MISSING_PROP)
-            qb_assert(res.errors.front().message() == "Root.missing: no match")
+            qb_assert(res.errors.front().message() == "Root.missing: no value reads it")
             delete res.ast;
         })
 

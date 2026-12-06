@@ -178,7 +178,10 @@ export function diagnostics_of(state: State, display: string): vscode.Diagnostic
         const start = Math.min(error.start ?? 0, state.offsets.bytes);
         const end = Math.min(error.end ?? start, state.offsets.bytes);
         const span = trimmed(state.text, state.offsets, start, end);
-        const range = state.range(span.start, Math.max(span.end, span.start));
+        // an error which is on the spaces between the texts of a document is marked where
+        // they start, since a mark after them says the text after it is what is not read
+        const from = span.end > span.start ? span.start : start;
+        const range = state.range(from, Math.max(span.end, from));
 
         const one = new vscode.Diagnostic(range, error.message, vscode.DiagnosticSeverity.Error);
         one.code = error.code;

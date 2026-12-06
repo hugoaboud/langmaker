@@ -47,8 +47,9 @@ qb_suite(cli_parse, "cli > parse", {
 
             qb_assert(run.code == PARSE_ERROR)
             qb_assert(says(run.err, "is not of the language of"))
-            // a text which is not one is read as far as it could be, and no further
-            qb_assert(says(run.err, "no match"))
+            // a text which is not one is read as far as it could be, and what the language
+            // wanted where the text stopped being read is what it says of it
+            qb_assert(says(run.err, "Unexpected text, animal is required"))
         })
 
         qb_test("a gsf of no root rule builds no ast", {

@@ -131,6 +131,23 @@ namespace langmaker::syntax {
            stack, and on the depth it is read at, so a memo of it holds for one depth. */
         bool reads_stacks = false;
 
+        /** A term the grammar wanted at a place, and did not read: a text nothing reads is
+            told as the place it stopped being read, and as what was wanted there. */
+        struct Wanted {
+            size_t pos = 0;
+            std::string term = {};
+        };
+
+        /* What the grammar wanted furthest into the text, and where: a text which stops
+           being read says the place it stopped at, and what the grammar would have read
+           there, which is what a reader is told of it. */
+        Wanted deepest = {};
+        bool deepest_any = false;
+
+        /* The rule being read, which is what a term of it is called when it is a set of
+           characters: a name or a number is a rule a document writes, not a set of bytes. */
+        std::string rule_reading = {};
+
         Parser(const Grammar& grammar, const std::string& input, Context context):
             grammar(grammar),
             input(input),
@@ -176,6 +193,8 @@ namespace langmaker::syntax {
                     }
                 }
                 else {
+                    const std::string outer_rule = rule_reading;
+                    rule_reading = this->rule(at).name;
                     entry.in_rec_path = true;
                     while (true) {
                         Match next = match_alternatives(this->rule(at).from, this->rule(at).to, pos, this->rule(at).from);
@@ -191,11 +210,8 @@ namespace langmaker::syntax {
                     }
                     entry.in_rec_path = false;
                     entry.recovery = recovering;
+                    rule_reading = outer_rule;
 
-                    // a rule the text ends inside of stopped there, it was not read
-                    if (entry.match.errors.size() > 0 && pos + entry.match.len >= len) {
-                        entry.match.errors.push_back({ .code = err::CST::PARSING_STOPPED, .refs = { this->rule(at).name } });
-                    }
                     // a rule written `@name` keeps what it read, for the expansions of it
                     if (entry.match.ok && this->rule(at).is_macro) add_macro(this->rule(at), entry.match);
                 }
@@ -212,38 +228,36 @@ namespace langmaker::syntax {
             Match out;
             out.ok = true;
             size_t pos = 0;
-            bool read = false;
-            bool segment = false;
 
             while (pos < len) {
+                // what the grammar wanted is kept as the text is read on: a place which was
+                // read again says nothing of a place before it
                 const Match match = this->match("grammar", pos);
 
-                if (match.len > 0 && !segment) {
+                if (match.len > 0 && reads_text(pos, match.len)) {
                     pos += match.len;
                     out.len = pos;
                     out.nodes.insert(out.nodes.end(), match.nodes.begin(), match.nodes.end());
                     // the errors of the start rule itself have no node of their own
                     for (const auto& error : match.errors) add_error(out.errors, error);
-                    read = true;
-                    segment = true;
                     continue;
                 }
 
-                // a run of text nothing reads is one node, holding why nothing read it
+                // a run of text nothing reads is one node, and one error: what the language
+                // expected where the run starts, said once for the whole run
                 if (out.nodes.size() > 0 && out.nodes.back().kind == CST::Node::SYNTAX_ERROR && out.nodes.back().end == pos) {
                     out.nodes.back().end = pos + 1;
                 }
                 else {
                     out.nodes.push_back(__SYNTAX_ERROR_NODE(0, pos, pos + 1));
-                    add_error(out.nodes.back().errors, { .code = err::CST::UNEXPECTED_TEXT, .refs = { "grammar" } });
+                    // where the grammar stopped reading is where the text is not read, and
+                    // what it wanted there is what the reader is told
+                    add_error(out.nodes.back().errors, wanted_error(pos));
                 }
-                for (const auto& error : match.errors) add_error(out.nodes.back().errors, error);
                 pos++;
                 out.len = pos;
-                segment = false;
             }
 
-            if (!read) add_error(out.errors, { .code = err::CST::PARSING_FAILED });
             return out;
         }
 
@@ -251,31 +265,26 @@ namespace langmaker::syntax {
 
         Match match_alternatives(const size_t from, const size_t to, const size_t pos, const size_t base) {
             Match best;
-            size_t best_from = from;
-            size_t best_to = to;
             size_t start = from;
             bool any = false;
 
             for (size_t at = from; at <= to; at++) {
                 if (at < to && this->term(at).kind != Term::CHOICE) continue;
-                Match match = match_sequence(start, at, pos, base, false);
+                Match match = match_sequence(start, at, pos, base);
                 if (match.ok) return match;
                 if (!any || match.len > best.len) {
                     best = std::move(match);
-                    best_from = start;
-                    best_to = at;
                     any = true;
                 }
                 start = at + 1;
             }
 
-            // no alternative matches: the terms of the one that got the furthest are read
-            // again around what they could not find, so the CST holds what the text has
-            if (!recovering) return best;
-            return match_sequence(best_from, best_to, pos, base, true);
+            // no alternative matches: what the one that got the furthest wanted is why the
+            // text is not read, so it is said where it stopped
+            return best;
         }
 
-        Match match_sequence(const size_t from, const size_t to, const size_t pos, const size_t base, const bool recover) {
+        Match match_sequence(const size_t from, const size_t to, const size_t pos, const size_t base) {
             Match out;
             out.ok = true;
             size_t at = pos;
@@ -283,16 +292,15 @@ namespace langmaker::syntax {
 
             for (size_t i = from; i < to; i++) {
                 const Match one = match_term(i, index, at);
+                // a term which reads nothing stops the sequence, and says what it wanted: the
+                // terms it read before it are kept, so the tree of the text is its parts
                 if (!one.ok) {
-                    if (!recover) return { .ok = false, .len = at - pos, .errors = one.errors };
-                    // what the term required, and why: the rule below it, or the term itself
-                    for (const auto& error : one.errors) add_error(out.errors, error);
-                    if (one.errors.size() == 0) {
-                        add_error(out.errors, { .code = err::CST::REQUIRED_TERM, .refs = { Parser::describe(this->term(i)) } });
-                    }
-                    // the terms after it are still numbered where the rule writes them
-                    index += one.terms;
-                    continue;
+                    if (__SYNTAX_NEEDED(this->term(i).modifier)) want(at, described(i));
+                    out.ok = false;
+                    out.errors = one.errors;
+                    out.len += one.len;
+                    out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
+                    return out;
                 }
                 at += one.len;
                 index += one.terms;
@@ -327,6 +335,9 @@ namespace langmaker::syntax {
                 if (!__SYNTAX_MANY(this->term(at).modifier) || one.len == 0) break;
             }
 
+            // a term the grammar requires, and the text does not have, is what the grammar
+            // wanted where it stopped: one which is not required reads nothing, and says so
+            // to no one
             if (__SYNTAX_NEEDED(this->term(at).modifier) && count == 0) return failed;
             return out;
         }
@@ -341,14 +352,20 @@ namespace langmaker::syntax {
             switch (term.kind) {
                 case Term::LITERAL: {
                     matched = __SYNTAX_LITERAL(term.text);
-                    if (!matched) break;
+                    if (!matched) {
+                        errors.push_back(unexpected(pos, describe(term)));
+                        break;
+                    }
                     nodes.push_back(__SYNTAX_TEXT_NODE(index, it, it + __SYNTAX_SIZE(term.text)));
                     it += __SYNTAX_SIZE(term.text);
                     break;
                 }
                 case Term::CHARMAP: {
                     matched = __SYNTAX_CHARMAP(term.ranges, term.range_count);
-                    if (!matched) break;
+                    if (!matched) {
+                        errors.push_back(unexpected(pos, describe(term)));
+                        break;
+                    }
                     nodes.push_back(__SYNTAX_TEXT_NODE(index, it, it + 1));
                     it++;
                     break;
@@ -357,7 +374,14 @@ namespace langmaker::syntax {
                     Match read = match(term.text, pos);
                     matched = read.ok;
                     if (!matched) {
+                        // what the rule read of the text before it stopped is kept, so the
+                        // tree of a text which is not read holds the parts of it which are
                         errors = std::move(read.errors);
+                        nodes = std::move(read.nodes);
+                        it += read.len;
+                        // a text which stops being read stops at a term the grammar needs:
+                        // the rule of it is what a reader is told the text is not
+                        if (__SYNTAX_NEEDED(term.modifier)) want(pos, term.text);
                         break;
                     }
                     nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
@@ -372,14 +396,13 @@ namespace langmaker::syntax {
                     matched = read.ok;
                     if (!matched) {
                         errors = std::move(read.errors);
+                        nodes = std::move(read.nodes);
+                        it += read.len;
                         break;
                     }
                     nodes.push_back(__SYNTAX_GROUP_NODE(index, pos, pos + read.len));
                     nodes.back().children = std::move(read.nodes);
                     nodes.back().errors = std::move(read.errors);
-                    if (nodes.back().errors.size() > 0 && pos + read.len >= len) {
-                        add_error(nodes.back().errors, { .code = err::CST::PARSING_STOPPED, .refs = { "group" } });
-                    }
                     it += read.len;
                     break;
                 }
@@ -399,6 +422,7 @@ namespace langmaker::syntax {
                 case Term::END: {
                     // the end of the text reads nothing, and it is where the text ends
                     matched = it >= len;
+                    if (!matched) errors.push_back(unexpected(pos, describe(term)));
                     break;
                 }
                 case Term::STACK: {
@@ -438,7 +462,9 @@ namespace langmaker::syntax {
 
             __SYNTAX_PREDICATE(term.predicate)
 
-            if (!matched) return { .ok = false, .terms = terms, .errors = std::move(errors) };
+            if (!matched) {
+                return { .ok = false, .len = it - pos, .terms = terms, .errors = std::move(errors), .nodes = std::move(nodes) };
+            }
             return { .ok = true, .len = it - pos, .terms = terms, .errors = std::move(errors), .nodes = std::move(nodes) };
         }
 
@@ -486,7 +512,7 @@ namespace langmaker::syntax {
             // the first value of a stack reads the terms of it, and the others read the
             // value read before them, on the side of the terms which grow it
             Match out = first
-                ? this->match_sequence(stack_from, stack_to, pos, rule.from, false)
+                ? this->match_sequence(stack_from, stack_to, pos, rule.from)
                 : this->grown(held->second.back().text, expander_first, grow_from, grow_to, rule.from, pos);
             if (!out.ok) return out;
 
@@ -510,7 +536,7 @@ namespace langmaker::syntax {
                 // the terms of the grow, then the value, or the value and then the terms
                 const bool value = expander_first ? side == 1 : side == 0;
                 if (!value) {
-                    Match read = this->match_sequence(from, to, it, base, false);
+                    Match read = this->match_sequence(from, to, it, base);
                     if (!read.ok) return Match{};
                     terms += read.terms;
                     nodes.insert(nodes.end(), read.nodes.begin(), read.nodes.end());
@@ -651,19 +677,68 @@ namespace langmaker::syntax {
 
         // Errors
 
+        /** Keeps what the grammar wanted furthest into the text, and the last of the terms it
+            wanted where it stopped: the outermost one says what a reader needs to know. */
+        void want(const size_t pos, const std::string& term) {
+            if (deepest_any && pos < deepest.pos) return;
+            deepest = { .pos = pos, .term = term };
+            deepest_any = true;
+        }
+
+        /** Keeps an error once for each place it is at: a term which reads nothing is what
+            the terms after it fail on, and the first of them is the error a reader is told. */
         static void add_error(std::vector<err::CST::Error>& errors, const err::CST::Error& error) {
             for (const auto& one : errors) {
-                if (one.code == error.code && one.refs == error.refs) return;
+                if (one.start != err::NOPOS && one.start == error.start) return;
+                if (one.start == err::NOPOS && error.start == err::NOPOS && one.code == error.code && one.refs == error.refs) return;
             }
             errors.push_back(error);
         }
 
-        static std::string describe(const Term& term) {
+        /** What a term which read nothing stands for in what a reader is told: the text it is
+            written as, or the rule it is read by when it is a set of characters, since a set
+            of characters is a name or a number to whoever writes a document. */
+        std::string described(const size_t at) const {
+            const Term& one = this->term(at);
+            if (one.kind == Term::CHARMAP && !rule_reading.empty()) return rule_reading;
+            return describe(one);
+        }
+
+        /** What a text nothing reads was told to be: the terms the grammar wanted furthest
+            into it, which is where it stopped being read. */
+        err::CST::Error wanted_error(const size_t pos) const {
+            // the grammar says where it stopped reading, and what it would have read there
+            if (deepest_any && deepest.pos >= pos) return unexpected(deepest.pos, deepest.term);
+            return { .code = err::CST::UNREAD_TEXT, .refs = { "grammar" }, .start = (uint32_t) pos, .end = (uint32_t) (pos + 1) };
+        }
+
+        /** Whether what a rule read is text of the language, and not the spaces between the
+            texts of it: the spaces before a text nothing reads belong to it. */
+        bool reads_text(const size_t pos, const size_t length) const {
+            for (size_t at = pos; at < pos + length && at < this->len; at++) {
+                const char ch = this->input[at];
+                if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') return true;
+            }
+            return false;
+        }
+
+        /** What a term says which read nothing: what the language expected at a place, and
+            where it is, so an error is a place in the document and not the whole of it. */
+        err::CST::Error unexpected(const size_t pos, const std::string& expected) const {
+            if (pos >= this->len) {
+                // nothing is there to be marked: the text ends where the term is required
+                return { .code = err::CST::UNEXPECTED_END, .refs = { expected }, .start = (uint32_t) pos, .end = (uint32_t) pos };
+            }
+            return { .code = err::CST::UNEXPECTED_TEXT, .refs = { expected }, .start = (uint32_t) pos, .end = (uint32_t) (pos + 1) };
+        }
+
+
+        std::string describe(const Term& term) const {
             switch (term.kind) {
                 case Term::LITERAL: return "'" + std::string(term.text) + "'";
                 case Term::CHARMAP: return charmap_text(term.ranges, term.range_count);
                 case Term::RULE: return term.text;
-                case Term::GROUP: return "a group";
+                case Term::GROUP: return describe_group(term);
                 case Term::PARAMETER: return "a parameter";
                 case Term::MACRO: return "@" + std::string(term.text);
                 case Term::STACK: return "%" + std::string(term.text);
@@ -671,6 +746,30 @@ namespace langmaker::syntax {
                 case Term::CHOICE: return "a choice";
             }
             return "a term";
+        }
+
+        /** What a group stands for: the rules its alternatives are, when they are rules, so a
+            text which is not read is told what the grammar would have read there. */
+        std::string describe_group(const Term& term) const {
+            std::vector<std::string> parts = {};
+            bool rules = true;
+
+            for (size_t at = term.from; at < term.to; at++) {
+                const Term& one = this->term(at);
+                if (one.kind == Term::CHOICE) continue;
+                // the first term of an alternative is what the alternative stands for
+                if (at > term.from && this->term(at - 1).kind != Term::CHOICE) continue;
+                if (one.kind != Term::RULE) rules = false;
+                if (parts.size() < 3) parts.push_back(this->describe(one));
+            }
+            if (!rules || parts.empty()) return "a group";
+
+            std::string text = {};
+            for (size_t at = 0; at < parts.size(); at++) {
+                if (at > 0) text += at + 1 == parts.size() ? " or " : ", ";
+                text += parts[at];
+            }
+            return text;
         }
 
         static std::string charmap_text(const Range* ranges, const uint32_t count) {
@@ -718,17 +817,34 @@ namespace langmaker::syntax {
 
         // the text as the grammar reads it, and the same again keeping what it cannot read
         Match match = reader.match("grammar", 0);
-        if (!match.ok || match.len < input.size()) match = reader.recover();
+        const bool whole = match.ok && match.len >= input.size();
+
+        // what the grammar wanted where it stopped, which is the error of a text it does not
+        // read, and not what the recovery of it says: a text is not of a language because
+        // recovery read the whole of it
+        const err::CST::Error stopped = whole ? err::CST::Error{} : reader.wanted_error(match.len);
+        if (!whole) match = reader.recover();
 
         // the text the start rule read, and the nodes of the terms it read it with
         CST::Node* cst = new CST::Node(__SYNTAX_NODE(GRAMMAR, "grammar", 0, 0, match.len));
         cst->children = std::move(match.nodes);
+
+        // the errors of the start rule itself, and where recovery found nothing to say of
+        // the text: a text is not of a language because recovery read the whole of it
         cst->errors = std::move(match.errors);
         Parser::mark_children_errors(*cst);
         CST::link_parents(*cst);
 
+        // a place in the document holds one error: the terms around it are what follows
+        // from it, and a reader is told it once
+        std::vector<err::CST::Error> collected = {};
         std::vector<err::CST::Error> errors = {};
-        cst->collect_errors(errors);
+        cst->collect_errors(collected);
+        for (const auto& error : collected) Parser::add_error(errors, error);
+
+        // what the grammar wanted where it stopped is the error of a text the recovery of it
+        // says nothing more about
+        if (!whole && errors.empty()) errors.push_back(stopped);
 
         return {
             .ok = errors.empty(),

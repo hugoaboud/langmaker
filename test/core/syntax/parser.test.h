@@ -743,6 +743,78 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), "a!");
             FAILS(read)
             qb_assert(read.cst->children.size() > 0)
+            // what the text wanted is one error: the rule it stopped in and the terms of it
+            // after the one it could not read say nothing more of it
+            qb_assert(read.errors.size() == 1)
+            delete read.cst;
+        })
+
+        qb_test("one character nothing reads is one error, where it is", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { lit("cat"), lit("!"), lit("dog") });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "cat?dog");
+            FAILS(read)
+            // the terms after the character the text is not read at are read again, so the
+            // one character is one error and the tree of the text holds the rest of it
+            qb_assert(read.errors.size() == 1)
+            qb_assert(read.errors.front().code == err::CST::UNEXPECTED_TEXT)
+            qb_assert(read.errors.front().start == 3)
+            qb_assert(read.errors.front().end == 4)
+            delete read.cst;
+        })
+
+        qb_test("a text which ends too soon is one error at its end", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { lit("ab"), lit("cd") });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "ab");
+            FAILS(read)
+            // nothing is there to be marked: the error is where the text ends
+            qb_assert(read.errors.size() == 1)
+            qb_assert(read.errors.front().code == err::CST::UNEXPECTED_END)
+            qb_assert(read.errors.front().start == 2)
+            qb_assert(read.errors.front().end == 2)
+            delete read.cst;
+        })
+
+        qb_test("a text nothing reads is one error over it", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { lit("cat") });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "bird");
+            FAILS(read)
+            // a text which is not of the language at all is one node, and one error
+            qb_assert(read.errors.size() == 1)
+            qb_assert(read.errors.front().start == 0)
+            qb_assert(read.errors.front().end == 1)
+            qb_assert(read.cst->children.size() == 1)
+            NODE(read.cst->children[0], SYNTAX_ERROR, 0, 0, 4)
+            delete read.cst;
+        })
+
+        qb_test("two characters nothing reads are two errors", {
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(group({ lit("cat"), lit("!"), lit("dog") })) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "cat?dogcat?dog");
+            FAILS(read)
+            // a text which is not read in two places is two errors, one for each place
+            qb_assert(read.errors.size() == 2)
+            qb_assert(read.errors[0].start == 3)
+            qb_assert(read.errors[1].start == 10)
+            delete read.cst;
+        })
+
+        qb_test("a text which recovery reads is still a text which is not read", {
+            // recovery reads what it can, so a text is not of a language because recovery
+            // read the whole of it: the error is what the grammar wanted where it stopped
+            SyntaxSchema schema;
+            schema.rule("grammar", { lit("ab") });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "abab");
+            FAILS(read)
+            qb_assert(read.errors.size() == 1)
             delete read.cst;
         })
     })

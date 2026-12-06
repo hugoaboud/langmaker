@@ -10,23 +10,23 @@ namespace langmaker {
             
             enum Code : uint8_t {
                 OK = 0x00,
-                REQUIRED_TERM,
-                PARSING_FAILED,
-                PARSING_STOPPED,
                 UNEXPECTED_TEXT,
+                UNEXPECTED_END,
+                UNREAD_TEXT,
                 COUNT
             };
 
             inline const Template TEMPLATES[] = {
                 { "OK", "OK", 0 },
-                { "CST_REQUIRED_TERM", "{0} is required", 1 },
-                { "CST_PARSING_FAILED", "Parsing failed", 0 },
-                { "CST_PARSING_STOPPED", "Parsing stopped here, the {0} is incomplete", 1 },
-                { "CST_UNEXPECTED_TEXT", "Unexpected text, nothing in the {0} reads it here", 1 },
+                { "CST_UNEXPECTED_TEXT", "Unexpected text, {0} is required", 1 },
+                { "CST_UNEXPECTED_END", "Unexpected end of text, {0} is required", 1 },
+                { "CST_UNREAD_TEXT", "Nothing in the {0} reads this text", 1 },
             };
 
+            // an error is a place in the document: the text which is there, or the place it
+            // should be, so a reader of a text is told where to look
             ERROR_FORMAT()
-            ERROR_STRUCT_NOPOS()
+            ERROR_STRUCT()
         }
         
         namespace AST {
@@ -41,13 +41,13 @@ namespace langmaker {
 
             inline const Template TEMPLATES[] = {
                 { "OK", "OK", 0 },
-                { "AST_MISSING_PROP", "{0}.{1}: no match", 2 },
+                { "AST_MISSING_PROP", "{0}.{1}: no value reads it", 2 },
                 { "AST_REQUIRED_PROPS", "{0}: required props did not resolve", 1 },
                 { "AST_UNRESOLVED_REF", "Unresolved reference '{0}', no {1} is named that", 2 },
             };
 
             ERROR_FORMAT()
-            ERROR_STRUCT_NOPOS()
+            ERROR_STRUCT()
         }
 
         namespace Bundle {

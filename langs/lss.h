@@ -823,7 +823,7 @@ namespace lss {
                     out->name = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeDecl", "name" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeDecl", "name" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // TypeDecl.params
@@ -857,7 +857,7 @@ namespace lss {
                     out->name = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierDecl", "name" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierDecl", "name" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // ModifierDecl.params
@@ -891,7 +891,7 @@ namespace lss {
                     out->scope = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignDecl", "scope" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignDecl", "scope" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // AssignDecl.params
@@ -925,7 +925,7 @@ namespace lss {
                     out->key = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeParam", "key" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeParam", "key" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // TypeParam.value
@@ -937,7 +937,7 @@ namespace lss {
                     out->value = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeParam", "value" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "TypeParam", "value" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             return out;
@@ -957,7 +957,7 @@ namespace lss {
                     out->key = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierParam", "key" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierParam", "key" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // ModifierParam.value
@@ -969,7 +969,7 @@ namespace lss {
                     out->value = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierParam", "value" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "ModifierParam", "value" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             return out;
@@ -989,7 +989,7 @@ namespace lss {
                     out->key = as_text(*found.front());
                     filled = true;
                 }
-                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignParam", "key" } });
+                if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "AssignParam", "key" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });
             }
 
             // AssignParam.type
