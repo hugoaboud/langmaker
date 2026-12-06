@@ -66,14 +66,34 @@ namespace langmaker::semantics {
                 return transform != nullptr && transform->kind == Transform::REF;
             }
 
+            /** The path of a reference, which is the rule it names, and the prop of that rule a
+                name of a node is read of, as the tables of the gsf interned it. */
+            std::string path_of(const Transform& transform) const {
+                return transform.name_to > transform.name_from ? this->grammar.names[transform.name_from] : "";
+            }
+
+            /** The code which reads the value a prop of a node holds: a text, a number, or a
+                reference, which says the path of the rule it names. */
+            std::string value_of(const Transform& transform, const std::string& node) const {
+                switch (transform.kind) {
+                    case Transform::VALUE_OF: return "as_number(" + node + ", input)";
+                    case Transform::REF: return "as_ref(" + quoted(this->path_of(transform).c_str()) + ", " + node + ")";
+                    default: return "as_text(" + node + ")";
+                }
+            }
+
             /**
                 The code of the json of a value a prop holds: what it is, where it was read,
                 and the text of it. A reference says it is one, so a reader of the json finds
                 the node it names, as an editor does.
             */
             std::string value_json(const std::string& data, const Prop& prop) const {
-                const std::string kind = this->ref(prop) ? "ref" : "text";
-                return "ss << data_json(\"" + kind + "\", " + data + ".start, " + data + ".end, " + data + ".text(file))";
+                // a reference says the path of the rule it names, which a reader of the json
+                // resolves it with
+                if (this->ref(prop)) {
+                    return "ss << AST::ref_json(" + data + ".value.string, " + data + ".start, " + data + ".end, " + data + ".text(file))";
+                }
+                return "ss << data_json(\"text\", " + data + ".start, " + data + ".end, " + data + ".text(file))";
             }
 
             /** The first transform of a prop, when it names the branch the cst node is of. */
@@ -155,6 +175,7 @@ namespace langmaker::semantics {
                 out << "        virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;\n";
                 out << "        virtual std::string to_json(std::string file) const = 0;\n";
                 out << "        virtual void destroy() const = 0;\n";
+                out << "        virtual void check(semantics::Checker& checker) const = 0;\n";
                 out << "    };\n\n";
             }
 
@@ -219,7 +240,8 @@ namespace langmaker::semantics {
                 out << "        void collect_errors(std::vector<err::AST::Error>& out) const override;\n\n";
                 out << "        std::string to_str(std::string file, uint16_t depth = 0) const override;\n\n";
                 out << "        std::string to_json(std::string file) const override;\n\n";
-                out << "        void destroy() const override;\n";
+                out << "        void destroy() const override;\n\n";
+                out << "        void check(semantics::Checker& checker) const override;\n";
             }
 
             /** The methods of every node, written once all of them are declared. */
@@ -301,6 +323,69 @@ namespace langmaker::semantics {
                 out << "            ss << '}';\n";
                 out << "            ss << '}';\n";
                 out << "            return ss.str();\n";
+                out << "        }\n\n";
+
+                this->checker(rule);
+            }
+
+            /**
+                The code which says what a node of the ast is known by, and what the references
+                of it name, which the checks of the ast read: a node is known by its own text and
+                by the texts it holds, and a reference says the rule it names.
+            */
+            void checker(const Rule& rule) {
+                const std::string kind = quoted(rule.name);
+
+                out << "    inline void " << rule.name << "::check(semantics::Checker& checker) const {\n";
+                out << "            checker.named(" << kind << ", \"\", checker.text_of(this->start, this->end));\n";
+
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    const Prop& prop = this->grammar.props[at];
+                    const Transform* transform = this->first(prop);
+                    if (transform == nullptr) continue;
+
+                    const std::string key = quoted(prop.key);
+                    const std::string member = std::string("this->") + prop.key;
+
+                    // a prop which holds nodes is checked by the nodes it holds
+                    if (transform->kind == Transform::RULE) {
+                        if (prop.cardinality == Prop::SINGLE) {
+                            out << "            if (" << member << " != nullptr) " << member << "->check(checker);\n";
+                        }
+                        else if (prop.cardinality == Prop::LIST) {
+                            out << "            for (const auto* it : " << member << ") if (it != nullptr) it->check(checker);\n";
+                        }
+                        else {
+                            out << "            for (const auto& it : " << member << ") if (it.second != nullptr) it.second->check(checker);\n";
+                        }
+                        continue;
+                    }
+
+                    // a reference names a node of the rule its path says
+                    if (transform->kind == Transform::REF) {
+                        if (prop.cardinality == Prop::SINGLE) out << "            checker.reference(" << member << ");\n";
+                        else if (prop.cardinality == Prop::LIST) out << "            for (const auto& it : " << member << ") checker.reference(it);\n";
+                        else out << "            for (const auto& it : " << member << ") checker.reference(it.second);\n";
+                        continue;
+                    }
+
+                    // a text names the node it is held by, and a number or a flag names nothing
+                    if (transform->kind != Transform::TEXT_OF) continue;
+
+                    if (prop.cardinality == Prop::SINGLE) {
+                        out << "            if (" << member << ".kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                            << ", checker.text_of(" << member << ".start, " << member << ".end));\n";
+                    }
+                    else if (prop.cardinality == Prop::LIST) {
+                        out << "            for (const auto& it : " << member << ") if (it.kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                            << ", checker.text_of(it.start, it.end));\n";
+                    }
+                    else {
+                        out << "            for (const auto& it : " << member << ") if (it.second.kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                            << ", checker.text_of(it.second.start, it.second.end));\n";
+                    }
+                }
+
                 out << "        }\n";
             }
 
@@ -479,6 +564,15 @@ namespace langmaker::semantics {
                 out << "            return out;\n";
                 out << "        }\n\n";
 
+                out << "        /** What the text of a node reads as a value, when it is a reference to\n";
+                out << "            a node of the rule the path names. */\n";
+                out << "        AST::Data as_ref(const char* path, const CST::Node& node) {\n";
+                out << "            AST::Data out = as_text(node);\n";
+                out << "            out.kind = AST::Data::REF;\n";
+                out << "            out.value.string = path;\n";
+                out << "            return out;\n";
+                out << "        }\n\n";
+
                 out << "        AST::Data as_number(const CST::Node& node, const std::string& input) {\n";
                 out << "            AST::Data out = as_text(node);\n";
                 out << "            out.kind = AST::Data::NUMBER;\n";
@@ -610,12 +704,12 @@ namespace langmaker::semantics {
                     return;
                 }
 
-                const bool number = transform.kind == Transform::VALUE_OF;
-                const char* value = number ? "as_number(*one, input)" : "as_text(*one)";
+                const std::string value = this->value_of(transform, "*one");
+                const std::string front = this->value_of(transform, "*found.front()");
 
                 if (single) {
                     out << indent << "if (!found.empty()) {\n";
-                    out << indent << "    " << into << " = " << (number ? "as_number(*found.front(), input)" : "as_text(*found.front())") << ";\n";
+                    out << indent << "    " << into << " = " << front << ";\n";
                     out << indent << "    " << filled << " = true;\n";
                     out << indent << "}\n";
                     return;
@@ -623,7 +717,7 @@ namespace langmaker::semantics {
 
                 out << indent << "for (const auto* one : found) {\n";
                 if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(" << value << ");\n";
-                else out << indent << "    " << into << "[key_of({ one }, input)] = as_text(*one);\n";
+                else out << indent << "    " << into << "[key_of({ one }, input)] = " << value << ";\n";
                 out << indent << "    " << filled << " = true;\n";
                 out << indent << "}\n";
             }

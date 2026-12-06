@@ -93,6 +93,9 @@ namespace langmaker::vscode::assets {
     "semanticTokenModifiers": [
 {{TOKEN_MODIFIERS}}
     ],
+    "semanticTokenScopes": [
+{{TOKEN_SCOPES}}
+    ],
     "configurationDefaults": {
 {{DEFAULTS}}
     }
@@ -179,7 +182,7 @@ node ./scripts/wasm.js
 
 | Command | What it does |
 | --- | --- |
-| `{{DISPLAY}}: Inspect Grammar` | Shows the ast and the cst of the document of the active editor, the props of each node and the errors of it. A row of a tree reveals its text in the editor. |
+| `{{DISPLAY}}: Inspect Grammar` | Shows the tree of the document of the active editor in two tabs: the cst of it, which is what the syntax of the language read, and the ast of it, which is what the semantics of it read. The props of each node and the errors of the document are shown with it, and a row of a tree reveals its text in the editor. A tab of a tree which the language does not hold is offered greyed out, and the rows a reader opens are kept while the document is written and while the other tab is shown. A document of `{{DISPLAY}} Live` is shown as the language of the workspace reads it. |
 | `{{DISPLAY}}: Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `{{DISPLAY}} Live`, so what the language says of them is what the editor says of them. The panel shows the tests of the spec of the language, which are run again whenever one of the files of it is written. |
 | `{{DISPLAY}}: Restart Language Support` | Loads the modules of the languages again, and reads the documents which are open with them, so a module which was built again is read without reloading the editor. |
 
@@ -249,7 +252,7 @@ foreach(LANGUAGE ${LANGUAGES})
         "-sEXPORT_NAME=create_language"
         "-sALLOW_MEMORY_GROWTH=1"
         "-sENVIRONMENT=web,node"
-        "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_free','_malloc','_free']"
+        "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_cst','_langmaker_free','_malloc','_free']"
         "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','stringToUTF8','lengthBytesUTF8']"
     )
 
@@ -276,7 +279,7 @@ target_link_options(compiler PRIVATE
     "-sEXPORT_NAME=create_compiler"
     "-sALLOW_MEMORY_GROWTH=1"
     "-sENVIRONMENT=web,node"
-    "-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_lss','_langmaker_alloc','_langmaker_compile','_langmaker_style','_langmaker_parse','_langmaker_spec','_langmaker_free','_malloc','_free']"
+    "-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_lss','_langmaker_alloc','_langmaker_compile','_langmaker_style','_langmaker_parse','_langmaker_cst','_langmaker_spec','_langmaker_free','_malloc','_free']"
     "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','stringToUTF8','lengthBytesUTF8']"
 )
 

@@ -38,6 +38,27 @@ semantics {
 }
 )STYLE";
 
+    /** The style sheet of the cases of the colors: a type which an editor holds, a type of the
+        sheet which it does not, a meaning no selector of the sheet names, and a modifier. */
+    const char* const COLORS = R"STYLE(#comment {
+  color: #7f848e
+  italic: true
+}
+
+#identifier {
+  color: #d19a66
+}
+
+@definition {
+  bold: true
+}
+
+semantics {
+  Animal: identifier [definition]
+  Zoo: identifier
+}
+)STYLE";
+
     /** The manifest of a language of syntax only: a language may hold no semantics. */
     const char* const ONLY_SYNTAX = R"MANIFEST(name: Zoo
 languages:
@@ -158,7 +179,9 @@ qb_suite(cli_vscode, "cli > vscode", {
             // the two commands of the extension, which the palette offers
             qb_assert(says(package, "\"command\": \"zoo.inspect\""))
             qb_assert(says(package, "\"command\": \"zoo.restart\""))
-            qb_assert(says(package, "editorLangId =~ /^(zoo)$/"))
+            // the inspector shows the tree of a document the live server reads as well
+            qb_assert(says(package, "editorLangId =~ /^(zoo|zoo-live)$/"))
+            qb_assert(says(package, "\"onCommand:zoo.inspect\""))
         })
 
         qb_test("the language of the extension is read by the module of it", {
@@ -239,7 +262,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(cmake, "if(NOT EMSCRIPTEN)"))
             qb_assert(says(cmake, "add_executable(${LANGUAGE} ${LANGUAGE}.wasm.cpp)"))
             qb_assert(says(cmake, "    zoo"))
-            qb_assert(says(cmake, "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_free'"))
+            qb_assert(says(cmake, "-sEXPORTED_FUNCTIONS=['_langmaker_alloc','_langmaker_parse','_langmaker_cst','_langmaker_free'"))
             qb_assert(says(cmake, "SUFFIX \".js\""))
             // the module is a commonjs one, as the extension which reads it is
             qb_assert(says(cmake, "-sEXPORT_ES6") == false)
@@ -275,6 +298,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(package, "{\"scope\": \"langmaker.keyword\", \"settings\": {\"foreground\": \"#c678dd\"}}"))
             // a type of the `semantics` block draws the nodes the style sheet assigns it to
             qb_assert(says(package, "\"keyword.declaration\": {\"foreground\": \"#c678dd\", \"fontStyle\": \"bold\"}"))
+            qb_assert(says(package, "{\"scope\": \"langmaker.keyword.declaration\", \"settings\": {\"foreground\": \"#c678dd\", \"fontStyle\": \"bold\"}}"))
 
             // the patterns of the `regex` block are the grammar of the text of the language
             const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
@@ -287,6 +311,43 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(style, "\"selector\": \"Animal\""))
             qb_assert(says(style, "\"type\": \"keyword\""))
             qb_assert(says(style, "\"modifiers\": [\"declaration\"]"))
+        })
+
+        qb_test("every type of a style sheet is a type of the tokens of the editor", {
+            const std::string folder = folder_of("colored");
+            const std::string lss = written("colors.lss", COLORS);
+
+            const std::string text =
+                std::string("name: Zoo\n\nlanguages:\n\n  Zoo:\n")
+                + "    syntax: " + example("zoo.peg") + "\n"
+                + "    semantics: " + example("zoo.gsf") + "\n"
+                + "    styling: " + lss + "\n";
+
+            const Run run = checked(command() + " vscode " + quote(written("colored.langmaker", text)) + " -o " + quote(folder));
+            qb_assert(run.code == 0)
+
+            const std::string package = file_of(folder, "package.json");
+
+            // a type which an editor holds is a type it colors, and one it does not hold is a
+            // type of the sheet which it draws as the meaning of the editor it is closest to
+            qb_assert(says(package, "{\"id\": \"comment\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"identifier\", \"superType\": \"variable\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"definition\", \"description\""))
+
+            // the colors of the sheet are the colors of the editor, in the text and in the tree
+            qb_assert(says(package, "{\"scope\": \"langmaker.comment\", \"settings\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}}"))
+            qb_assert(says(package, "{\"scope\": \"langmaker.identifier\", \"settings\": {\"foreground\": \"#d19a66\"}}"))
+            qb_assert(says(package, "\"comment\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}"))
+            qb_assert(says(package, "\"identifier\": {\"foreground\": \"#d19a66\"}"))
+            // a modifier draws the type it is of, with what it adds to it
+            qb_assert(says(package, "\"identifier.definition\": {\"foreground\": \"#d19a66\", \"fontStyle\": \"bold\"}"))
+
+            // a type of a sheet is a scope of the language it is of, which the colors of a
+            // theme fall back on, and the live language holds the meanings of them all
+            qb_assert(says(package, "\"language\": \"zoo\""))
+            qb_assert(says(package, "\"identifier\": [\"langmaker.identifier\"]"))
+            qb_assert(says(package, "\"identifier.definition\": [\"langmaker.identifier.definition\"]"))
+            qb_assert(says(package, "\"language\": \"zoo-live\""))
         })
 
         qb_test("a pattern of a style sheet is a regex, or a rule of the language", {

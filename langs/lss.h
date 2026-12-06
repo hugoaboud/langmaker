@@ -207,6 +207,7 @@ namespace lss {
         virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;
         virtual std::string to_json(std::string file) const = 0;
         virtual void destroy() const = 0;
+        virtual void check(semantics::Checker& checker) const = 0;
     };
 
     struct Grammar;
@@ -232,6 +233,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `TypeDecl` of the gsf. */
@@ -249,6 +252,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `ModifierDecl` of the gsf. */
@@ -266,6 +271,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `AssignDecl` of the gsf. */
@@ -283,6 +290,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `TypeParam` of the gsf. */
@@ -300,6 +309,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `ModifierParam` of the gsf. */
@@ -317,6 +328,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     /** The rule `AssignParam` of the gsf. */
@@ -335,6 +348,8 @@ namespace lss {
         std::string to_json(std::string file) const override;
 
         void destroy() const override;
+
+        void check(semantics::Checker& checker) const override;
     };
 
     inline const char* Grammar::kind_str() const { return "Grammar"; }
@@ -371,6 +386,11 @@ namespace lss {
             ss << '}';
             ss << '}';
             return ss.str();
+        }
+
+    inline void Grammar::check(semantics::Checker& checker) const {
+            checker.named("Grammar", "", checker.text_of(this->start, this->end));
+            for (const auto* it : this->declarations) if (it != nullptr) it->check(checker);
         }
     inline const char* TypeDecl::kind_str() const { return "TypeDecl"; }
 
@@ -417,6 +437,12 @@ namespace lss {
             ss << '}';
             return ss.str();
         }
+
+    inline void TypeDecl::check(semantics::Checker& checker) const {
+            checker.named("TypeDecl", "", checker.text_of(this->start, this->end));
+            if (this->name.kind == AST::Data::STRING) checker.named("TypeDecl", "name", checker.text_of(this->name.start, this->name.end));
+            for (const auto* it : this->params) if (it != nullptr) it->check(checker);
+        }
     inline const char* ModifierDecl::kind_str() const { return "ModifierDecl"; }
 
     inline void ModifierDecl::collect_errors(std::vector<err::AST::Error>& out) const {
@@ -461,6 +487,12 @@ namespace lss {
             ss << '}';
             ss << '}';
             return ss.str();
+        }
+
+    inline void ModifierDecl::check(semantics::Checker& checker) const {
+            checker.named("ModifierDecl", "", checker.text_of(this->start, this->end));
+            if (this->name.kind == AST::Data::STRING) checker.named("ModifierDecl", "name", checker.text_of(this->name.start, this->name.end));
+            for (const auto* it : this->params) if (it != nullptr) it->check(checker);
         }
     inline const char* AssignDecl::kind_str() const { return "AssignDecl"; }
 
@@ -507,6 +539,12 @@ namespace lss {
             ss << '}';
             return ss.str();
         }
+
+    inline void AssignDecl::check(semantics::Checker& checker) const {
+            checker.named("AssignDecl", "", checker.text_of(this->start, this->end));
+            if (this->scope.kind == AST::Data::STRING) checker.named("AssignDecl", "scope", checker.text_of(this->scope.start, this->scope.end));
+            for (const auto* it : this->params) if (it != nullptr) it->check(checker);
+        }
     inline const char* TypeParam::kind_str() const { return "TypeParam"; }
 
     inline void TypeParam::collect_errors(std::vector<err::AST::Error>& out) const {
@@ -550,6 +588,12 @@ namespace lss {
             ss << '}';
             ss << '}';
             return ss.str();
+        }
+
+    inline void TypeParam::check(semantics::Checker& checker) const {
+            checker.named("TypeParam", "", checker.text_of(this->start, this->end));
+            if (this->key.kind == AST::Data::STRING) checker.named("TypeParam", "key", checker.text_of(this->key.start, this->key.end));
+            if (this->value.kind == AST::Data::STRING) checker.named("TypeParam", "value", checker.text_of(this->value.start, this->value.end));
         }
     inline const char* ModifierParam::kind_str() const { return "ModifierParam"; }
 
@@ -595,6 +639,12 @@ namespace lss {
             ss << '}';
             return ss.str();
         }
+
+    inline void ModifierParam::check(semantics::Checker& checker) const {
+            checker.named("ModifierParam", "", checker.text_of(this->start, this->end));
+            if (this->key.kind == AST::Data::STRING) checker.named("ModifierParam", "key", checker.text_of(this->key.start, this->key.end));
+            if (this->value.kind == AST::Data::STRING) checker.named("ModifierParam", "value", checker.text_of(this->value.start, this->value.end));
+        }
     inline const char* AssignParam::kind_str() const { return "AssignParam"; }
 
     inline void AssignParam::collect_errors(std::vector<err::AST::Error>& out) const {
@@ -637,17 +687,24 @@ namespace lss {
             ss << "" << "\"" << "key" << "\":";
             ss << data_json("text", this->key.start, this->key.end, this->key.text(file));
             ss << "," << "\"" << "type" << "\":";
-            ss << data_json("ref", this->type.start, this->type.end, this->type.text(file));
+            ss << AST::ref_json(this->type.value.string, this->type.start, this->type.end, this->type.text(file));
             ss << "," << "\"" << "modifiers" << "\":";
             ss << '[';
             for (size_t i = 0; i < this->modifiers.size(); i++) {
                 if (i > 0) ss << ',';
-                ss << data_json("ref", this->modifiers[i].start, this->modifiers[i].end, this->modifiers[i].text(file));
+                ss << AST::ref_json(this->modifiers[i].value.string, this->modifiers[i].start, this->modifiers[i].end, this->modifiers[i].text(file));
             }
             ss << ']';
             ss << '}';
             ss << '}';
             return ss.str();
+        }
+
+    inline void AssignParam::check(semantics::Checker& checker) const {
+            checker.named("AssignParam", "", checker.text_of(this->start, this->end));
+            if (this->key.kind == AST::Data::STRING) checker.named("AssignParam", "key", checker.text_of(this->key.start, this->key.end));
+            checker.reference(this->type);
+            for (const auto& it : this->modifiers) checker.reference(it);
         }
     inline void Grammar::destroy() const {
         for (const auto* it : this->declarations) if (it != nullptr) it->destroy();
@@ -742,6 +799,15 @@ namespace lss {
             out.kind = AST::Data::STRING;
             out.start = node.start;
             out.end = node.end;
+            return out;
+        }
+
+        /** What the text of a node reads as a value, when it is a reference to
+            a node of the rule the path names. */
+        AST::Data as_ref(const char* path, const CST::Node& node) {
+            AST::Data out = as_text(node);
+            out.kind = AST::Data::REF;
+            out.value.string = path;
             return out;
         }
 
@@ -998,7 +1064,7 @@ namespace lss {
                 Nodes found = { &cst };
                 found = by_index(found, 5);
                 if (!found.empty()) {
-                    out->type = as_text(*found.front());
+                    out->type = as_ref("TypeDecl", *found.front());
                     filled = true;
                 }
             }
@@ -1010,7 +1076,7 @@ namespace lss {
                 found = by_rule(found, "modifier", 0);
                 found = by_index(found, 3);
                 for (const auto* one : found) {
-                    out->modifiers.push_back(as_text(*one));
+                    out->modifiers.push_back(as_ref("ModifierDecl", *one));
                     filled = true;
                 }
             }

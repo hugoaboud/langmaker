@@ -32,6 +32,8 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(write_module("plain").code == 0)
 
             const std::string typings = load((scratch() / "plain" / "zoo.ts").string());
+            // the cst of a document is what a host reads beside the ast of it
+            qb_assert(says(typings, "_langmaker_cst(): number;"))
             // a rule of the gsf is an interface, and a prop of it is a field of it
             qb_assert(says(typings, "export interface Zoo {"))
             qb_assert(says(typings, "animals: Animal[];"))
@@ -52,6 +54,38 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(run.out, "\"animals\":["))
             // a value says where it was read, so a token of it is a span of the document
             qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
+        })
+
+        qb_test("the module says a reference no node of the ast names", {
+            // the ast is said as it is read, and what a check of it says is said with it
+            const std::string gsf = written("unresolved-wasm.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of()\n  buddy? = ref<Animal.unknown>()\n");
+            const Run written_ = checked(command() + " wasm " + quote(example("zoo.peg")) + " " + quote(gsf) + " -o " + quote(folder_of("refs")));
+            qb_assert(written_.code == 0)
+
+            const Program& host = cli_case::host("refs");
+            qb_assert_or(host.path.empty() == false, std::cout << host.error;)
+
+            const Run run = checked(quote(host.path) + " " + quote(document("catdog.txt", "catdog")));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"ok\":true"))
+            qb_assert(says(run.out, "\"animals\":["))
+            qb_assert(says(run.out, "\"code\":\"AST_UNRESOLVED_REF\""))
+            qb_assert(says(run.out, "no Animal.unknown is named that"))
+        })
+
+        qb_test("the module says the cst which the ast of a document was read out of", {
+            qb_assert(write_module("plain").code == 0)
+
+            const Program& host = cli_case::host("plain");
+            qb_assert_or(host.path.empty() == false, std::cout << host.error;)
+
+            const Run run = checked(quote(host.path) + " " + quote(document("catdog.txt", "catdog")) + " cst");
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"ok\":true"))
+            // the notation of the document, which is a tree of its own beside the ast of it
+            qb_assert(says(run.out, "\"cst\":{"))
+            qb_assert(says(run.out, "\"rule\":\"animal\""))
         })
 
         qb_test("the module says what it could not read of a document", {

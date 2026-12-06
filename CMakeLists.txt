@@ -54,6 +54,7 @@ add_custom_command(
         ${PROJECT_SOURCE_DIR}/include/core/syntax/schema.h
         ${PROJECT_SOURCE_DIR}/include/core/syntax/tree.h
         ${PROJECT_SOURCE_DIR}/include/core/semantics/bundler.h
+        ${PROJECT_SOURCE_DIR}/include/core/semantics/checker.h
         ${PROJECT_SOURCE_DIR}/include/core/semantics/compiler.h
         ${PROJECT_SOURCE_DIR}/include/core/semantics/parser.h
         ${PROJECT_SOURCE_DIR}/include/core/semantics/schema.h

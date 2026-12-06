@@ -24,7 +24,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { EXTENSION } from "./config";
-import { NO_STYLE, ParseError, State, Style, diagnostics_of, encode_spans, style_of, tokens_of } from "./language";
+import { CstNode, NO_STYLE, ParseError, State, Style, diagnostics_of, encode_spans, style_of, tokens_of } from "./language";
 import { Offsets } from "./offsets";
 import { Html, Panel, escape } from "./webview";
 
@@ -137,6 +137,7 @@ interface Compiler {
     _langmaker_compile(): number;
     _langmaker_style(): number;
     _langmaker_parse(): number;
+    _langmaker_cst(): number;
     _langmaker_spec(): number;
     _langmaker_free(): void;
     UTF8ToString(pointer: number): string;
@@ -314,6 +315,22 @@ export class LiveParser {
         return new State(version, text, this.answer(text));
     }
 
+    /** The cst of a text: the notation of it, which the ast of it was read out of. */
+    cst(text: string): CstNode | null {
+        const answer = this.answer(text);
+        if (answer.ok !== true) return null;
+
+        // a language of no semantics says the cst of a document as what it says of it
+        if (answer.cst !== undefined) return answer.cst;
+
+        // a module which was built before the notation of a document was said as well holds no
+        // tree of it: the inspector says no cst of the document rather than fail on it
+        if (typeof this.module._langmaker_cst !== "function") return null;
+
+        const tree = JSON.parse(this.module.UTF8ToString(this.module._langmaker_cst()));
+        return tree.ok === true ? (tree.cst ?? null) : null;
+    }
+
     /** What reading a text said of it, which is how far the language read it: a text which
         stops at the syntax of a language is no document of it, and one which stops at the
         semantics of it is a document whose ast was not built. */
@@ -407,6 +424,21 @@ export class LiveServer implements vscode.Disposable {
     /** The language which is selected, and which reads the documents of the live language. */
     get selected(): LiveLanguage | null {
         return this.held_selected;
+    }
+
+    /** The name of the language which is selected, which a reader of a tree is told. */
+    get display(): string {
+        return this.held_selected === null ? EXTENSION.name + " Live" : this.held_selected.display;
+    }
+
+    /** Whether a document of the live language is read as its notation, which is a cst of it. */
+    get cst(): boolean {
+        return this.parser !== null && this.held_selected !== null;
+    }
+
+    /** Whether a document of the live language is read as its semantics, which is an ast. */
+    get ast(): boolean {
+        return this.compiled.ast;
     }
 
     /** The style sheet of the language which is selected, as it is written now. */
@@ -526,6 +558,12 @@ export class LiveServer implements vscode.Disposable {
         return file === selected.syntax || file === selected.semantics || file === selected.style || file === selected.spec;
     }
 
+    /** The cst of a document, which the language which is selected read the ast of it out of. */
+    cst_of(document: vscode.TextDocument): CstNode | null {
+        if (this.parser === null || !this.compiled.ok) return null;
+        return this.parser.cst(document.getText());
+    }
+
     /** The tree of a document, as the language which is selected reads it. */
     state_of(document: vscode.TextDocument): State {
         if (this.parser === null || !this.compiled.ok) {
@@ -545,7 +583,7 @@ export class LiveServer implements vscode.Disposable {
         if (state.root === null) return none;
 
         const spans = tokens_of(state, this.held_style, types, modifiers);
-        return new vscode.SemanticTokens(encode_spans(spans, state.offsets), types.length.toString());
+        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
     }
 
     /** The document of the spec of the language which is selected, when it is open. */

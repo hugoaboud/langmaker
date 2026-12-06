@@ -511,22 +511,27 @@ The selector of a reference names a rule and, below it, a `text_of` prop
 (`ref<Entry>` alone is an error): a reference is matched by a text, and a rule
 without a text prop has none to match.
 
-A reference that names nothing stays unresolved, and the linking reports it as an
-error of the tree (`Unresolved reference 'zzz', no Entry.key is named that`), so
-a document whose names do not resolve is not silently wrong:
+A reference that names nothing stays unresolved, and the checks of the ast report it
+(`Unresolved reference 'zzz', no Entry.key is named that`), so a document whose
+names do not resolve is not silently wrong:
 
 ```cpp
 auto ast = mylang::build(input);
 
-for (const auto& it : ast.all_errors()) {
-    std::cerr << it.to_str() << std::endl;
+// what the semantics of the language cannot read of the document, which is a reference to a
+// node no rule of the ast built: a name written, and never declared
+semantics::Checker checker(input);
+const semantics::Checked checked = checker.check(*ast);
+
+for (const auto& it : checked.errors) {
+    std::cerr << it.message() << std::endl;
 }
 ```
 
-A tree can also be linked against others (`ast::link_refs(root, { &other })`),
-which is how a file refers to a name declared elsewhere. Each selector is
-resolved once per linking, so a document with many references walks its nodes
-once per reference transformer.
+The checks are the ones of `include/core/semantics/checker.h`, and each of them is a
+method of its own, so what a document is checked for is one method more: `check()`
+reads the ast of a document which was read at run time, with the tables of the
+language, and the ast a generated parser built, which walks itself.
 
 #### Variants
 
@@ -608,6 +613,16 @@ An alternative may also name another ruleset, as `TypeDef` does above: the node 
 handed to it, and the case it builds is the case of this ruleset. The rules of that
 ruleset are alternatives of this one as well, so there is no union of unions: a
 ruleset is always a union of rules, and each rule is one alternative.
+
+
+An alternative can also be a reference:
+
+```gsf
+  ref<Animal>(animal): 0
+```
+
+The selector after `:` is used to select (from the ruleset cst node) a CST node, then the selector inside `()` is used to select the property (from the ruleset cst node).
+
 
 #### Example
 

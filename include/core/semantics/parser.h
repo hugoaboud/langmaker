@@ -49,7 +49,16 @@
     }()
 
 #define __SEMANTICS_TEXT(START, END) __SEMANTICS_DATA(STRING, START, END)
-#define __SEMANTICS_REF(START, END) __SEMANTICS_DATA(STRING, START, END)
+
+// A reference says the path of the rule it names, which is the rule and the prop of it a name
+// is read of: a check resolves it against the nodes of the ast
+#define __SEMANTICS_REF(PATH, START, END) \
+    [&] { \
+        AST::Prop __prop = __SEMANTICS_DATA(STRING, START, END); \
+        __prop.value.data.kind = AST::Data::REF; \
+        __prop.value.data.value.string = (PATH); \
+        return __prop; \
+    }()
 
 #define __SEMANTICS_NUMBER(VALUE, START, END) \
     [&] { \
@@ -191,7 +200,13 @@ namespace langmaker::semantics {
         AST::Prop value(const Transform& transform, const CST::Node& node) {
             switch (transform.kind) {
                 case Transform::VALUE_OF: return __SEMANTICS_NUMBER(number_of(node), node.start, node.end);
-                case Transform::REF: return __SEMANTICS_REF(node.start, node.end);
+                // the path of a reference is interned by the compiler, so it is held by the
+                // tables, which an ast is read as long as: a table written by hand may hold
+                // none, and a reference of it names no rule
+                case Transform::REF: {
+                    const bool named = this->grammar.names != nullptr && transform.name_from < transform.name_to;
+                    return __SEMANTICS_REF(named ? this->grammar.names[transform.name_from] : "", node.start, node.end);
+                }
                 default: return __SEMANTICS_TEXT(node.start, node.end);
             }
         }

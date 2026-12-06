@@ -346,7 +346,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             delete res.ast;
         })
 
-        qb_test("a reference prop reads the text it is written with", {
+        qb_test("a reference prop reads the text it is written with, and the rule it names", {
             SemanticsSchema schema;
             schema.root = schema.rule("Root", {
                 schema.prop("first", { schema.read(semantics::Transform::REF, { by_rule("ref") }) })
@@ -359,8 +359,13 @@ qb_suite(semantics_parser, "semantics > parser", {
             const semantics::res_t res = semantics::parse(schema.grammar(), tree, input);
             qb_assert(res.ok == true)
 
+            // a reference says the text it is written with, and the path of the rule it names,
+            // which the tables of the language hold: a table written by hand names none
             AST_PROP(res.ast, "first")
-            PROP_TEXT(prop, input, "12")
+            PROP_KIND(prop, DATA)
+            qb_assert(prop->value.data.kind == AST::Data::REF)
+            qb_assert(prop->value.data.text(input) == "12")
+            qb_assert(prop->value.data.path().empty())
             delete res.ast;
         })
     })

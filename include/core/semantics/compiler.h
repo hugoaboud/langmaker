@@ -141,6 +141,22 @@ namespace langmaker::semantics {
             return from;
         }
 
+        /** The path of a reference, interned as one name: the rule it names, and the prop of
+            that rule a name of a node is read of, written `Type.prop`. */
+        uint32_t path_of(const std::vector<AST::Data>& path) {
+            std::string held = {};
+
+            for (const auto& it : path) {
+                const std::string name = this->text_of(it);
+                if (name.empty()) continue;
+                held += (held.empty() ? "" : ".") + name;
+            }
+
+            const uint32_t at = (uint32_t) names.size();
+            names.push_back(this->hold(held));
+            return at;
+        }
+
         Transform transform(const gsf::Transform& transform) {
             Transform out = {};
 
@@ -184,10 +200,11 @@ namespace langmaker::semantics {
                     return out;
                 }
                 case gsf::Transform::Kind::REFERENCE: {
-                    // the path of the reference, and the text it is written with
+                    // the path of the reference, as one name: the rule it names, and the prop
+                    // of that rule a name of a node is read of, which an ast says of it
                     out.kind = Transform::REF;
-                    out.name_from = transform.path == nullptr ? (uint32_t) names.size() : this->names_of(transform.path->names);
-                    out.name_to = (uint32_t) names.size();
+                    out.name_from = this->path_of(transform.path == nullptr ? std::vector<AST::Data>() : transform.path->names);
+                    out.name_to = out.name_from + 1;
                     if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
                 }

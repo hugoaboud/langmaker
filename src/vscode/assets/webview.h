@@ -76,13 +76,22 @@ if (filter !== null) {
     });
 }
 
-for (const button of document.querySelectorAll("button")) {
+for (const button of document.querySelectorAll("button[data-start]")) {
     button.addEventListener("click", (event) => {
         // the button reveals the row it sits on, and does not fold the tree it sits in
         event.preventDefault();
         event.stopPropagation();
         reveal(button);
     });
+}
+
+// a panel is written whole again when the document is written, so what a reader did to a row
+// of a tree, or to a tab of it, is what the panel is told of
+for (const row of document.querySelectorAll("details[data-path]")) {
+    row.addEventListener("toggle", () => vscode.postMessage({ command: "toggle", path: row.dataset.path, open: row.open }));
+}
+for (const tab of document.querySelectorAll("button[data-tab]")) {
+    tab.addEventListener("click", () => vscode.postMessage({ command: "tab", tab: tab.dataset.tab }));
 }
 for (const row of document.querySelectorAll("div.row[data-start]")) {
     row.addEventListener("click", () => reveal(row));

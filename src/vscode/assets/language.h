@@ -34,12 +34,15 @@ export interface Text {
     text: string;
 }
 
-/** A reference: the name of a node of the ast, and the text of it. */
+/** A reference: the name of a node of the ast, the text of it, and what it names. */
 export interface Ref {
     kind: "ref";
     start: number;
     end: number;
     text: string;
+    /** The path of the rule it names, which is the rule of the node, and the prop of it the
+        name is read of: `Type` or `Type.prop`. */
+    target?: string;
 }
 
 /** A node of an ast, as the module says it. */
@@ -281,28 +284,92 @@ export function tokens_of(state: State, style: Style, types: string[], modifiers
     return spans;
 }
 
+/**
+ * What of a span the spans which are told cover not: a span which is told elsewhere leaves the
+ * spans of a text it does not cover, and the span of a text it holds leaves nothing.
+ *
+ * The spans which are told are told from the last of the document to the first, and no one of
+ * them covers another, so the first one which ends before this one begins ends the walk of them.
+ */
+function uncovered(span: number[], told: number[][]): number[][] {
+    let pieces = [[span[0], span[1], span[2], span[3]]];
+
+    for (const other of told) {
+        if (other[1] <= span[0]) break;
+        if (other[0] >= span[1]) continue;
+
+        const left: number[][] = [];
+        for (const piece of pieces) {
+            if (other[1] <= piece[0] || other[0] >= piece[1]) {
+                left.push(piece);
+                continue;
+            }
+            if (other[0] > piece[0]) left.push([piece[0], other[0], piece[2], piece[3]]);
+            if (other[1] < piece[1]) left.push([other[1], piece[1], piece[2], piece[3]]);
+        }
+        pieces = left;
+    }
+
+    return pieces;
+}
+
+/**
+ * The tokens of a document, as the editor reads them: the line a token is on, the column of it,
+ * the length of it, the type it is drawn as, and the modifiers of it, which are the bits of the
+ * legend of the language.
+ *
+ * An editor reads a token of one line, and reads no token which another one covers: the span of
+ * a node holds the spans of the nodes it holds, so the ones which are read are the spans of what
+ * a node holds, which say more of a text than the node says, and the span of the node itself is
+ * read of what of it they leave. The span of a node which holds spans is thus read line by line,
+ * as the spans of the lines it is of.
+ */
+export function tokens_in_lines(spans: number[][], offsets: Offsets, text: string): number[][] {
+    // the span of a node comes before the spans of the nodes it holds, and a span of a text
+    // comes before a span of a text it holds, so a span comes after the ones it covers
+    const ordered = spans.slice().sort((one, other) => one[0] - other[0] || other[1] - one[1]);
+
+    // a span is read around the ones it covers, which are read before it, so the spans which
+    // are read are read from the last of them to the first, and held in that order
+    const told: number[][] = [];
+    for (let at = ordered.length - 1; at >= 0; at--) {
+        for (const piece of uncovered(ordered[at], told).reverse()) told.push(piece);
+    }
+
+    // a span of more than one line is read as the spans of the lines it is of, as a token is a
+    // span of one line
+    const out: number[][] = [];
+    for (const piece of told) {
+        let from = piece[0];
+        while (from < piece[1]) {
+            const end = Math.min(piece[1], Math.max(from, offsets.lineEnd(from)));
+            const span = trimmed(text, offsets, from, end);
+
+            const length = offsets.toChar(span.end) - offsets.toChar(span.start);
+            if (length > 0) out.push([offsets.line(span.start), offsets.column(span.start), length, piece[2], piece[3]]);
+
+            from = end >= piece[1] ? piece[1] : end + 1;
+        }
+    }
+
+    out.sort((one, other) => one[0] - other[0] || one[1] - other[1]);
+    return out;
+}
+
 /** The tokens of a document, as the editor reads them: relative, line by line. */
-export function encode_spans(spans: number[][], offsets: Offsets): Uint32Array {
-    spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+export function encode_spans(spans: number[][], offsets: Offsets, text: string): Uint32Array {
+    const tokens = tokens_in_lines(spans, offsets, text);
 
     const out: number[] = [];
     let line = 0;
     let column = 0;
-    let last = -1;
 
-    for (const span of spans) {
-        // a token which starts before the one before it ends is part of that one
-        if (span[0] < last) continue;
-        last = span[1];
-
-        const at = offsets.line(span[0]);
-        const start = offsets.column(span[0]);
-        const length = offsets.toChar(span[1]) - offsets.toChar(span[0]);
-        if (length <= 0) continue;
-
-        out.push(at - line, at === line ? start - column : start, length, span[2], span[3]);
-        line = at;
-        column = start;
+    // a token is read as the span between the one before it and it, and a line of the document
+    // which holds no token is a line which the token after it is told from
+    for (const token of tokens) {
+        out.push(token[0] - line, token[0] === line ? token[1] - column : token[1], token[2], token[3], token[4]);
+        line = token[0];
+        column = token[1];
     }
 
     return new Uint32Array(out);
@@ -333,6 +400,11 @@ export class Language {
     /** Whether the language holds a parser, or is styled by the text of it alone. */
     get parsed(): boolean {
         return this.config.wasm !== undefined;
+    }
+
+    /** Whether a document of it is read as its notation, which is a language of a syntax. */
+    get cst(): boolean {
+        return this.parsed;
     }
 
     /** Whether the tree of a document of it is its ast, and not the cst of its notation. */
@@ -369,16 +441,42 @@ export class Language {
     parse(version: number, text: string): State {
         if (this.module === null) return new State(version, text, { ok: false, errors: [] });
 
-        // a host writes the text of a document into the memory of the module, and reads
-        // the answer of it: the tree of the document, or what the parser made of it
+        const answer = this.read(text);
+        this.module._langmaker_free();
+
+        return new State(version, text, answer as Answer);
+    }
+
+    /** The cst of a document: the notation of it, which the ast of it was read out of. */
+    cst_of(document: vscode.TextDocument): CstNode | null {
+        if (this.module === null) return null;
+
+        // a language of no semantics says the cst of a document as what it says of it
+        const state = this.state_of(document);
+        if (state.cst !== null) return state.cst;
+
+        // a module which was built before the notation of a document was said as well holds no
+        // tree of it: the inspector says no cst of the document rather than fail on it
+        if (typeof this.module._langmaker_cst !== "function") return null;
+
+        // the notation of a document and what it means are the two trees of one reading, so the
+        // document is read again to say the tree the ast of it was read out of
+        this.read(document.getText());
+        const answer = JSON.parse(this.module.UTF8ToString(this.module._langmaker_cst()));
+        this.module._langmaker_free();
+
+        return answer.ok === true ? (answer.cst ?? null) : null;
+    }
+
+    /** What the module of the language says of a text, which holds both trees of it. */
+    private read(text: string): any {
+        // a host writes the text of a document into the memory of the module, and reads the
+        // answer of it: the tree of the document, or what the parser made of it
         const size = this.module.lengthBytesUTF8(text) + 1;
         const pointer = this.module._langmaker_alloc(size);
         this.module.stringToUTF8(text, pointer, size);
 
-        const answer = JSON.parse(this.module.UTF8ToString(this.module._langmaker_parse()));
-        this.module._langmaker_free();
-
-        return new State(version, text, answer as Answer);
+        return JSON.parse(this.module.UTF8ToString(this.module._langmaker_parse()));
     }
 
     /** What the language could not read of a document, as the editor marks it. */
@@ -395,7 +493,7 @@ export class Language {
         if (state.root === null) return new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
 
         const spans = tokens_of(state, this.style, types, modifiers);
-        return new vscode.SemanticTokens(encode_spans(spans, state.offsets), types.length.toString());
+        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
     }
 
     /**

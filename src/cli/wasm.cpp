@@ -24,9 +24,11 @@ namespace langmaker::cli {
                 << "// A host writes the text of a document into the memory of the module with\n"
                 << "// `langmaker_alloc`, and reads the answer of `langmaker_parse`: the ast of the"
                 << " document\n"
-                << "// as json, or what the parser could not read of it. `langmaker_free` gives the\n"
-                << "// memory of an answer back, and one document is read at a time. A text written\n"
-                << "// with its terminator reads as the text before it.\n\n";
+                << "// as json, or what the parser could not read of it. The cst the ast of the document\n"
+                << "// was read out of is what `langmaker_cst` says of it, which is the tree of the\n"
+                << "// notation of the document. `langmaker_free` gives the memory of a reading back,\n"
+                << "// and one document is read at a time. A text written with its terminator reads\n"
+                << "// as the text before it.\n\n";
 
             // the parser of the language is the header of it, which the module reads, or holds
             if (embed) {
@@ -50,18 +52,50 @@ namespace {
     /** The text a host wrote into the module, and the answer it reads back. */
     std::string input = {};
     std::string answer = {};
+    std::string tree = {};
+
+    /** The cst a host reads the notation of a document as, which the semantics of the language
+        read the ast of it out of: it is the last one which was read, and no older one is held. */
+    const langmaker::CST::Node* cst = nullptr;
+
+    /** The text a host wrote, which ends before the terminator of it, when one was written. */
+    std::string text_of() {
+        return (!input.empty() && input.back() == '\0') ? input.substr(0, input.size() - 1) : input;
+    }
+
+    /** The cst a host read is a tree of one document, which is held until another is read. */
+    void clear_cst() {
+        if (cst != nullptr) {
+            delete cst;
+            cst = nullptr;
+        }
+    }
 
     /** Says the errors of a document, as a host reads them. */
     template <typename Errors>
     std::string errors_of(const Errors& errors) {
         std::string out = "{\"ok\":false,\"errors\":[";
-        size_t at = 0;
+        std::size_t at = 0;
         for (const auto& one : errors) out += (at++ == 0 ? "" : ",") + one.to_json();
         return out + "]}";
     }
 
+    /** Says what the checks of an ast found, as a host reads it, or nothing when they found
+        nothing: an ast is said as it is, and what a check of it says is said with it. */
+    template <typename Errors>
+    std::string checked_of(const Errors& errors) {
+        if (errors.empty()) return "";
+
+        std::string out = ",\"errors\":[";
+        std::size_t at = 0;
+        for (const auto& one : errors) out += (at++ == 0 ? "" : ",") + one.to_json();
+        return out + "]";
+    }
+
     /** The answer to the text of a document: the tree of it as json, or its errors. */
     std::string answer_of(const std::string& text) {
+        clear_cst();
+
         const syntax::res_t read = )" << name << R"(::parse(text);
 
         // a text which is not one of the language is said as far as it was read
@@ -75,28 +109,28 @@ namespace {
             if (ast) {
                 out << "\n        // the ast of the document, as the semantics of the language builds it\n"
                     << "        const " << name << "::" << root << "* ast = " << name << "::build(*read.cst, text);\n"
-                    << "\n        // the cst a document was read as is the caller's to free\n"
+                    << "\n        // the cst a document was read as is held until another one is read\n"
+                    << "        cst = read.cst;\n"
                     << "        if (ast == nullptr) {\n"
-                    << "            delete read.cst;\n"
                     << "            return \"{\\\"ok\\\":false,\\\"errors\\\":[\\\"the ast of the document was not built\\\"]}\";\n"
                     << "        }\n\n"
                     << "        std::vector<err::AST::Error> errors = {};\n"
                     << "        ast->collect_errors(errors);\n"
                     << "        if (!errors.empty()) {\n"
                     << "            const std::string out = errors_of(errors);\n"
-                    << "            delete read.cst;\n"
                     << "            ast->destroy();\n"
                     << "            return out;\n"
                     << "        }\n\n"
-                    << "        const std::string out = \"{\\\"ok\\\":true,\\\"ast\\\":\" + ast->to_json(text) + \"}\";\n"
-                    << "        delete read.cst;\n"
+                    << "        // what the checks of the ast say of it, which a reader of it is told\n"
+                    << "        const semantics::Checked checked = semantics::check(*ast, text);\n"
+                    << "        const std::string out = \"{\\\"ok\\\":true,\\\"ast\\\":\" + ast->to_json(text) + checked_of(checked.errors) + \"}\";\n"
                     << "        // a tree of nodes is destroyed at its root, which owns the nodes below it\n"
                     << "        ast->destroy();\n"
                     << "        return out;\n";
             } else {
                 out << "\n        // a language with no gsf holds no ast, so the cst of the document is said\n"
                     << "        const std::string out = \"{\\\"ok\\\":true,\\\"cst\\\":\" + read.cst->to_json(text) + \"}\";\n"
-                    << "        delete read.cst;\n"
+                    << "        cst = read.cst;\n"
                     << "        return out;\n";
             }
 
@@ -106,23 +140,37 @@ namespace {
 // What a host calls of the module, one entry point to each step of a reading
 
 LANGMAKER_EXPORT char* langmaker_alloc(const int size) {
+    // a document which is written is not the one which was read before it
+    clear_cst();
+
     input.assign((size_t) size, '\0');
     return input.data();
 }
 
 LANGMAKER_EXPORT const char* langmaker_parse() {
-    // a host which writes a text as a C string writes the terminator of it as well, and a
-    // document ends before that: the grammar of a language reads the end of a text as a
-    // term of its own, so the terminator of the memory of a module is not a term of it
-    const std::string text = (!input.empty() && input.back() == '\0') ? input.substr(0, input.size() - 1) : input;
-    answer = answer_of(text);
+    answer = answer_of(text_of());
     return answer.c_str();
+}
+
+LANGMAKER_EXPORT const char* langmaker_cst() {
+    // the notation of a document is the tree the ast of it is read out of, so a reader of the
+    // tree of a document reads it as well as what the document means
+    if (cst == nullptr) {
+        tree = "{\"ok\":false,\"errors\":[{\"code\":\"NO_CST\",\"message\":\"no document is read to say the cst of\"}]}";
+        return tree.c_str();
+    }
+
+    tree = "{\"ok\":true,\"cst\":" + cst->to_json(text_of()) + "}";
+    return tree.c_str();
 }
 
 LANGMAKER_EXPORT void langmaker_free() {
     std::string empty = {};
     input.swap(empty);
     answer.swap(empty);
+    tree.swap(empty);
+
+    clear_cst();
 }
 )";
 
@@ -234,6 +282,8 @@ LANGMAKER_EXPORT void langmaker_free() {
                 << "    _free(pointer: number): void;\n"
                 << "    /** The answer to the document in that memory, as json. */\n"
                 << "    _langmaker_parse(): number;\n"
+                << "    /** The cst of the document which was read last, as json. */\n"
+                << "    _langmaker_cst(): number;\n"
                 << "    _langmaker_free(): void;\n"
                 << "    UTF8ToString(pointer: number): string;\n"
                 << "    stringToUTF8(text: string, pointer: number, size: number): void;\n"

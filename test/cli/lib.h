@@ -258,6 +258,7 @@ int main(int argc, char* argv[]) {
 extern "C" {
     char* langmaker_alloc(int size);
     const char* langmaker_parse();
+    const char* langmaker_cst();
     void langmaker_free();
 }
 
@@ -270,7 +271,16 @@ int main(int argc, char* argv[]) {
     // a host writes the text of a document into the memory of the module, and reads the
     // answer of it: one document is read at a time
     std::memcpy(langmaker_alloc((int) text.size()), text.data(), text.size());
-    std::cout << langmaker_parse() << std::endl;
+
+    // the answer to a document is the ast of it, and the cst the ast of it was read out of is
+    // what a host which asks for it reads
+    if (argc > 2 && std::string(argv[2]) == "cst") {
+        langmaker_parse();
+        std::cout << langmaker_cst() << std::endl;
+    } else {
+        std::cout << langmaker_parse() << std::endl;
+    }
+
     langmaker_free();
     return 0;
 }

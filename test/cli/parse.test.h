@@ -52,6 +52,31 @@ qb_suite(cli_parse, "cli > parse", {
             qb_assert(says(run.err, "Unexpected text, animal is required"))
         })
 
+        qb_test("a reference says the rule it names", {
+            const std::string gsf = written("refs-parse.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of()\n  buddy? = ref<Animal.type>()\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " --json catdog");
+
+            qb_assert(run.code == 0)
+            // a reference says what it is, where it was read, the text of it, and the rule it
+            // names, which a reader of the tree resolves it with
+            qb_assert(says(run.out, "\"buddy\":{\"kind\":\"ref\",\"start\":0,\"end\":3,\"text\":\"cat\",\"target\":\"Animal.type\"}"))
+        })
+
+        qb_test("a reference which names no node of the ast is an error", {
+            const std::string gsf = written("unresolved-parse.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of()\n  buddy? = ref<Animal.unknown>()\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " catdog");
+
+            qb_assert(run.code == PARSE_ERROR)
+            // the ast of the text is said as far as it was read, and what the checks of it
+            // said of it is said as well
+            qb_assert(says(run.out, "animals: 2 nodes"))
+            qb_assert(says(run.err, "Unresolved reference 'cat', no Animal.unknown is named that"))
+        })
+
         qb_test("a gsf of no root rule builds no ast", {
             const std::string gsf = written("noroot-parse.gsf", "Animal:\n  type = text_of()\n");
 

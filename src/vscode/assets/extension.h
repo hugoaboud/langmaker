@@ -22,6 +22,7 @@ import * as vscode from "vscode";
 
 import { EXTENSION } from "./config";
 import { Language, read_style } from "./language";
+import { Hover } from "./hover";
 import { Inspector } from "./inspector";
 import { LivePanel, LiveServer } from "./live";
 import { Styler } from "./style";
@@ -163,6 +164,9 @@ function register(language: Language): void {
         provideDefinition: (document, position) => language.definition(document, position)
     }));
 
+    // a token says what node of the ast it is of, and what that node holds
+    registrations.push(vscode.languages.registerHoverProvider(selectors, new Hover(language)));
+
     log("registered " + language.id);
 }
 
@@ -177,6 +181,10 @@ function register_live(): void {
         },
         new vscode.SemanticTokensLegend(EXTENSION.types, EXTENSION.modifiers)
     ));
+
+    // a document of the live language is read by the language of the workspace which the live
+    // server compiled, which says what the tokens of it are, as a language of the extension does
+    if (live !== null) registrations.push(vscode.languages.registerHoverProvider([{ language: EXTENSION.live }], new Hover(live)));
 
     log("registered " + EXTENSION.live);
 }
@@ -238,6 +246,7 @@ function read_live(): void {
     for (const document of vscode.workspace.textDocuments) refresh(document);
 
     if (LivePanel.current !== null) LivePanel.current.update();
+    if (Inspector.current !== null) Inspector.current.update(Inspector.current.document_of());
 }
 
 /** The tree of the document of the active editor. */
@@ -245,6 +254,18 @@ function inspect(): void {
     const editor = vscode.window.activeTextEditor;
     if (editor === undefined) {
         vscode.window.showInformationMessage(EXTENSION.name + ": open a document first");
+        return;
+    }
+
+    // a document the live server reads is read by the language of the workspace which it
+    // compiled, and its tree is shown as the tree of a language of the extension is
+    if (editor.document.languageId === EXTENSION.live) {
+        if (live === null || live.selected === null) {
+            vscode.window.showInformationMessage(EXTENSION.name + ": no language of the workspace is selected to read the document with");
+            return;
+        }
+
+        Inspector.show(live, editor.document);
         return;
     }
 

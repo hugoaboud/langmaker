@@ -380,10 +380,10 @@ qb_suite(semantics_compiler, "semantics > compiler", {
             PROP_OF(grammar, grammar.root, "first")
             TRANSFORM_OF(prop, 0)
             TRANSFORM_IS(transform, REF)
-            // the path of the reference: the rule, then the props which lead to the text
-            qb_assert(transform.name_to - transform.name_from == 2)
-            qb_assert(std::string(grammar.names[transform.name_from]) == "Word")
-            qb_assert(std::string(grammar.names[transform.name_from + 1]) == "text")
+            // the path of the reference is interned as one name: the rule it names, and the
+            // prop of that rule a name of a node is read of
+            qb_assert(transform.name_to - transform.name_from == 1)
+            qb_assert(std::string(grammar.names[transform.name_from]) == "Word.text")
         })
 
         qb_test("a prop read by the first of its transforms", {

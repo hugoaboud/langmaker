@@ -20,12 +20,15 @@
 
 namespace langmaker::AST {
 
-    /** A value a prop holds: a text, a number, or a boolean. */
+    /** A value a prop holds: a text, a number, a boolean, or a reference. */
     struct Data {
         enum Kind : uint8_t {
             STRING = 0x00,
             NUMBER,
-            BOOLEAN
+            BOOLEAN,
+            /** A reference: a text which names a node of the ast, which `path` says the rule
+                of, and the prop of that rule the name of it is read of. */
+            REF
         } kind = STRING;
 
         union Value {
@@ -42,7 +45,23 @@ namespace langmaker::AST {
             if (this->end <= this->start) return "";
             return file.substr(this->start, this->end - this->start);
         }
+
+        /** The path a reference names, which is `Type`, or `Type.prop` when the gsf names the
+            prop of it a name is read of. A value which is no reference names nothing. */
+        std::string path() const {
+            return this->kind == REF && this->value.string != nullptr ? this->value.string : "";
+        }
     };
+
+    /** The json of a reference: what it is, where it was read, the text of it, and the path of
+        the rule it names, which is what a reader of a tree resolves it with. */
+    inline std::string ref_json(const char* path, const uint32_t start, const uint32_t end, std::string text) {
+        std::ostringstream ss;
+        ss << "{\"kind\":\"ref\",\"start\":" << start;
+        ss << ",\"end\":" << end << ",\"text\":\"" << json_escape(text) << '"';
+        ss << ",\"target\":\"" << json_escape(path == nullptr ? "" : path) << "\"}";
+        return ss.str();
+    }
 
     /** The json of a value a prop holds: what it is, where it was read, and the text of it. */
     inline std::string data_json(const char* kind, const uint32_t start, const uint32_t end, std::string text) {
@@ -233,8 +252,12 @@ namespace langmaker::AST {
                         case Prop::DATA:
                             switch (prop.value.data.kind) {
                                 case Data::STRING:
-                                    // a reference says it is one, so a reader finds what it names
                                     ss << data_json("text", prop.value.data.start, prop.value.data.end, prop.value.data.text(file));
+                                    break;
+                                case Data::REF:
+                                    // a reference says it is one, and the rule it names, so a
+                                    // reader of a tree finds the node it refers to
+                                    ss << ref_json(prop.value.data.value.string, prop.value.data.start, prop.value.data.end, prop.value.data.text(file));
                                     break;
                                 case Data::NUMBER: ss << prop.value.data.value.number; break;
                                 case Data::BOOLEAN: ss << (prop.value.data.value.boolean ? "true" : "false"); break;

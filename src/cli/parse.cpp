@@ -64,6 +64,10 @@ namespace langmaker::cli {
         }
 
         say(*built.ast, input, args.json);
+
+        // what the checks of the ast say of the text, which is what the semantics of the
+        // language cannot read of it: a reference to a node no rule of the ast built
+        const semantics::Checked checked = semantics::check(*built.ast, *language.semantics, input);
         delete built.ast;
 
         // a text which is not one of the language answers with -1, which the cli exits by
@@ -73,6 +77,10 @@ namespace langmaker::cli {
         }
         if (!ok) {
             fail("the text is not of the language of " + peg_path, built.errors);
+            return -1;
+        }
+        if (!checked.ok) {
+            fail("the text is not of the language of " + peg_path, checked.errors);
             return -1;
         }
 
