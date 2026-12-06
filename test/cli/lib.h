@@ -276,8 +276,14 @@ int main(int argc, char* argv[]) {
 }
 )ZOO";
 
-    /** The program which compiles a language with the runtime compiler of the extension, and
-        says the tree of a document it reads with what it compiled: `live <peg> <gsf|-> [<doc>]`. */
+    /**
+        The program which compiles a language with the runtime compiler of the extension, and
+        says the tree of a document it reads with what it compiled, and the style sheet and the
+        tests of the language: `live <peg> <gsf|-> [<doc|->] [<lss|->] [<lspec|->]`.
+
+        A word of `-` names no file: a document which is not named is not read, and a style
+        sheet or a spec which is not named is not read as one either.
+    */
     const char* const LIVE = R"LIVE(#include <cstring>
 #include <fstream>
 #include <iostream>
@@ -287,10 +293,21 @@ int main(int argc, char* argv[]) {
 extern "C" {
     char* langmaker_syntax(int size);
     char* langmaker_semantics(int size);
+    char* langmaker_lss(int size);
     char* langmaker_alloc(int size);
     const char* langmaker_compile();
+    const char* langmaker_style();
     const char* langmaker_parse();
+    const char* langmaker_spec();
     void langmaker_free();
+}
+
+/** The text of a file, or nothing when it is not one. */
+static std::string text_of(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::ostringstream text;
+    text << file.rdbuf();
+    return text.str();
 }
 
 /** The text of a file, written into a memory of the module. */
@@ -298,37 +315,41 @@ static void write(char* memory, const std::string& text) {
     std::memcpy(memory, text.data(), text.size());
 }
 
+/** Whether a word of the command line names a file, and not the absence of one. */
+static bool named(int argc, char* argv[], const int at) {
+    return argc > at && std::string(argv[at]) != "-";
+}
+
 int main(int argc, char* argv[]) {
     if (argc < 3) return 2;
 
-    std::ifstream peg_file(argv[1], std::ios::binary);
-    std::ostringstream peg;
-    peg << peg_file.rdbuf();
-
+    const std::string peg = text_of(argv[1]);
     // a language of no gsf holds no ast, and the document of it is read as its cst
-    std::string gsf = "";
-    if (std::string(argv[2]) != "-") {
-        std::ifstream gsf_file(argv[2], std::ios::binary);
-        std::ostringstream held;
-        held << gsf_file.rdbuf();
-        gsf = held.str();
-    }
+    const std::string gsf = named(argc, argv, 2) ? text_of(argv[2]) : "";
 
-    write(langmaker_syntax((int) peg.str().size() + 1), peg.str());
+    write(langmaker_syntax((int) peg.size() + 1), peg);
     write(langmaker_semantics((int) gsf.size() + 1), gsf);
     std::cout << "compile: " << langmaker_compile() << std::endl;
 
-    if (argc < 4) {
-        langmaker_free();
-        return 0;
+    if (named(argc, argv, 3)) {
+        const std::string document = text_of(argv[3]);
+        write(langmaker_alloc((int) document.size() + 1), document);
+        std::cout << "parse: " << langmaker_parse() << std::endl;
     }
 
-    std::ifstream document_file(argv[3], std::ios::binary);
-    std::ostringstream document;
-    document << document_file.rdbuf();
+    // the style sheet of a language is what a document of it is drawn with
+    if (named(argc, argv, 4)) {
+        const std::string lss = text_of(argv[4]);
+        write(langmaker_lss((int) lss.size() + 1), lss);
+        std::cout << "style: " << langmaker_style() << std::endl;
+    }
 
-    write(langmaker_alloc((int) document.str().size() + 1), document.str());
-    std::cout << "parse: " << langmaker_parse() << std::endl;
+    // the tests of a language are the spec of it, which is read as an lspec
+    if (named(argc, argv, 5)) {
+        const std::string spec = text_of(argv[5]);
+        write(langmaker_alloc((int) spec.size() + 1), spec);
+        std::cout << "spec: " << langmaker_spec() << std::endl;
+    }
 
     langmaker_free();
     return 0;

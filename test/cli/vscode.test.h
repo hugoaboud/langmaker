@@ -46,6 +46,37 @@ languages:
     syntax: {{PEG}}
 )MANIFEST";
 
+    /** The style sheet of the live server: a type of a node, and patterns of the text. */
+    const char* const LIVE_LSS = R"LSS(#keyword {
+  color: #c678dd
+}
+
+regex {
+  animal: keyword
+  "//.*": comment
+}
+
+semantics {
+  Animal: keyword
+}
+)LSS";
+
+    /** The spec of the live server: a section of tests, and the tests of it. */
+    const char* const LIVE_LSPEC = R"LSPEC(# The tests of the language
+
+- a document of the language
+
+```
+catdog
+```
+
+- `syntax error` a document which is not one
+
+```
+catdoge
+```
+)LSPEC";
+
     /** The manifest of a language of a styling only: its text is styled by its patterns. */
     const char* const ONLY_STYLE = R"MANIFEST(name: Zoo
 languages:
@@ -99,6 +130,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "extension.ts"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "language.ts"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "inspector.ts"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "style.ts"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "offsets.ts"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "config.ts"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "zoo.ts"))
@@ -257,6 +289,59 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(style, "\"modifiers\": [\"declaration\"]"))
         })
 
+        qb_test("a pattern of a style sheet is a regex, or a rule of the language", {
+            const std::string folder = folder_of("styled-rule");
+
+            // `animal` is a rule of the language, and `'cat' / 'dog'` are the terms it reads
+            const std::string lss = written("rule.lss",
+                "regex {\n  animal: keyword\n  \"//.*\": comment\n}\n");
+
+            const std::string text =
+                std::string("name: Zoo\n\nlanguages:\n\n  Zoo:\n")
+                + "    syntax: " + example("zoo.peg") + "\n"
+                + "    semantics: " + example("zoo.gsf") + "\n"
+                + "    styling: " + lss + "\n";
+
+            const Run run = checked(command() + " vscode " + quote(written("rule.langmaker", text)) + " -o " + quote(folder));
+            qb_assert(run.code == 0)
+
+            // the pattern of a rule is the terms it reads, and a pattern between quotes is the
+            // regex it is
+            const std::string style = file_of(folder, "style/zoo.lss.json");
+            qb_assert(says(style, "\"selector\": \"(?:cat|dog)\""))
+            qb_assert(says(style, "\"selector\": \"//.*\""))
+
+            const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
+            qb_assert(says(grammar, "\"match\": \"(?:cat|dog)\""))
+        })
+
+        qb_test("a pattern of a style sheet which is no regex is refused", {
+            // a rule which names no rule of the language is no pattern of its text
+            const std::string unknown = written("unknown-rule.lss", "regex {\n  unknown_rule: keyword\n}\n");
+            const std::string text =
+                std::string("name: Zoo\n\nlanguages:\n\n  Zoo:\n")
+                + "    syntax: " + example("zoo.peg") + "\n"
+                + "    styling: " + unknown + "\n";
+
+            const Run run = checked(command() + " vscode " + quote(written("unknown-rule.langmaker", text)) + " -o " + quote(folder_of("styled-unknown")));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "is no regex"))
+            qb_assert(says(run.err, "`unknown_rule` is no rule of the language"))
+
+            // a rule which reads a predicate is no pattern of a text either
+            const std::string peg = written("predicate.peg", "grammar <- !'x' [a-z]+\n");
+            const std::string predicate = written("predicate.lss", "regex {\n  grammar: keyword\n}\n");
+            const std::string held =
+                std::string("name: Zoo\n\nlanguages:\n\n  Zoo:\n")
+                + "    syntax: " + peg + "\n"
+                + "    styling: " + predicate + "\n";
+
+            const Run broken = checked(command() + " vscode " + quote(written("predicate.langmaker", held)) + " -o " + quote(folder_of("styled-predicate")));
+            qb_assert(broken.code == 1)
+            qb_assert(says(broken.err, "is no regex"))
+            qb_assert(says(broken.err, "is read by a predicate"))
+        })
+
         qb_test("a language with no style sheet is styled by its grammar alone", {
             const std::string folder = (scratch() / "plain").string();
             const std::string style = file_of(folder, "style/zoo.lss.json");
@@ -288,12 +373,19 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "langmaker.h"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "peg.h"))
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "gsf.h"))
+            // the style sheet of a language, and the spec of its tests, are read as well
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "lss.h"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "lspec.h"))
 
             // and it is built beside the modules of the languages of the extension
             const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
             qb_assert(says(cmake, "add_executable(compiler live/compiler.wasm.cpp)"))
             qb_assert(says(cmake, "_langmaker_compile"))
             qb_assert(says(cmake, "_langmaker_syntax"))
+            // what a host calls of the module, which is the style and the spec of a language
+            qb_assert(says(cmake, "_langmaker_lss"))
+            qb_assert(says(cmake, "_langmaker_style"))
+            qb_assert(says(cmake, "_langmaker_spec"))
         })
 
         qb_test("the live language of the extension is declared with its command", {
@@ -306,6 +398,8 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(package, "\"command\": \"zoo.live\""))
             qb_assert(says(package, "\"title\": \"Live Language Server\""))
             qb_assert(says(package, "\"onCommand:zoo.live\""))
+            // the live language is highlighted by the sheet of the language it reads
+            qb_assert(says(package, "\"[zoo-live]\": { \"editor.semanticHighlighting.enabled\": true }"))
 
             const std::string config = file_of(folder, "src/config.ts");
             qb_assert(says(config, "live: \"zoo-live\""))
@@ -325,16 +419,65 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(read.out, "\"kind\":\"Zoo\""))
             qb_assert(says(read.out, "\"kind\":\"Animal\""))
 
-            // a document which is not one of the language is what the parser could not read
+            // a document which is not one of the language is what the parser could not read,
+            // and the step of the language it was not read at is what says where the error is
             const Run broken = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), document("catdoge.txt", "catdoge") });
             qb_assert(broken.code == 0)
             qb_assert(says(broken.out, "\"ok\":false"))
+            qb_assert(says(broken.out, "\"stage\":\"syntax\""))
+
+            // a document whose ast is not built stops at the semantics of the language, which
+            // is a step of its own: a test of a semantics error is a test of that step
+            const std::string missing = written("missing-prop.gsf", "[Zoo]:\n  animals[] = #Animal(animal.nothing)\nAnimal:\n  type = text_of()\n");
+            const Run broken_ast = cli_case::run(program.path, { example("zoo.peg"), missing, path });
+            qb_assert(broken_ast.code == 0)
+            qb_assert(says(broken_ast.out, "\"stage\":\"semantics\""))
 
             // a language of no gsf is read as its syntax, and says the cst of a document
             const Run cst = cli_case::run(program.path, { example("zoo.peg"), "-", path });
             qb_assert(cst.code == 0)
             qb_assert(says(cst.out, "compile: {\"ok\":true,\"ast\":false}"))
             qb_assert(says(cst.out, "\"cst\":"))
+        })
+
+        qb_test("the compiler of the live server reads the style and the tests of a language", {
+            const Program& program = cli_case::live("live");
+            qb_assert_or(program.path.empty() == false, std::cout << program.error;)
+
+            const std::string path = document("catdog.txt", "catdog");
+            const std::string lss = written("live.lss", LIVE_LSS);
+            const std::string lspec = written("live.lspec", LIVE_LSPEC);
+
+            // the style sheet of a language is what the editor draws a document of it with:
+            // the types of it, and the nodes and the patterns they are assigned to
+            const Run style = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), path, lss });
+            qb_assert(style.code == 0)
+            qb_assert(says(style.out, "style: {\"ok\":true"))
+            qb_assert(says(style.out, "\"name\": \"keyword\", \"color\": \"#c678dd\""))
+            qb_assert(says(style.out, "\"selector\": \"(?:cat|dog)\", \"type\": \"keyword\""))
+            qb_assert(says(style.out, "\"selector\": \"//.*\", \"type\": \"comment\""))
+            qb_assert(says(style.out, "\"selector\": \"Animal\", \"type\": \"keyword\""))
+
+            // the spec of a language is the tests of it, which the panel of the live server
+            // says, and the code of a test is the document it expects something of
+            const Run spec = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), "-", "-", lspec });
+            qb_assert(spec.code == 0)
+            qb_assert(says(spec.out, "spec: {\"ok\":true"))
+            qb_assert(says(spec.out, "\"kind\":\"Section\""))
+            qb_assert(says(spec.out, "\"kind\":\"Test\""))
+            qb_assert(says(spec.out, "\"text\":\"a document of the language\""))
+            qb_assert(says(spec.out, "\"text\":\"syntax error\""))
+            qb_assert(says(spec.out, "\"text\":\"catdog\""))
+            qb_assert(says(spec.out, "\"text\":\"catdoge\""))
+
+            // a pattern of the sheet which is no regex is said of it, and the patterns which
+            // the sheet does hold are read all the same
+            const std::string unknown = written("live-unknown.lss", "regex {\n  unknown_rule: keyword\n  \"cat\": keyword\n}\n");
+            const Run broken = cli_case::run(program.path, { example("zoo.peg"), example("zoo.gsf"), "-", unknown });
+            qb_assert(broken.code == 0)
+            qb_assert(says(broken.out, "\"code\":\"PATTERN\""))
+            qb_assert(says(broken.out, "the pattern `unknown_rule` is no regex"))
+            qb_assert(says(broken.out, "\"selector\": \"cat\", \"type\": \"keyword\""))
         })
 
         qb_test("a language which is not one is not compiled by the live server", {
@@ -384,6 +527,16 @@ qb_suite(cli_vscode, "cli > vscode", {
             const Run run = checked(command() + " vscode " + quote(path));
             qb_assert(run.code == 1)
             qb_assert(says(run.err, "is not a manifest a project is read of"))
+        })
+
+        qb_test("a spec which is not there is refused", {
+            const std::string path = written("nospec.langmaker",
+                "name: Zoo\nlanguages:\n\n  Zoo:\n    syntax: " + example("zoo.peg")
+                + "\n    spec: " + (scratch() / "nowhere.lspec").string() + "\n");
+
+            const Run run = checked(command() + " vscode " + quote(path));
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "cannot read"))
         })
 
         qb_test("a file which is not there is refused", {

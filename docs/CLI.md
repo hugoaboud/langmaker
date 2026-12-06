@@ -134,6 +134,7 @@ languages:
     syntax: lmnft.ebnf
     semantics: lmnft.gsf
     style: style/lmnft.lss
+    spec: lmnft.lspec
   EBNF:
     file_ext: ebnf
     style: style/ebnf.lss
@@ -142,6 +143,8 @@ languages:
 > A language with `style` but no `syntax` is highlighted by the patterns of its sheet only, which is how the [EBNF](#notations) meta grammar is styled. The language `id` is its name lowercased and dashed (`Langmaker Manifest` → `langmaker-manifest`), and `file_ext` is what activates it in the editor.
 >
 > Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
+>
+> `spec` names the [lspec](#spec-langmaker-spec-lspec) of the tests of a language, which the live server of the generated extension reads as the language is written, and runs again whenever one of the files of the language changes. A `spec` which is not there fails the build with the reason.
 >
 > The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
 

@@ -54,6 +54,8 @@ div.row { margin-left: 12px; }
 .type { color: var(--vscode-symbolIcon-classForeground); opacity: 0.7; }
 .data, .index { color: var(--vscode-charts-purple, #b180d7); }
 .error { color: var(--vscode-errorForeground); }
+.pass { color: var(--vscode-testing-iconPassed, #3fb950); }
+.fail { color: var(--vscode-testing-iconFailed, #f85149); }
 .empty { opacity: 0.5; font-style: italic; }
 button { padding: 0; margin-left: 4px; border: none; background: none; cursor: pointer;
          color: var(--vscode-icon-foreground); opacity: 0.5; vertical-align: middle; }

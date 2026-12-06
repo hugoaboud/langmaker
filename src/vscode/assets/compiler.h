@@ -9,6 +9,11 @@
     parsers of the notations are the ones of this build of langmaker, so a language which the
     cli reads is a language the editor reads, without a module of it being built.
 
+    What a language is styled with, and what its tests say of it, are read by the module as
+    well: the style sheet of a language is read where it is written, so the editor styles the
+    document of it as the sheet says now, and the lspec of it is read as one, so the tests of
+    a language are run while the language is written.
+
     It is a file of the extension which is not a source of it: the `vscode` command writes it
     beside the parsers of the notations, and the project which builds the modules of the
     languages builds it as one more of them.
@@ -16,7 +21,7 @@
 
 namespace langmaker::vscode::assets {
 
-    /** `wasm/compiler.wasm.cpp`: the runtime compiler, and what a host calls of it. */
+    /** `wasm/live/compiler.wasm.cpp`: the runtime compiler, and what a host calls of it. */
     inline const char* const COMPILER_WASM_CPP = R"CPP(// langmaker live: the compiler of a language, as the wasm module of it, written by langmaker:
 // do not edit.
 //
@@ -27,6 +32,11 @@ namespace langmaker::vscode::assets {
 // again. `langmaker_alloc` writes the text of a document, `langmaker_parse` reads it with the
 // language which was compiled last, and `langmaker_free` gives the memory of an answer back. A
 // text written with its terminator reads as the text before it.
+//
+// What a language is styled with, and what its tests say of it, are read by the module as well:
+// `langmaker_lss` writes the style sheet of a language, which `langmaker_style` says as the
+// extension styles the nodes of a document with it, and `langmaker_spec` reads the text of a
+// document as an lspec, which is the sections of a language and the tests of them.
 
 #define RUNTIME_MODE
 
@@ -35,6 +45,11 @@ namespace langmaker::vscode::assets {
 #include <memory>
 #include <string>
 #include <vector>
+
+// the notations a language is styled and tested with: the parser of the lspec of a language,
+// and the one of the style sheet of it, which are written beside this module
+#include "lspec.h"
+#include "lss.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -48,6 +63,7 @@ namespace {
     /** The memory a host wrote a language and a document into, and the answer it reads back. */
     std::string syntax_input = {};
     std::string semantics_input = {};
+    std::string style_input = {};
     std::string document_input = {};
     std::string answer = {};
 
@@ -63,16 +79,25 @@ namespace {
         return (!held.empty() && held.back() == '\0') ? held.substr(0, held.size() - 1) : held;
     }
 
-    /** Says what went wrong, as a host reads it. */
-    std::string error_of(const char* code, const std::string& message) {
-        return "{\"ok\":false,\"errors\":[{\"code\":\"" + std::string(code) + "\",\"message\":\""
+    /** Says what went wrong, as a host reads it: the step of a reading which stopped says which
+        notation of a language it was written in, so a host marks the file which holds it. */
+    std::string error_of(const char* code, const std::string& message, const char* stage = nullptr) {
+        std::string out = "{\"ok\":false";
+        if (stage != nullptr) out += std::string(",\"stage\":\"") + stage + "\"";
+        out += ",\"errors\":[{\"code\":\"" + std::string(code) + "\",\"message\":\""
             + json_escape(message) + "\"}]}";
+        return out;
     }
 
-    /** Says the errors of a notation, as a host reads them. */
+    /** Says the errors of a notation, as a host reads them: the step of a reading which stopped
+        is said by the reading of a document, since a test of an lspec says what the error of
+        its code must be. */
     template <typename Errors>
-    std::string errors_of(const Errors& errors) {
-        std::string out = "{\"ok\":false,\"errors\":[";
+    std::string errors_of(const Errors& errors, const char* stage = nullptr) {
+        std::string out = "{\"ok\":false";
+        if (stage != nullptr) out += std::string(",\"stage\":\"") + stage + "\"";
+        out += ",\"errors\":[";
+
         size_t at = 0;
         for (const auto& one : errors) out += (at++ == 0 ? "" : ",") + one.to_json();
         return out + "]}";
@@ -91,7 +116,7 @@ namespace {
         // the syntax of the language, as the parser of PEG reads it, and the tables of it
         const syntax::res_t read = peg::parse(syntax_text);
         if (!read.ok || read.cst == nullptr) {
-            std::string out = errors_of(read.errors);
+            std::string out = errors_of(read.errors, "syntax");
             delete read.cst;
             return out;
         }
@@ -105,7 +130,7 @@ namespace {
 
         // a syntax of no rule reads no document, and a host is told so before one is written
         if (!syntax_tables->ok) {
-            const std::string out = error_of("SYNTAX_ERROR", "the syntax of the language names no rule a document is read by");
+            const std::string out = error_of("SYNTAX_ERROR", "the syntax of the language names no rule a document is read by", "syntax");
             syntax_tables.reset();
             return out;
         }
@@ -115,7 +140,7 @@ namespace {
         // the semantics of it, as the parser of GSF reads it, and the tables of it
         const syntax::res_t read_gsf = gsf::parse(semantics_text);
         if (!read_gsf.ok || read_gsf.cst == nullptr) {
-            std::string out = errors_of(read_gsf.errors);
+            std::string out = errors_of(read_gsf.errors, "semantics");
             delete read_gsf.cst;
             syntax_tables.reset();
             return out;
@@ -147,7 +172,7 @@ namespace {
 
         // a text which is not one of the language is said as far as it was read
         if (!read.ok || read.cst == nullptr) {
-            std::string out = errors_of(read.errors);
+            std::string out = errors_of(read.errors, "syntax");
             delete read.cst;
             return out;
         }
@@ -167,10 +192,184 @@ namespace {
 
         const std::string out = built.ok
             ? "{\"ok\":true,\"ast\":" + built.ast->to_json(text, rule_names.data(), rule_names.size()) + "}"
-            : errors_of(built.errors);
+            : errors_of(built.errors, "semantics");
 
         // a tree of nodes is owned by its root, which frees the nodes below it
         delete built.ast;
+        return out;
+    }
+
+    /** A list of the values of a style sheet, as the json a host reads it by. */
+    std::string list_json(const std::string& held) {
+        return held.empty() ? "[]" : "[\n        " + held + "\n    ]";
+    }
+
+    /** The settings of a type of a style sheet, as the extension draws a token with them. */
+    std::string type_json(const std::string& name, const std::string& color, const bool italic, const bool bold, const bool underline) {
+        return "{\"name\": \"" + json_escape(name) + "\", "
+            + "\"color\": " + (color.empty() ? "null" : "\"" + json_escape(color) + "\"") + ", "
+            + "\"italic\": " + (italic ? "true" : "false") + ", "
+            + "\"bold\": " + (bold ? "true" : "false") + ", "
+            + "\"underline\": " + (underline ? "true" : "false") + "}";
+    }
+
+    /** An assignment of a style sheet, as the extension styles a node or a pattern with it. */
+    std::string assignment_json(const std::string& selector, const std::string& type, const std::vector<std::string>& modifiers) {
+        std::string held = "{\"selector\": \"" + json_escape(selector) + "\", \"type\": \"" + json_escape(type) + "\", \"modifiers\": [";
+        for (size_t at = 0; at < modifiers.size(); at++) {
+            held += (at > 0 ? ", " : "") + std::string("\"") + json_escape(modifiers[at]) + "\"";
+        }
+        return held + "]}";
+    }
+
+    /** Says the patterns of a style sheet which are no regex, as a host reads them. */
+    std::string problems_json(const std::vector<std::string>& problems) {
+        std::string out = ",\"errors\":[";
+
+        for (size_t at = 0; at < problems.size(); at++) {
+            out += (at > 0 ? "," : "") + std::string("{\"code\":\"PATTERN\",\"message\":\"")
+                + json_escape(problems[at]) + "\"}";
+        }
+        return out + "]";
+    }
+
+    /** The style sheet of a language, as the extension reads it: the types of the tokens of it,
+        and what the parser and the text of a document are styled as. A pattern of the text of a
+        language is a regex between quotes, or the name of a rule of the language, which is the
+        regex the terms of that rule expand into. */
+    std::string style_of(const std::string& text, const syntax::Grammar* syntax) {
+        const syntax::res_t read = lss::parse(text);
+        if (!read.ok || read.cst == nullptr) {
+            std::string out = errors_of(read.errors);
+            delete read.cst;
+            return out;
+        }
+
+        const lss::Grammar* grammar = lss::build(*read.cst, text);
+        delete read.cst;
+
+        if (grammar == nullptr) return error_of("STYLE_ERROR", "the ast of the style sheet was not built");
+
+        std::string types = {};
+        std::string modifiers = {};
+        std::string semantics = {};
+        std::string regex = {};
+
+        /** The patterns of the sheet which are no regex, which the extension marks in the sheet. */
+        std::vector<std::string> problems = {};
+
+        auto push = [](std::string& held, const std::string& one) {
+            held += (held.empty() ? "" : ",\n        ") + one;
+        };
+
+        // a type is a name, and the color and the style the editor draws it with, which a
+        // modifier of a node adds to the type it is of
+        auto type_of = [&text](const auto& declaration) {
+            std::string color = {};
+            bool italic = false;
+            bool bold = false;
+            bool underline = false;
+
+            for (const auto* param : declaration.params) {
+                if (param == nullptr) continue;
+                const std::string key = param->key.text(text);
+                const std::string value = param->value.text(text);
+
+                if (key == "color") color = value;
+                else if (key == "italic") italic = value == "true";
+                else if (key == "bold") bold = value == "true";
+                else if (key == "underline") underline = value == "true";
+            }
+
+            return type_json(declaration.name.text(text), color, italic, bold, underline);
+        };
+
+        for (const auto* one : grammar->declarations) {
+            if (one == nullptr) continue;
+            const std::string kind = one->kind_str();
+
+            if (kind == "TypeDecl") {
+                push(types, type_of(*static_cast<const lss::TypeDecl*>(one)));
+                continue;
+            }
+            if (kind == "ModifierDecl") {
+                push(modifiers, type_of(*static_cast<const lss::ModifierDecl*>(one)));
+                continue;
+            }
+            if (kind != "AssignDecl") continue;
+
+            const auto* declaration = static_cast<const lss::AssignDecl*>(one);
+            const std::string scope = declaration->scope.text(text);
+
+            for (const auto* param : declaration->params) {
+                if (param == nullptr) continue;
+                std::string selector = param->key.text(text);
+                const std::string type = param->type.text(text);
+
+                // the key of a pattern is quoted, and the pattern of it is what it quotes
+                if (selector.size() >= 2 && selector.front() == '"' && selector.back() == '"') {
+                    selector = selector.substr(1, selector.size() - 2);
+                }
+                // a pattern which is not quoted names a rule of the language, which is the regex
+                // the terms of the rule are: a language which is not compiled holds none of them
+                else if (scope == "regex") {
+                    if (syntax == nullptr) continue;
+
+                    const syntax::Regex held = syntax::regex_of(*syntax, selector);
+                    if (!held.ok) {
+                        problems.push_back("the pattern `" + selector + "` is no regex: " + held.error);
+                        continue;
+                    }
+                    selector = held.pattern;
+                }
+
+                std::vector<std::string> held = {};
+                for (const auto& modifier : param->modifiers) held.push_back(modifier.text(text));
+
+                // a pattern of the text names the type its matches are styled as, and a
+                // selector names the nodes of the parser styled that way
+                push(scope == "regex" ? regex : semantics, assignment_json(selector, type, held));
+            }
+        }
+
+        // a tree of nodes is destroyed at its root, which owns the nodes below it
+        grammar->destroy();
+
+        return "{\"ok\":true,\"style\":{"
+            "\"types\":" + list_json(types) + ","
+            "\"modifiers\":" + list_json(modifiers) + ","
+            "\"semantics\":" + list_json(semantics) + ","
+            "\"regex\":" + list_json(regex) + "}"
+            + problems_json(problems) + "}";
+    }
+
+    /** The text of a document, as an lspec: the sections of the tests of a language, and the
+        tests of them. */
+    std::string spec_of(const std::string& text) {
+        const syntax::res_t read = lspec::parse(text);
+        if (!read.ok || read.cst == nullptr) {
+            std::string out = errors_of(read.errors);
+            delete read.cst;
+            return out;
+        }
+
+        const lspec::Spec* spec = lspec::build(*read.cst, text);
+        delete read.cst;
+
+        if (spec == nullptr) return error_of("SPEC_ERROR", "the ast of the spec was not built");
+
+        std::vector<err::AST::Error> errors = {};
+        spec->collect_errors(errors);
+        if (!errors.empty()) {
+            const std::string out = errors_of(errors);
+            spec->destroy();
+            return out;
+        }
+
+        const std::string out = "{\"ok\":true,\"spec\":" + spec->to_json(text) + "}";
+
+        // a tree of nodes is destroyed at its root, which owns the nodes below it
+        spec->destroy();
         return out;
     }
 }
@@ -187,6 +386,11 @@ LANGMAKER_EXPORT char* langmaker_semantics(const int size) {
     return semantics_input.data();
 }
 
+LANGMAKER_EXPORT char* langmaker_lss(const int size) {
+    style_input.assign((size_t) size, '\0');
+    return style_input.data();
+}
+
 LANGMAKER_EXPORT char* langmaker_alloc(const int size) {
     document_input.assign((size_t) size, '\0');
     return document_input.data();
@@ -197,8 +401,20 @@ LANGMAKER_EXPORT const char* langmaker_compile() {
     return answer.c_str();
 }
 
+LANGMAKER_EXPORT const char* langmaker_style() {
+    // the pattern of a rule of a language is read out of the tables the language was compiled
+    // into, which a host holds until it compiles the language again
+    answer = style_of(text_of(style_input), syntax_tables == nullptr ? nullptr : &syntax_tables->grammar);
+    return answer.c_str();
+}
+
 LANGMAKER_EXPORT const char* langmaker_parse() {
     answer = answer_of(text_of(document_input));
+    return answer.c_str();
+}
+
+LANGMAKER_EXPORT const char* langmaker_spec() {
+    answer = spec_of(text_of(document_input));
     return answer.c_str();
 }
 
@@ -206,6 +422,7 @@ LANGMAKER_EXPORT void langmaker_free() {
     std::string empty = {};
     syntax_input.swap(empty);
     semantics_input.swap(empty);
+    style_input.swap(empty);
     document_input.swap(empty);
     answer.swap(empty);
 }

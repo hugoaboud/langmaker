@@ -50,6 +50,7 @@ add_custom_command(
         ${PROJECT_SOURCE_DIR}/include/core/syntax/bundler.h
         ${PROJECT_SOURCE_DIR}/include/core/syntax/compiler.h
         ${PROJECT_SOURCE_DIR}/include/core/syntax/parser.h
+        ${PROJECT_SOURCE_DIR}/include/core/syntax/regex.h
         ${PROJECT_SOURCE_DIR}/include/core/syntax/schema.h
         ${PROJECT_SOURCE_DIR}/include/core/syntax/tree.h
         ${PROJECT_SOURCE_DIR}/include/core/semantics/bundler.h
@@ -84,11 +85,14 @@ target_include_directories(langmaker
     PRIVATE ${PROJECT_SOURCE_DIR}/src
 )
 
-# the parsers of the notations, which a language is read with at run time: the extension the
-# `vscode` command writes reads a language of its workspace with the ones of this build
+# the parsers of the notations, which a language is read, styled and tested with at run time:
+# the extension the `vscode` command writes reads a language of its workspace with the ones of
+# this build, and the style sheet and the lspec of it as well
 target_compile_definitions(langmaker PRIVATE
     LANGMAKER_PEG_PARSER="${PROJECT_SOURCE_DIR}/langs/peg.h"
     LANGMAKER_GSF_PARSER="${PROJECT_SOURCE_DIR}/langs/gsf.h"
+    LANGMAKER_LSPEC_PARSER="${PROJECT_SOURCE_DIR}/langs/lspec.h"
+    LANGMAKER_LSS_PARSER="${PROJECT_SOURCE_DIR}/langs/lss.h"
 )
 
 add_dependencies(langmaker langmaker_header lang_headers)

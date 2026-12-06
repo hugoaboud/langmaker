@@ -192,6 +192,122 @@ export function diagnostics_of(state: State, display: string): vscode.Diagnostic
     return out;
 }
 
+/** The references a value of a prop holds. */
+function refs_of(value: Value, out: (ref: Ref) => void): void {
+    if (Array.isArray(value)) {
+        for (const one of value) refs_of(one, out);
+        return;
+    }
+    if (is_data(value)) {
+        if (value.kind === "ref") out(value);
+        return;
+    }
+    if (value !== null && typeof value === "object") {
+        for (const one of Object.values(value)) refs_of(one as Value, out);
+    }
+}
+
+/** The spans a value of a prop holds, as the text of the document reads them. */
+function leaves_of(value: Value, out: (start: number, end: number) => void): void {
+    if (Array.isArray(value)) {
+        for (const one of value) leaves_of(one, out);
+        return;
+    }
+    if (value === null) return;
+    if (typeof value === "object") {
+        if (is_data(value) || is_node(value)) {
+            out(value.start, value.end);
+            return;
+        }
+        for (const one of Object.values(value)) leaves_of(one as Value, out);
+    }
+}
+
+/**
+ * The spans a style sheet assigns a type to, as a tree of a document is read by it: the nodes
+ * it names, the props of them, and the references which name a node of a type. A span is the
+ * byte it starts at, the byte it ends at, the type it is drawn as, and the modifiers of it,
+ * which are the bits of the legend of the language.
+ */
+export function tokens_of(state: State, style: Style, types: string[], modifiers: string[]): number[][] {
+    const spans: number[][] = [];
+
+    const push = (start: number, end: number, type: string, mods: string[]) => {
+        const at = types.indexOf(type);
+        if (at < 0 || end <= start) return;
+
+        let bits = 0;
+        for (const modifier of mods) {
+            const bit = modifiers.indexOf(modifier);
+            if (bit >= 0) bits |= 1 << bit;
+        }
+
+        const span = trimmed(state.text, state.offsets, start, end);
+        if (span.end <= span.start) return;
+        spans.push([span.start, span.end, at, bits]);
+    };
+
+    for (const assignment of style.semantics) {
+        const selector = assignment.selector;
+
+        // `ref<Type>` styles the references which name a node of that type
+        const reference = /^ref\s*<\s*([^>]+)\s*>$/.exec(selector);
+        if (reference !== null) {
+            for (const node of state.nodes) {
+                for (const value of Object.values(node.props ?? {})) {
+                    refs_of(value, (one) => push(one.start, one.end, assignment.type, assignment.modifiers));
+                }
+            }
+            continue;
+        }
+
+        // `Type.prop` styles a prop of a node, and `Type` the node itself
+        const dot = selector.indexOf(".");
+        const kind = dot < 0 ? selector : selector.substring(0, dot);
+        const key = dot < 0 ? null : selector.substring(dot + 1);
+
+        for (const node of state.nodes) {
+            if (node.kind !== kind) continue;
+            if (key === null) {
+                push(node.start, node.end, assignment.type, assignment.modifiers);
+                continue;
+            }
+            const value = state.prop(node, key);
+            if (value === null) continue;
+            leaves_of(value, (start, end) => push(start, end, assignment.type, assignment.modifiers));
+        }
+    }
+
+    return spans;
+}
+
+/** The tokens of a document, as the editor reads them: relative, line by line. */
+export function encode_spans(spans: number[][], offsets: Offsets): Uint32Array {
+    spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+    const out: number[] = [];
+    let line = 0;
+    let column = 0;
+    let last = -1;
+
+    for (const span of spans) {
+        // a token which starts before the one before it ends is part of that one
+        if (span[0] < last) continue;
+        last = span[1];
+
+        const at = offsets.line(span[0]);
+        const start = offsets.column(span[0]);
+        const length = offsets.toChar(span[1]) - offsets.toChar(span[0]);
+        if (length <= 0) continue;
+
+        out.push(at - line, at === line ? start - column : start, length, span[2], span[3]);
+        line = at;
+        column = start;
+    }
+
+    return new Uint32Array(out);
+}
+
 /** A language of the extension: the module which reads it, and the style of what it reads. */
 export class Language {
     readonly config: LanguageConfig;
@@ -274,120 +390,12 @@ export class Language {
     /** The tokens of a document: the nodes and references the style sheet assigns a type to. */
     tokens(document: vscode.TextDocument, types: string[], modifiers: string[]): vscode.SemanticTokens {
         const state = this.state_of(document);
-        const spans: number[][] = [];
-
-        const push = (start: number, end: number, type: string, mods: string[]) => {
-            const at = types.indexOf(type);
-            if (at < 0 || end <= start) return;
-
-            let bits = 0;
-            for (const modifier of mods) {
-                const bit = modifiers.indexOf(modifier);
-                if (bit >= 0) bits |= 1 << bit;
-            }
-
-            const span = trimmed(state.text, state.offsets, start, end);
-            if (span.end <= span.start) return;
-            spans.push([span.start, span.end, at, bits]);
-        };
-
-        for (const assignment of this.style.semantics) {
-            const selector = assignment.selector;
-
-            // `ref<Type>` styles the references which name a node of that type
-            const reference = /^ref\s*<\s*([^>]+)\s*>$/.exec(selector);
-            if (reference !== null) {
-                for (const node of state.nodes) {
-                    for (const value of Object.values(node.props ?? {})) {
-                        this.refs_of(value, (one) => push(one.start, one.end, assignment.type, assignment.modifiers));
-                    }
-                }
-                continue;
-            }
-
-            // `Type.prop` styles a prop of a node, and `Type` the node itself
-            const dot = selector.indexOf(".");
-            const kind = dot < 0 ? selector : selector.substring(0, dot);
-            const key = dot < 0 ? null : selector.substring(dot + 1);
-
-            for (const node of state.nodes) {
-                if (node.kind !== kind) continue;
-                if (key === null) {
-                    push(node.start, node.end, assignment.type, assignment.modifiers);
-                    continue;
-                }
-                const value = state.prop(node, key);
-                if (value === null) continue;
-                this.leaves_of(value, (start, end) => push(start, end, assignment.type, assignment.modifiers));
-            }
-        }
 
         // a language which holds no ast is styled by the TextMate grammar of it alone
         if (state.root === null) return new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
 
-        return new vscode.SemanticTokens(this.encode(spans, state.offsets), types.length.toString());
-    }
-
-    /** The references a value of a prop holds. */
-    private refs_of(value: Value, out: (ref: Ref) => void): void {
-        if (Array.isArray(value)) {
-            for (const one of value) this.refs_of(one, out);
-            return;
-        }
-        if (is_data(value)) {
-            if (value.kind === "ref") out(value);
-            return;
-        }
-        if (value !== null && typeof value === "object") {
-            for (const one of Object.values(value)) this.refs_of(one as Value, out);
-        }
-    }
-
-    /** The spans a value of a prop holds, as the text of the document reads them. */
-    private leaves_of(value: Value, out: (start: number, end: number) => void): void {
-        if (Array.isArray(value)) {
-            for (const one of value) this.leaves_of(one, out);
-            return;
-        }
-        if (value === null) return;
-        if (typeof value === "object") {
-            if (is_data(value)) {
-                out(value.start, value.end);
-                return;
-            }
-            if (is_node(value)) {
-                out(value.start, value.end);
-                return;
-            }
-            for (const one of Object.values(value)) this.leaves_of(one as Value, out);
-        }
-    }
-
-    /** The tokens of a document, as the editor reads them: relative, line by line. */
-    private encode(spans: number[][], offsets: Offsets): Uint32Array {
-        spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-
-        const out: number[] = [];
-        let line = 0;
-        let column = 0;
-        let last = -1;
-
-        for (const span of spans) {
-            // a token which starts before the one before it ends is part of that one
-            if (span[0] < last) continue;
-            last = span[1];
-
-            const at = offsets.line(span[0]);
-            const start = offsets.column(span[0]);
-            const length = offsets.toChar(span[1]) - offsets.toChar(span[0]);
-            if (length <= 0) continue;
-
-            out.push(at - line, at === line ? start - column : start, length, span[2], span[3]);
-            line = at;
-            column = start;
-        }
-
-        return new Uint32Array(out);
+        const spans = tokens_of(state, this.style, types, modifiers);
+        return new vscode.SemanticTokens(encode_spans(spans, state.offsets), types.length.toString());
     }
 
     /**
@@ -408,7 +416,7 @@ export class Language {
 
             for (const node of state.nodes) {
                 for (const value of Object.values(node.props ?? {})) {
-                    this.refs_of(value, (one) => {
+                    refs_of(value, (one) => {
                         if (found === null && one.start <= at && at <= one.end) found = one;
                     });
                 }
@@ -449,18 +457,25 @@ export class Language {
     }
 }
 
+/** A style sheet which styles nothing, which is what a language of no sheet holds. */
+export const NO_STYLE: Style = { types: [], modifiers: [], semantics: [], regex: [] };
+
+/** A style sheet, as the json of one reads it: what it does not say styles nothing. */
+export function style_of(held: any): Style {
+    return {
+        types: held?.types ?? [],
+        modifiers: held?.modifiers ?? [],
+        semantics: held?.semantics ?? [],
+        regex: held?.regex ?? []
+    };
+}
+
 /** The style sheet of a language, as the cli wrote it, or an empty one. */
 export function read_style(file: string): Style {
     try {
-        const held = JSON.parse(fs.readFileSync(file, "utf8"));
-        return {
-            types: held.types ?? [],
-            modifiers: held.modifiers ?? [],
-            semantics: held.semantics ?? [],
-            regex: held.regex ?? []
-        };
+        return style_of(JSON.parse(fs.readFileSync(file, "utf8")));
     } catch {
-        return { types: [], modifiers: [], semantics: [], regex: [] };
+        return NO_STYLE;
     }
 }
 )TS";

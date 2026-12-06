@@ -9,4 +9,7 @@
 #ifdef RUNTIME_MODE
     #include "core/syntax/compiler.h"
     #include "core/semantics/compiler.h"
+    // the pattern of a rule, which an editor reads the text of a language with, is read out of
+    // the tables a language is compiled into, so it is held by a host of the core at run time
+    #include "core/syntax/regex.h"
 #endif

@@ -8,22 +8,27 @@ languages:
     syntax: gsf/gsf.peg
     semantics: gsf/gsf.gsf
     styling: gsf/gsf.lss
+    spec: gsf/gsf.lspec
 
   LSS:
     syntax: lss/lss.peg
     semantics: lss/lss.gsf
     styling: lss/lss.lss
+    spec: lss/lss.lspec
 
   CFGT:
     syntax: cfgt/cfgt.peg
     semantics: cfgt/cfgt.gsf
     styling: cfgt/cfgt.lss
+    spec: cfgt/cfgt.lspec
     extensions: .langmaker
 
   PEG:
     styling: peg/peg.lss
+    spec: peg/peg.lspec
 
   LSPEC:
     syntax: lspec/lspec.peg
     semantics: lspec/lspec.gsf
     styling: lspec/lspec.lss
+    extensions: .lspec.md

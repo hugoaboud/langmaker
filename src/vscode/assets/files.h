@@ -180,7 +180,7 @@ node ./scripts/wasm.js
 | Command | What it does |
 | --- | --- |
 | `{{DISPLAY}}: Inspect Grammar` | Shows the ast and the cst of the document of the active editor, the props of each node and the errors of it. A row of a tree reveals its text in the editor. |
-| `{{DISPLAY}}: Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `{{DISPLAY}} Live`, so what the language says of them is what the editor says of them. |
+| `{{DISPLAY}}: Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `{{DISPLAY}} Live`, so what the language says of them is what the editor says of them. The panel shows the tests of the spec of the language, which are run again whenever one of the files of it is written. |
 | `{{DISPLAY}}: Restart Language Support` | Loads the modules of the languages again, and reads the documents which are open with them, so a module which was built again is read without reloading the editor. |
 
 ---
@@ -262,7 +262,9 @@ endforeach()
 
 # The compiler of the live server: it reads a language out of the notations of it at run time,
 # so a language which is being written is read by the editor without a module of it being
-# built. It says what it compiled, and reads a document with what it compiled last.
+# built. It says what it compiled, and reads a document with what it compiled last, and it
+# reads the style sheet of a language and the spec of its tests as well, so the editor styles
+# a document of a language as it is written and runs the tests of it.
 add_executable(compiler live/compiler.wasm.cpp)
 
 # the core of langmaker, and the parsers of the notations a language is written in, are the
@@ -274,7 +276,7 @@ target_link_options(compiler PRIVATE
     "-sEXPORT_NAME=create_compiler"
     "-sALLOW_MEMORY_GROWTH=1"
     "-sENVIRONMENT=web,node"
-    "-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_alloc','_langmaker_compile','_langmaker_parse','_langmaker_free','_malloc','_free']"
+    "-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_lss','_langmaker_alloc','_langmaker_compile','_langmaker_style','_langmaker_parse','_langmaker_spec','_langmaker_free','_malloc','_free']"
     "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','stringToUTF8','lengthBytesUTF8']"
 )
 

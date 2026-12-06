@@ -692,8 +692,17 @@ semantics {
 
 regex {
   "#[0-9A-Fa-f]+": hexcode
+  keyword: declaration
 }
 ```
+
+The key of a `regex` assignment is a pattern of the text, written between quotes, or the name of a rule of the language, which is the pattern the terms of that rule expand into: the literals it reads, the characters of its charmaps, the alternatives of its choices, and the groups of what it reads more than once. The rule above is the one a language writes as:
+
+```peg
+keyword <- 'recipe' / 'procedure'
+```
+
+> A rule which is not a pattern of a text is refused, and says what of it is not one: a macro reads the text of a document at run time, a predicate reads ahead of it, a stack is read with what the terms before it read, and a rule which reads itself is a text of no end.
 
 There are 3 types of terms:
 

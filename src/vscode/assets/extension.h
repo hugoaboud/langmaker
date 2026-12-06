@@ -24,6 +24,7 @@ import { EXTENSION } from "./config";
 import { Language, read_style } from "./language";
 import { Inspector } from "./inspector";
 import { LivePanel, LiveServer } from "./live";
+import { Styler } from "./style";
 
 const DEBOUNCE_MS = 250;
 
@@ -38,6 +39,10 @@ const registrations: vscode.Disposable[] = [];
 const timers = new Map<string, NodeJS.Timeout>();
 /** The server of the language which is being written, when the extension could open one. */
 let live: LiveServer | null = null;
+/** What draws the patterns of the style sheet of the live language on a document of it. */
+const styler = new Styler();
+/** What says the tokens of the live language are read again, when its sheet is written. */
+const live_tokens = new vscode.EventEmitter<void>();
 
 function log(message: string): void {
     if (channel === null) return;
@@ -68,14 +73,56 @@ function refresh(document: vscode.TextDocument): void {
         return;
     }
 
+    // a file of the language which the live server reads says what the live server could not
+    // read of it, which is marked where the file is and not in the document it reads
+    const held: vscode.Diagnostic[] = [];
     const language = language_of(document);
-    if (language === null) return;
-
-    try {
-        diagnostics.set(document.uri, language.diagnostics(document));
-    } catch (error) {
-        warn("could not read " + path.basename(document.fileName) + ": " + error);
+    if (language !== null) {
+        try {
+            held.push(...language.diagnostics(document));
+        } catch (error) {
+            warn("could not read " + path.basename(document.fileName) + ": " + error);
+        }
     }
+
+    if (live !== null) held.push(...live.diagnostics(document));
+
+    // a file of the language which the live server reads holds what the live server said of it,
+    // and every other document the extension does not read holds nothing
+    if (language === null && held.length === 0 && (live === null || !live.reads(document))) return;
+
+    diagnostics.set(document.uri, held);
+}
+
+/** Draws the patterns of the style sheet of the live language on a document of it, as the
+    sheet is written now. */
+function draw_document(document: vscode.TextDocument): void {
+    if (live === null || document.languageId !== EXTENSION.live) return;
+
+    styler.draw(document, live.style);
+    draw_editors(document);
+}
+
+/** Sets what is drawn on the editors which show a document, and on every editor when there is
+    no document to draw on. */
+function draw_editors(document: vscode.TextDocument | null): void {
+    for (const editor of vscode.window.visibleTextEditors) {
+        if (document !== null && editor.document !== document) continue;
+        styler.apply(editor);
+    }
+}
+
+/** Draws every document the live language reads, and forgets the ones it does not. */
+function draw_all(): void {
+    for (const document of vscode.workspace.textDocuments) {
+        if (document.languageId !== EXTENSION.live) {
+            styler.forget(document);
+            continue;
+        }
+        if (live !== null) styler.draw(document, live.style);
+    }
+
+    draw_editors(null);
 }
 
 /** A document is read again this long after its last change. */
@@ -87,13 +134,14 @@ function schedule(document: vscode.TextDocument): void {
     timers.set(key, setTimeout(() => {
         timers.delete(key);
 
-        // a document which is written again may be the language the live server reads, and a
-        // language which is written again is compiled again by it
+        // a document which is written again may be a language the live server reads, and a
+        // language which is written again is compiled again by it, which runs its tests again
         if (live !== null) live.refresh(document);
 
         refresh(document);
+        draw_document(document);
         if (Inspector.current !== null) Inspector.current.update(document);
-        if (LivePanel.current !== null && document.languageId === EXTENSION.live) LivePanel.current.update(document);
+        if (LivePanel.current !== null && document.languageId === EXTENSION.live) LivePanel.current.update();
     }, DEBOUNCE_MS));
 }
 
@@ -116,6 +164,21 @@ function register(language: Language): void {
     }));
 
     log("registered " + language.id);
+}
+
+/** Registers what the live language offers of a document: the tokens of the style sheet of the
+    language which is selected, which is read as the sheet is written. */
+function register_live(): void {
+    registrations.push(vscode.languages.registerDocumentSemanticTokensProvider(
+        [{ language: EXTENSION.live }],
+        {
+            provideDocumentSemanticTokens: (document) => live === null ? null : live.tokens(document, EXTENSION.types, EXTENSION.modifiers),
+            onDidChangeSemanticTokens: live_tokens.event
+        },
+        new vscode.SemanticTokensLegend(EXTENSION.types, EXTENSION.modifiers)
+    ));
+
+    log("registered " + EXTENSION.live);
 }
 
 /** Loads the modules of every language, and reads the documents which are open. */
@@ -150,6 +213,9 @@ function stop(): void {
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
 
+    // what a sheet which is not read anymore draws is drawn again when one is read
+    styler.clear();
+
     if (diagnostics !== null) diagnostics.clear();
 }
 
@@ -161,14 +227,17 @@ async function adopt(document: vscode.TextDocument): Promise<void> {
     refresh(switched === null ? document : switched);
 }
 
-/** The documents of the live language are read again when the language it reads changed. */
+/** The documents of the live language are read again when the language it reads changed: what
+    the editor says of them, how it draws them, and what the tests of the spec of it say. */
 function read_live(): void {
-    for (const document of vscode.workspace.textDocuments) {
-        if (document.languageId !== EXTENSION.live) continue;
-        refresh(document);
-    }
+    draw_all();
+    live_tokens.fire();
 
-    if (LivePanel.current !== null) LivePanel.current.update(LivePanel.current.document_of());
+    // what the language says of a document it reads changed, and what it could not read of
+    // its own files changed as well
+    for (const document of vscode.workspace.textDocuments) refresh(document);
+
+    if (LivePanel.current !== null) LivePanel.current.update();
 }
 
 /** The tree of the document of the active editor. */
@@ -195,7 +264,7 @@ function inspect(): void {
     Inspector.show(language, editor.document);
 }
 
-/** The panel of the live server: the language which is read as it is written. */
+/** The panel of the live server: the language which is read as it is written, and its tests. */
 async function inspect_live(): Promise<void> {
     if (live === null) {
         vscode.window.showInformationMessage(EXTENSION.name + ": the live server is not started");
@@ -203,17 +272,10 @@ async function inspect_live(): Promise<void> {
     }
 
     // the manifest of the workspace is read again, so a language which was added to it is
-    // one the panel offers
+    // one the panel offers, and the tests of the spec of it are run as the language is now
     await live.open();
 
-    // what the panel shows is the tree of the document of the active editor when the live
-    // language reads it, and the tree of the first document it reads otherwise
-    const editor = vscode.window.activeTextEditor;
-    const document = editor !== undefined && editor.document.languageId === EXTENSION.live
-        ? editor.document
-        : vscode.workspace.textDocuments.find((one) => one.languageId === EXTENSION.live) ?? null;
-
-    LivePanel.show(live, document);
+    LivePanel.show(live);
 }
 
 /** The languages are the modules they were loaded from, so restarting them loads them again. */
@@ -221,6 +283,7 @@ async function restart(context: vscode.ExtensionContext): Promise<void> {
     log(EXTENSION.name + " restarting");
     stop();
     await start(context);
+    register_live();
 
     if (live !== null) {
         // the language which was selected is selected again, since the compiler of it is read
@@ -230,9 +293,8 @@ async function restart(context: vscode.ExtensionContext): Promise<void> {
         if (selected !== null) await live.select(selected);
     }
 
-    for (const document of vscode.workspace.textDocuments) refresh(document);
+    read_live();
     if (Inspector.current !== null) Inspector.current.update(Inspector.current.document_of());
-    if (LivePanel.current !== null) LivePanel.current.update(LivePanel.current.document_of());
     log(EXTENSION.name + " restarted");
 }
 
@@ -255,6 +317,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     live = new LiveServer(root);
     context.subscriptions.push(live, live.onDidChange(() => read_live()));
     await live.load();
+    register_live();
 
     context.subscriptions.push(
         vscode.workspace.onDidOpenTextDocument((document) => void adopt(document)),
@@ -262,6 +325,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.workspace.onDidCloseTextDocument((document) => {
             if (diagnostics !== null) diagnostics.delete(document.uri);
         }),
+        // a document which is shown again is drawn with what the sheet says now
+        vscode.window.onDidChangeVisibleTextEditors(() => draw_editors(null)),
+        vscode.window.onDidChangeActiveTextEditor((editor) => draw_editors(editor === undefined ? null : editor.document)),
         vscode.commands.registerCommand(EXTENSION.id + ".inspect", () => inspect()),
         vscode.commands.registerCommand(EXTENSION.id + ".live", () => inspect_live()),
         vscode.commands.registerCommand(EXTENSION.id + ".restart", () => restart(context)),
@@ -271,6 +337,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export function deactivate(): void {
     stop();
+    styler.dispose();
+    live_tokens.dispose();
     if (live !== null) live.dispose();
 }
 )TS";

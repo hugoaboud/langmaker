@@ -43,6 +43,7 @@
 #include "vscode/assets/language.h"
 #include "vscode/assets/live.h"
 #include "vscode/assets/offsets.h"
+#include "vscode/assets/style.h"
 #include "vscode/assets/webview.h"
 
 namespace langmaker::cli {
@@ -145,6 +146,8 @@ namespace langmaker::cli {
             std::string peg = {};
             std::string gsf = {};
             std::string lss = {};
+            /** The lspec of the tests of the language, which the live server runs. */
+            std::string lspec = {};
             Style style = {};
         };
 
@@ -159,8 +162,12 @@ namespace langmaker::cli {
             std::vector<Language> languages = {};
         };
 
-        /** The style sheet of a language, or the empty style of one which holds none. */
-        Style style_of(const std::string& text, std::vector<std::string>& errors) {
+        /**
+            The style sheet of a language, or the empty style of one which holds none: a pattern
+            of the text of a language is a regex between quotes, or the name of a rule of the
+            language, which is the regex the terms of that rule expand into.
+        */
+        Style style_of(const std::string& text, const syntax::Grammar* syntax, std::vector<std::string>& errors) {
             Style style = {};
 
             const syntax::res_t read = lss::parse(text);
@@ -208,6 +215,19 @@ namespace langmaker::cli {
                     // the key of a pattern is quoted, and the pattern of it is what it quotes
                     if (assignment.selector.size() >= 2 && assignment.selector.front() == '"' && assignment.selector.back() == '"') {
                         assignment.selector = assignment.selector.substr(1, assignment.selector.size() - 2);
+                    }
+                    // a pattern which is not quoted names a rule of the language, which is a
+                    // regex of the terms the rule reads, when it is one
+                    else if (scope == "regex") {
+                        const std::string name = assignment.selector;
+                        if (syntax == nullptr) {
+                            errors.push_back("the pattern `" + name + "` is no regex: no language is read to expand a rule of it with");
+                        }
+                        else {
+                            const syntax::Regex held = syntax::regex_of(*syntax, name);
+                            if (!held.ok) errors.push_back("the pattern `" + name + "` is no regex: " + held.error);
+                            else assignment.selector = held.pattern;
+                        }
                     }
                     for (const auto& modifier : param->modifiers) assignment.modifiers.push_back(text_of(modifier, text));
 
@@ -286,6 +306,7 @@ namespace langmaker::cli {
                         if (name == "syntax") language.peg = path_of(folder, held);
                         else if (name == "semantics") language.gsf = path_of(folder, held);
                         else if (name == "style" || name == "styling") language.lss = path_of(folder, held);
+                        else if (name == "spec") language.lspec = path_of(folder, held);
                         else if (name == "extensions") language.extensions = extensions_of(held);
                         else if (name == "display") language.display = held;
                     }
@@ -416,6 +437,10 @@ namespace langmaker::cli {
                 if (language.gsf.empty()) continue;
                 ss << "      \"[" << json_escape(language.id) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
             }
+
+            // the live language is highlighted by the style sheet of the language it reads,
+            // which is read as it is written, so it holds no grammar of its own
+            ss << "      \"[" << json_escape(live_id(manifest.name)) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
 
             // the types of the `regex` assignments are colored by the text, so their colors
             // are rules of the grammar, and the ones of `semantics` are rules of the tokens
@@ -575,10 +600,12 @@ namespace langmaker::cli {
             bool ast = false;
             bool style = false;
             bool regex = false;
+            bool tests = false;
             for (const auto& language : manifest.languages) {
                 if (!language.gsf.empty()) ast = true;
                 if (!language.style.semantics.empty()) style = true;
                 if (!language.style.regex.empty()) regex = true;
+                if (!language.lspec.empty()) tests = true;
             }
 
             std::string out = "- The syntax of a document is read by the parser of its language, written as a\n"
@@ -590,6 +617,8 @@ namespace langmaker::cli {
             out += "- The trees of a document are shown by the inspector of the extension, node by node.\n";
             out += "- A language which is being written is read by the live server of the extension, which\n"
                    "  compiles it as it is written, so the editor says what the language says of a document.\n";
+            if (tests) out += "- The tests of the spec of a language are run by the live server as the language is\n"
+                              "  written, and each of them says whether it read what it expects.\n";
             return out;
         }
 
@@ -613,8 +642,27 @@ namespace langmaker::cli {
         int write_extension(const Manifest& manifest, const std::string& folder) {
             std::vector<Language> languages = manifest.languages;
 
+            // the spec of a language is where the tests of it are written: the live server of
+            // the extension reads it as it is written, and a spec which is not one is no spec
+            for (const auto& language : languages) {
+                if (language.lspec.empty()) continue;
+                if (!std::filesystem::exists(language.lspec)) return fail("cannot read " + language.lspec);
+            }
+
+            // what each language is read by: the tables of a language are what a pattern of a
+            // rule of it is expanded with, and what the module of it is written of
+            std::vector<Read> reads = std::vector<Read>(languages.size());
+            for (size_t at = 0; at < languages.size(); at++) {
+                const Language& language = languages[at];
+                if (language.peg.empty()) continue;
+
+                reads[at] = read_language(language.peg, language.gsf);
+                if (!reads[at].ok()) return fail(reads[at].error, reads[at].errors);
+            }
+
             // the style sheet of each language, as the notation of it says it
-            for (auto& language : languages) {
+            for (size_t at = 0; at < languages.size(); at++) {
+                auto& language = languages[at];
                 if (language.lss.empty()) continue;
                 if (!std::filesystem::exists(language.lss)) return fail("cannot read " + language.lss);
 
@@ -622,9 +670,11 @@ namespace langmaker::cli {
                 const std::string text = load(language.lss);
                 if (text.empty()) continue;
 
+                const syntax::Grammar* tables = reads[at].syntax == nullptr ? nullptr : &reads[at].syntax->grammar;
+
                 std::vector<std::string> errors = {};
-                language.style = style_of(text, errors);
-                if (!errors.empty()) return fail(language.lss + " is not an lss a style is read of", errors);
+                language.style = style_of(text, tables, errors);
+                if (!errors.empty()) return fail(language.lss + " is not a style sheet a language is styled with", errors);
             }
 
             Manifest held = manifest;
@@ -691,6 +741,7 @@ namespace langmaker::cli {
                 { &assets::INSPECTOR_TS, "inspector.ts" },
                 { &assets::WEBVIEW_TS, "webview.ts" },
                 { &assets::LIVE_TS, "live.ts" },
+                { &assets::STYLE_TS, "style.ts" },
                 { &assets::OFFSETS_TS, "offsets.ts" }
             };
             for (const auto& [source, name] : sources) {
@@ -722,7 +773,9 @@ namespace langmaker::cli {
 
             const std::pair<const char* const, const char*> notations[] = {
                 { LANGMAKER_PEG_PARSER, "peg.h" },
-                { LANGMAKER_GSF_PARSER, "gsf.h" }
+                { LANGMAKER_GSF_PARSER, "gsf.h" },
+                { LANGMAKER_LSPEC_PARSER, "lspec.h" },
+                { LANGMAKER_LSS_PARSER, "lss.h" }
             };
             for (const auto& [path, name] : notations) {
                 const std::string text = load(path);
@@ -738,12 +791,13 @@ namespace langmaker::cli {
             if (!write(compiler_path, assets::COMPILER_WASM_CPP)) return fail("cannot write " + compiler_path);
 
             // what each language is read by, and what it is styled with
-            for (const auto& language : held.languages) {
+            for (size_t at = 0; at < held.languages.size(); at++) {
+                const Language& language = held.languages[at];
+
                 // the style of a language is written of every language, and the parser of it
                 // only of the ones which read one
                 if (!language.peg.empty()) {
-                    const Read read = read_language(language.peg, language.gsf);
-                    if (!read.ok()) return fail(read.error, read.errors);
+                    const Read& read = reads[at];
 
                     const bool ast = read.semantics != nullptr;
                     const semantics::Grammar& grammar = ast ? read.semantics->grammar : semantics::Grammar();
