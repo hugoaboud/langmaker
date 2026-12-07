@@ -186,7 +186,7 @@ LANGMAKER_EXPORT void langmaker_free() {
                     case semantics::Transform::VALUE_OF:
                         // a value says what it is, where it was read, and the text of it
                         return "Text";
-                    case semantics::Transform::CHOICE:
+                    case semantics::Transform::ENUM:
                         return "string";
                     case semantics::Transform::EXISTS:
                         return "boolean";
@@ -216,7 +216,7 @@ LANGMAKER_EXPORT void langmaker_free() {
                     << "// holds the nodes of the notation of it.\n";
             } else {
                 out << "//\n// A rule of the gsf is an interface of this file, and a prop of it is a field:\n"
-                    << "// a prop of text, of a value or of a choice is a string, one of an exists is a\n"
+                    << "// a prop of text, of a value or of an enum is a string, one of an exists is a\n"
                     << "// boolean, and one of a node names the interface of that node.\n";
 
                 for (uint32_t at = 0; at < grammar.ruleset_count; at++) {

@@ -136,11 +136,23 @@ Grammar:
 
 ```
 
-- a choice of the name of a shaper
+- an enum of the name of a shaper
 
 ```
 Grammar:
-  kind = choice({literal: literal charmap: charmap})
+  kind = enum({literal: literal charmap: charmap})
+
+```
+
+- an enum of the branch a node is of
+
+```
+Grammar:
+  kind = enum({
+    literal: literal
+    charmap: charmap
+    word: word
+  })
 
 ```
 
@@ -210,13 +222,45 @@ Grammar:
 
 ```
 
+- the node it is read from
+
+```
+Grammar:
+  name = text_of($)
+
+```
+
+- the alternatives of a selector, of which the first which reads something is read
+
+```
+Grammar:
+  name = text_of(name / id)
+
+```
+
+- the node it is read from as the last alternative of a selector
+
+```
+Grammar:
+  name = text_of(name / id / $)
+
+```
+
+- alternatives of steps
+
+```
+Grammar:
+  name = text_of(a.b / c.^)
+
+```
+
 ## Shaper
 
 - a shaper of two entries
 
 ```
 Grammar:
-  kind = choice({literal: literal charmap: charmap})
+  kind = enum({literal: literal charmap: charmap})
 
 ```
 
@@ -224,7 +268,7 @@ Grammar:
 
 ```
 Grammar:
-  kind = choice({
+  kind = enum({
     literal: literal
     charmap: charmap
   })
@@ -235,7 +279,7 @@ Grammar:
 
 ```
 Grammar:
-  name = choice({none: absent})
+  name = enum({none: absent})
 
 ```
 
@@ -342,6 +386,14 @@ Grammar:
 ```
 Grammar:
   name = text_of
+
+```
+
+- `syntax error` an alternative which is no selector
+
+```
+Grammar:
+  name = text_of(name /)
 
 ```
 

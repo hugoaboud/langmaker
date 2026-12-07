@@ -162,7 +162,7 @@ namespace langmaker::semantics {
                 case Transform::VALUE_OF:
                 case Transform::REF: return read(prop, transform, node, out);
                 case Transform::EXISTS: return exists(prop, transform, node, out);
-                case Transform::CHOICE: return choose(prop, transform, node, out);
+                case Transform::ENUM: return enumerate(prop, transform, node, out);
                 case Transform::RULE: return build_prop(prop, transform, node, out);
             }
             return false;
@@ -220,7 +220,7 @@ namespace langmaker::semantics {
         }
 
         /** The name of the first prop of a shaper which reads something. */
-        bool choose(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
+        bool enumerate(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
             std::vector<const CST::Node*> found;
 
             for (uint32_t at = transform.from; at < transform.to; at++) {
@@ -308,16 +308,35 @@ namespace langmaker::semantics {
 
         // Selectors
 
-        /** Every cst node a path of terms reads, in the order they appear. */
-        void select(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
-            out.push_back(&node);
+        /**
+            Every cst node a path of terms reads, in the order they appear.
 
-            std::vector<const CST::Node*> path = {};
-            for (uint32_t at = from; at < to; at++) {
-                path.clear();
-                for (const auto* one : out) select(grammar.terms[at], *one, path);
-                out.swap(path);
-                if (out.empty()) return;
+            The alternatives of a selector are read in the order they are written, and the first
+            one which reads something is the one which is used: a selector of one alternative is
+            the selector it is.
+        */
+        void select(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
+            uint32_t at = from;
+
+            while (true) {
+                // the alternative which starts at `at` ends at the term which separates it
+                // from the next one, or at the last term of the selector
+                uint32_t end = at;
+                while (end < to && grammar.terms[end].kind != Term::ALTERNATIVE) end++;
+
+                std::vector<const CST::Node*> path = { &node };
+                for (uint32_t one = at; one < end && !path.empty(); one++) {
+                    std::vector<const CST::Node*> read = {};
+                    for (const auto* it : path) select(grammar.terms[one], *it, read);
+                    path.swap(read);
+                }
+
+                if (!path.empty()) {
+                    out.insert(out.end(), path.begin(), path.end());
+                    return;
+                }
+                if (end >= to) return;
+                at = end + 1;
             }
         }
 
@@ -325,6 +344,12 @@ namespace langmaker::semantics {
         static void select(const Term& term, const CST::Node& node, std::vector<const CST::Node*>& out) {
             if (term.kind == Term::PARENT) {
                 if (node.parent != nullptr) out.push_back(node.parent);
+                return;
+            }
+
+            // `$` is the node it is read from: a step which reads it leaves the walk where it is
+            if (term.kind == Term::SELF) {
+                out.push_back(&node);
                 return;
             }
 
@@ -360,7 +385,9 @@ namespace langmaker::semantics {
                             && std::string(parent.rule) == term.rule;
                     }
                     return std::string(child.rule) == term.rule;
-                case Term::PARENT: return false;
+                case Term::PARENT:
+                case Term::SELF:
+                case Term::ALTERNATIVE: return false;
             }
             return false;
         }

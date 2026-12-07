@@ -53,7 +53,7 @@ Rule:
 
 // A term of the grammar: what it is, what it reads, and what it holds
 Term:
-  kind = choice({
+  kind = enum({
     literal: literal
     charmap: charmap
     group: group
@@ -66,12 +66,12 @@ Term:
   // a term is read before by nothing, or by one of the two predicates, and after by
   // nothing, or by one of the three modifiers: a branch which reads no node of the cst is
   // the one a term with neither of them holds
-  predicate? = choice({
+  predicate? = enum({
     none: absent
     and: predicate.and
     not: predicate.not
   })
-  modifier? = choice({
+  modifier? = enum({
     none: absent
     optional: modifier.optional
     zero_or_n: modifier.zero_or_n

@@ -80,7 +80,30 @@ struct SemanticsSchema {
         return from;
     }
 
+    /** The alternatives of a selector, and where they start in the list of the terms. */
+    uint32_t alternatives(const std::vector<std::vector<semantics::Term>>& held) {
+        const uint32_t from = (uint32_t) terms.size();
+
+        bool first = true;
+        for (const auto& one : held) {
+            if (!first) terms.push_back({ .kind = semantics::Term::ALTERNATIVE });
+            first = false;
+            selector(one);
+        }
+
+        return from;
+    }
+
     // Transforms
+
+    /** A transform which reads the alternatives written since `from`. */
+    semantics::Transform read_any(const semantics::Transform::Kind kind, const uint32_t from) {
+        semantics::Transform out;
+        out.kind = kind;
+        out.from = from;
+        out.to = (uint32_t) terms.size();
+        return out;
+    }
 
     semantics::Transform read(const semantics::Transform::Kind kind, const std::vector<semantics::Term>& steps) {
         semantics::Transform out;
@@ -102,10 +125,10 @@ struct SemanticsSchema {
         return out;
     }
 
-    /** A choice: the branches are the props of a shaper, and the one which reads wins. */
-    semantics::Transform choose(const std::vector<semantics::Shape>& branches) {
+    /** An enum: the branches are the props of a shaper, and the one which reads wins. */
+    semantics::Transform enumerated(const std::vector<semantics::Shape>& branches) {
         semantics::Transform out;
-        out.kind = semantics::Transform::CHOICE;
+        out.kind = semantics::Transform::ENUM;
         out.from = (uint32_t) shapes.size();
         for (const auto& it : branches) shapes.push_back(it);
         out.to = (uint32_t) shapes.size();
@@ -223,6 +246,13 @@ static semantics::Term by_parent() {
     return out;
 }
 
+/** `$`: the node it is read from, which a selector of an alternative reads. */
+static semantics::Term by_self() {
+    semantics::Term out;
+    out.kind = semantics::Term::SELF;
+    return out;
+}
+
 }
 
 using namespace semantics_parser_test;
@@ -325,10 +355,10 @@ qb_suite(semantics_parser, "semantics > parser", {
             delete no.ast;
         })
 
-        qb_test("a choice prop names the branch which reads", {
+        qb_test("an enum prop names the branch which reads", {
             SemanticsSchema schema;
             schema.root = schema.rule("Root", {
-                schema.prop("kind", { schema.choose({
+                schema.prop("kind", { schema.enumerated({
                     schema.shaped("square", { by_rule("square") }),
                     schema.shaped("circle", { by_rule("circle") })
                 }) })
@@ -537,6 +567,61 @@ qb_suite(semantics_parser, "semantics > parser", {
             qb_assert(res.ok == true)
 
             AST_PROP(res.ast, "whole")
+            PROP_TEXT(prop, "abcd", "abcd")
+            delete res.ast;
+        })
+
+        qb_test("a selector reads the first of its alternatives which reads something", {
+            SemanticsSchema schema;
+            const uint32_t held = schema.alternatives({ { by_rule("name") }, { by_rule("id") } });
+            schema.root = schema.rule("Root", {
+                schema.prop("text", { schema.read_any(semantics::Transform::TEXT_OF, held) })
+            });
+
+            const semantics::Grammar grammar = schema.grammar();
+
+            // a node of both rules is read as the first alternative, which is the one written
+            CST::Node both = cst_node("Root", 0, 4);
+            add_child(both, cst_node("id", 0, 2));
+            add_child(both, cst_node("name", 2, 4));
+
+            const auto first = semantics::parse(grammar, both, "abab");
+            qb_assert(first.ok == true)
+            {
+                AST_PROP(first.ast, "text")
+                PROP_TEXT(prop, "abab", "ab")
+            }
+            delete first.ast;
+
+            // a node of the second rule is read as the alternative which reads it, since the
+            // first one reads nothing
+            CST::Node second = cst_node("Root", 0, 2);
+            add_child(second, cst_node("id", 0, 2));
+
+            const auto only = semantics::parse(grammar, second, "ab");
+            qb_assert(only.ok == true)
+            {
+                AST_PROP(only.ast, "text")
+                PROP_TEXT(prop, "ab", "ab")
+            }
+            delete only.ast;
+        })
+
+        qb_test("a selector reads the node it is read from, which is no child of it", {
+            SemanticsSchema schema;
+            const uint32_t held = schema.alternatives({ { by_rule("name") }, { by_self() } });
+            schema.root = schema.rule("Root", {
+                schema.prop("text", { schema.read_any(semantics::Transform::TEXT_OF, held) })
+            });
+
+            // a node which holds no `name` is read as itself, which is what `$` names
+            CST::Node tree = cst_node("Root", 0, 4);
+            add_child(tree, cst_node("word", 0, 4));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abcd");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "text")
             PROP_TEXT(prop, "abcd", "abcd")
             delete res.ast;
         })

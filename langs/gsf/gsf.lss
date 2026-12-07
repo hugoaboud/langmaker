@@ -26,6 +26,6 @@ regex {
   "//.*": comment
   "[^:]+:": identifier
   "#[a-zA-Z_][a-zA-Z0-9_]*": identifier
-  "text_of|value_of|exists|choice": operator
+  "text_of|value_of|exists|enum": operator
   "[0-9]+": number
 }

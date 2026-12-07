@@ -30,7 +30,11 @@ namespace langmaker::semantics {
             /** The index of a term of the node it is read from. */
             INDEX,
             /** `^`: the parent of the node it is read from. */
-            PARENT
+            PARENT,
+            /** `$`: the node it is read from, which a selector of an alternative reads. */
+            SELF,
+            /** `/`: the steps after it are the next alternative of the selector. */
+            ALTERNATIVE
         } kind = INDEX;
 
         /** The rule it reads, which a group names without its `_<index>` suffix. */
@@ -53,7 +57,8 @@ namespace langmaker::semantics {
             TEXT_OF = 0x00,
             VALUE_OF,
             EXISTS,
-            CHOICE,
+            /** `enum`: the name of the first branch which reads something. */
+            ENUM,
             RULE,
             REF
         } kind = TEXT_OF;

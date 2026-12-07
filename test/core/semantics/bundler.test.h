@@ -76,10 +76,23 @@ namespace semantics_bundler_test {
             return this->reading(semantics::Transform::EXISTS, from);
         }
 
-        /** A choice: the branches of the shaper written since `from`. */
-        semantics::Transform choice(const uint32_t from) {
+        /** An enum: the branches of the shaper written since `from`. */
+        semantics::Transform enumerated(const uint32_t from) {
             semantics::Transform out = {};
-            out.kind = semantics::Transform::CHOICE;
+            out.kind = semantics::Transform::ENUM;
+            out.from = from;
+            out.to = (uint32_t) this->shapes.size();
+            out.nested = true;
+            return out;
+        }
+
+        /** A transform which builds the node of a rule out of the props of a shaper. */
+        semantics::Transform shaper_of(const std::string& rule, const uint32_t from) {
+            semantics::Transform out = {};
+            out.kind = semantics::Transform::RULE;
+            out.name_from = (uint32_t) this->names.size();
+            this->names.push_back(this->hold(rule));
+            out.name_to = (uint32_t) this->names.size();
             out.from = from;
             out.to = (uint32_t) this->shapes.size();
             out.nested = true;
@@ -204,6 +217,24 @@ namespace semantics_bundler_test {
         return code.find(text) != std::string::npos;
     }
 
+    /** The code which was written, with the spaces and the lines of it as one: what a case says
+        of the code of a parser is said of the words of it, and not of the place they are in. */
+    std::string squeezed(const std::string& code) {
+        std::string out = {};
+
+        bool spaced = false;
+        for (const char ch : code) {
+            if (ch == ' ' || ch == '\t' || ch == '\n') {
+                spaced = true;
+                continue;
+            }
+            if (spaced && !out.empty()) out += ' ';
+            spaced = false;
+            out += ch;
+        }
+        return out;
+    }
+
     /** The code of the parser a schema was written as, or nothing when it was refused. */
     std::string written(const Schema& schema, const uint32_t root, const char* name = "test") {
         const semantics::bundler::res_t parser = semantics::write_semantics_parser(name, schema.grammar(root));
@@ -228,6 +259,16 @@ namespace semantics_bundler_test {
 
     semantics::Term parent() {
         return { .kind = semantics::Term::PARENT };
+    }
+
+    /** `/`: the terms after it are the next alternative of the selector. */
+    semantics::Term alternative() {
+        return { .kind = semantics::Term::ALTERNATIVE };
+    }
+
+    /** `$`: the node it is read from. */
+    semantics::Term self() {
+        return { .kind = semantics::Term::SELF };
     }
 
     qb_suite(semantics_bundler, "semantics > bundler", {
@@ -335,7 +376,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "std::unordered_map<std::string, Word*> entries = {};"))
             })
 
-            qb_test("a choice names the branch the cst node was of", {
+            qb_test("an enum names the branch the cst node was of", {
                 Schema schema;
                 const uint32_t letter = schema.selector({ step("letter") });
                 const uint32_t digit = schema.selector({ step("digit") });
@@ -343,7 +384,7 @@ namespace semantics_bundler_test {
                 schema.shape("digit", digit);
 
                 const uint32_t first = (uint32_t) schema.props.size();
-                schema.prop("kind", { schema.choice(shape) });
+                schema.prop("kind", { schema.enumerated(shape) });
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
@@ -356,6 +397,38 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "Kind kind = {};"))
                 qb_assert(holds(code, "out->kind = Word::Kind::LETTER;"))
                 qb_assert(holds(code, "ss << \"kind\" << \": \" << Word::kind_str(this->kind) << \"\\n\";"))
+            })
+
+            qb_test("the alternatives of a selector are read in the order they are written", {
+                Schema schema;
+                const uint32_t from = schema.selector({ step("name"), alternative(), step("id"), alternative(), self() });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(from) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = squeezed(written(schema, root));
+                // the first alternative which reads something is the one the prop is filled
+                // with, and a step of `$` reads the node itself, which reads anything
+                qb_assert(holds(code, "Nodes found = {};"))
+                qb_assert(holds(code, "if (found.empty()) { Nodes next = { &cst }; next = by_rule(next, \"name\", 0); found = std::move(next); }"))
+                qb_assert(holds(code, "if (found.empty()) { Nodes next = { &cst }; next = by_rule(next, \"id\", 0); found = std::move(next); }"))
+                qb_assert(holds(code, "if (found.empty()) { Nodes next = { &cst }; found = std::move(next); }"))
+            })
+
+            qb_test("the alternatives of an entry of a shaper are read in the order they are written", {
+                Schema schema;
+                const uint32_t name = schema.selector({ step("name"), alternative(), step("id") });
+                const uint32_t first_shape = schema.shape("name", name);
+
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("node", { schema.shaper_of("Word", first_shape) });
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = squeezed(written(schema, root));
+                // the nodes an entry of a shaper reads are the ones of the alternative which
+                // reads something, and no others
+                qb_assert(holds(code, "Nodes one = {}; if (one.empty()) { Nodes next = { &cst }; next = by_rule(next, \"name\", 0); one = std::move(next); }"))
+                qb_assert(holds(code, "if (one.empty()) { Nodes next = { &cst }; next = by_rule(next, \"id\", 0); one = std::move(next); }"))
             })
 
             qb_test("a node says what it holds, as the tree of it prints", {

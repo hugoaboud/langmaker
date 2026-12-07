@@ -87,6 +87,12 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    inline gsf::Step* self() {
+        gsf::Step* out = kept(new gsf::Step());
+        out->kind = gsf::Step::Kind::SELF;
+        return out;
+    }
+
     inline gsf::Selector* sel(const std::vector<gsf::Step*>& steps) {
         gsf::Selector* out = kept(new gsf::Selector());
         out->steps = steps;
@@ -95,11 +101,16 @@ namespace semantics_compiler_test {
 
     // The cst a transform or an entry reads
 
-    inline gsf::Cst* on(const gsf::Selector* selector) {
+    /** A cst of the alternatives of a selector, which the first one to read something is. */
+    inline gsf::Cst* alternatives(const std::vector<gsf::Selector*>& held) {
         gsf::Cst* out = kept(new gsf::Cst());
         out->kind = gsf::Cst::Kind::SELECTOR;
-        out->selector = const_cast<gsf::Selector*>(selector);
+        out->selectors = held;
         return out;
+    }
+
+    inline gsf::Cst* on(const gsf::Selector* selector) {
+        return alternatives({ const_cast<gsf::Selector*>(selector) });
     }
 
     inline gsf::Cst* on(const gsf::Shaper* shaper) {
@@ -137,6 +148,13 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    inline gsf::Transform* text_of(const gsf::Cst* cst) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::TEXT_OF;
+        out->cst = const_cast<gsf::Cst*>(cst);
+        return out;
+    }
+
     inline gsf::Transform* value_of(const gsf::Selector* selector) {
         gsf::Transform* out = kept(new gsf::Transform());
         out->kind = gsf::Transform::Kind::VALUE_OF;
@@ -151,9 +169,9 @@ namespace semantics_compiler_test {
         return out;
     }
 
-    inline gsf::Transform* choice(const gsf::Shaper* shaper) {
+    inline gsf::Transform* enum_of(const gsf::Shaper* shaper) {
         gsf::Transform* out = kept(new gsf::Transform());
-        out->kind = gsf::Transform::Kind::CHOICE;
+        out->kind = gsf::Transform::Kind::ENUM;
         out->cst = on(shaper);
         return out;
     }
@@ -324,14 +342,14 @@ qb_suite(semantics_compiler, "semantics > compiler", {
             TERM_NAMES(term, "opt", 0)
         })
 
-        qb_test("a choice transform", {
+        qb_test("an enum transform", {
             const gsf::Shaper* held = shaper({
                 entry("one", on(sel({ step("a") }))),
                 entry("two", on(sel({ step("b") })))
             });
 
             const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
-                prop_of("kind", variant({ choice(held) }))
+                prop_of("kind", variant({ enum_of(held) }))
             }, true) });
 
             const Compiled compiled(gsf);
@@ -339,12 +357,39 @@ qb_suite(semantics_compiler, "semantics > compiler", {
 
             PROP_OF(grammar, grammar.root, "kind")
             TRANSFORM_OF(prop, 0)
-            TRANSFORM_IS(transform, CHOICE)
-            // the branches of the choice are the entries of a shaper
+            TRANSFORM_IS(transform, ENUM)
+            // the branches of an enum are the entries of a shaper
             qb_assert(transform.nested == true)
             qb_assert(transform.to - transform.from == 2)
             qb_assert(std::string(grammar.shapes[transform.from].key) == "one")
             qb_assert(std::string(grammar.shapes[transform.from + 1].key) == "two")
+        })
+
+        qb_test("a cst of the alternatives of a selector", {
+            const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
+                prop_of("name", variant({ text_of(alternatives({
+                    sel({ step("name") }),
+                    sel({ step("id") }),
+                    sel({ self() })
+                })) }))
+            }, true) });
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            PROP_OF(grammar, grammar.root, "name")
+            TRANSFORM_OF(prop, 0)
+            TRANSFORM_IS(transform, TEXT_OF)
+
+            // the alternatives are the terms of one selector, and a term separates them: the
+            // first one which reads something is the one the prop is filled with
+            TERM_OF(transform, 0)
+            TERM_NAMES(term, "name", 0)
+            qb_assert(grammar.terms[transform.from + 1].kind == semantics::Term::ALTERNATIVE)
+            qb_assert(std::string(grammar.terms[transform.from + 2].rule) == "id")
+            qb_assert(grammar.terms[transform.from + 3].kind == semantics::Term::ALTERNATIVE)
+            qb_assert(grammar.terms[transform.from + 4].kind == semantics::Term::SELF)
+            qb_assert(transform.to - transform.from == 5)
         })
 
         qb_test("a rule transform", {

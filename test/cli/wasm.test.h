@@ -74,6 +74,41 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(run.out, "no Animal.unknown is named that"))
         })
 
+        qb_test("the module reads the first alternative of a selector which matches", {
+            // the term of a literal is the one of the alternative of the animal it is, so a cat
+            // is read with the alternative of its own, and a dog with the one it is
+            const std::string gsf = written("alternatives-wasm.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of(2 / 0)\n");
+            const Run written_ = checked(command() + " wasm " + quote(example("zoo.peg")) + " " + quote(gsf) + " -o " + quote(folder_of("alternatives")));
+            qb_assert(written_.code == 0)
+
+            const Program& host = cli_case::host("alternatives");
+            qb_assert_or(host.path.empty() == false, std::cout << host.error;)
+
+            const Run run = checked(quote(host.path) + " " + quote(document("catdog.txt", "catdog")));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"ok\":true"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":3,\"end\":6,\"text\":\"dog\"}"))
+        })
+
+        qb_test("the module reads the node itself as the last alternative of a selector", {
+            // no child of an animal is named `nope`, so the animal is read as itself
+            const std::string gsf = written("self-wasm.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of(nope / $)\n");
+            const Run written_ = checked(command() + " wasm " + quote(example("zoo.peg")) + " " + quote(gsf) + " -o " + quote(folder_of("self")));
+            qb_assert(written_.code == 0)
+
+            const Program& host = cli_case::host("self");
+            qb_assert_or(host.path.empty() == false, std::cout << host.error;)
+
+            const Run run = checked(quote(host.path) + " " + quote(document("catdog.txt", "catdog")));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"ok\":true"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":3,\"end\":6,\"text\":\"dog\"}"))
+        })
+
         qb_test("the module says the cst which the ast of a document was read out of", {
             qb_assert(write_module("plain").code == 0)
 

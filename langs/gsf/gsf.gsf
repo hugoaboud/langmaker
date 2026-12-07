@@ -12,7 +12,7 @@ Rule:
 Prop:
   key = text_of(name)
   // a prop which holds neither a list nor a map holds one node, or one value
-  cardinality? = choice({
+  cardinality? = enum({
     single: absent
     list: list
     map: map
@@ -25,11 +25,11 @@ Variant:
   transforms[] = #Transform(transform)
 
 Transform:
-  kind = choice({
+  kind = enum({
     text_of: transformer.op.text_of
     value_of: transformer.op.value_of
     exists: transformer.op.exists
-    choice: transformer.op.choice
+    enum: transformer.op.enum
     node: transformer.node
     reference: transformer.reference
   })
@@ -38,19 +38,20 @@ Transform:
   cst? = #Cst(cst)
 
 Cst:
-  kind = choice({
+  kind = enum({
     selector: selector
     shaper: shaper
   })
-  selector? = #Selector(selector)
+  selectors[]? = #Selector(selector)
   shaper? = #Shaper(shaper)
 
 Selector:
   steps[] = #Step(step)
 
 Step:
-  kind = choice({
+  kind = enum({
     parent: parent
+    self: self
     index: at
     rule: named
   })

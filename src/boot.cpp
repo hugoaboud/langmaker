@@ -499,6 +499,13 @@ namespace smt_transform {
                 continue;
             }
 
+            // `$` is the node the step before it read itself, which a selector of one
+            // alternative reads as a fallback
+            if (find(*one, "self") != nullptr) {
+                steps.push_back({ .kind = semantics::Term::SELF });
+                continue;
+            }
+
             // a step of a number reads the n-th term of the node the step before it read
             if (const CST::Node* at = find(*one, "at")) {
                 const CST::Node* number = find(*at, "number");
@@ -529,6 +536,21 @@ namespace smt_transform {
         return tables.selector(steps);
     }
 
+    /** The alternatives of a cst which are selectors, as the terms of them, and where they
+        start: the first one which reads something is the one a prop is filled with. */
+    uint32_t selectors_of(Tables& tables, const CST::Node& node, const std::string& input) {
+        const uint32_t from = (uint32_t) tables.terms.size();
+
+        bool first = true;
+        for (const CST::Node* one : of(node, "selector")) {
+            if (!first) tables.terms.push_back({ .kind = semantics::Term::ALTERNATIVE });
+            first = false;
+            selector(tables, *one, input);
+        }
+
+        return from;
+    }
+
     /** The props of a shaper, and where they start in the list of them. */
     uint32_t shaper(Tables& tables, const CST::Node& node, const std::string& input) {
         std::vector<semantics::Shape> props = {};
@@ -540,19 +562,16 @@ namespace smt_transform {
             const CST::Node* cst = find(*one, "cst");
             if (name == nullptr || cst == nullptr) continue;
 
-            const CST::Node* held = find(*cst, "shaper") != nullptr ? find(*cst, "shaper") : find(*cst, "selector");
-            if (held == nullptr) continue;
-
             semantics::Shape shape = {};
             shape.key = tables.hold(name->text(input));
 
-            if (const CST::Node* nested = find(*held, "shaper")) {
+            if (const CST::Node* nested = find(*cst, "shaper")) {
                 shape.from = shaper(tables, *nested, input);
                 shape.to = (uint32_t) tables.shapes.size();
                 shape.nested = true;
             }
             else {
-                shape.from = selector(tables, *held, input);
+                shape.from = selectors_of(tables, *cst, input);
                 shape.to = (uint32_t) tables.terms.size();
             }
             props.push_back(shape);
@@ -573,13 +592,11 @@ namespace smt_transform {
             transform.nested = true;
             return;
         }
-        if (const CST::Node* held = find(*node, "selector")) {
-            transform.from = selector(tables, *held, input);
-            transform.to = (uint32_t) tables.terms.size();
-        }
+        transform.from = selectors_of(tables, *node, input);
+        transform.to = (uint32_t) tables.terms.size();
     }
 
-    /** The shaper of a choice: the branches of it, and where they start. */
+    /** The shaper of an enum: the branches of it, and where they start. */
     void branches(Tables& tables, const CST::Node* node, const std::string& input, semantics::Transform& transform) {
         std::vector<semantics::Shape> props = {};
 
@@ -590,14 +607,12 @@ namespace smt_transform {
             return;
         }
 
-        // a choice of one selector names what that selector reads
+        // an enum of selectors names what the first of them which reads something reads
         semantics::Shape shape = {};
         shape.key = tables.hold("value");
         if (node != nullptr) {
-            if (const CST::Node* held = find(*node, "selector")) {
-                shape.from = selector(tables, *held, input);
-                shape.to = (uint32_t) tables.terms.size();
-            }
+            shape.from = selectors_of(tables, *node, input);
+            shape.to = (uint32_t) tables.terms.size();
         }
         props.push_back(shape);
 
@@ -617,10 +632,10 @@ namespace smt_transform {
             const std::string text = op->text(input);
             out.kind = text == "value_of" ? semantics::Transform::VALUE_OF
                 : text == "exists" ? semantics::Transform::EXISTS
-                : text == "choice" ? semantics::Transform::CHOICE
+                : text == "enum" ? semantics::Transform::ENUM
                 : semantics::Transform::TEXT_OF;
 
-            if (out.kind == semantics::Transform::CHOICE) {
+            if (out.kind == semantics::Transform::ENUM) {
                 branches(tables, cst_node, input, out);
                 return out;
             }

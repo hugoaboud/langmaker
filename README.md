@@ -22,12 +22,14 @@ A C++ tool for building language toolkits.
       - [N-th Occurrence](#n-th-occurrence)
       - [Nested Terms](#nested-terms)
       - [Parent](#parent)
+      - [Self](#self)
+      - [Alternatives](#alternatives)
     - [Comments](#comments)
     - [Transformers](#transformers)
       - [Text Of](#text-of)
       - [Value Of](#value-of)
       - [Exists](#exists)
-      - [Choice](#choice)
+      - [Enum](#enum)
       - [Rule](#rule)
       - [Ref](#ref)
     - [Variants](#variants)
@@ -406,6 +408,40 @@ Entry:
 
 `^` works on a complete tree: langmaker links every cst node to its parent once parsing is over, before the AST is built.
 
+##### Self
+
+A term can be `$`, which is the node the selector started at: a walk which steps to it stays where it is. It composes like any other term, so a rule reads the node it was given as well as the children of it:
+
+```gsf
+Entry:
+  // the entry itself, which is what the rule was given
+  text = text_of($)
+  // the name of the entry, or the entry itself when it holds no such child
+  name = text_of(name / $)
+```
+
+A selector of no term reads the node it is given as well, so `text_of()` and `text_of($)` read the same text: `$` is written where a selector would otherwise read nothing, or where the node itself is one of the alternatives.
+
+##### Alternatives
+
+A selector can be written as more than one _alternative_, separated by `/`. The alternatives are read in the order they are written, and the first one which reads something is the one the property is filled with:
+
+```gsf
+Identifier:
+  // the `name` child of the identifier, then its `id` child, and then the identifier itself
+  name = text_of(name / id / $)
+```
+
+An alternative is a selector of its own, so each one is a path of terms of any length:
+
+```gsf
+Assign:
+  // the name of the second term of the node, or the name of the declaration it is in
+  type = text_of(1.name / ^.decl.name)
+```
+
+A property which no alternative of the selector reads is a property nothing filled: it is required unless the gsf says it is optional, as any property is.
+
 #### Comments
 
 Lines can be commented out with `//`. Comments, and lines that only contain whitespace, are dropped from the AST:
@@ -450,16 +486,22 @@ The `exists` transformer can be used to make a boolean flag true if something ex
 exists(mod)
 ```
 
-##### Choice
+##### Enum
 
-The `choice` transformer can be used to make a enum from the first node that exists at a shaper:
+The `enum` transformer names the branch of a shaper which reads something first: what it holds is the name of that branch, and not what the branch reads.
 
 ```
-choice({
-  A: 0
-  B: 1
+enum({
+  literal: literal
+  charmap: charmap
 })
 ```
+
+A property of an `enum` is held as an `enum` of the branches it names, which the parser of an ast writes for it: a node of the gsf above holds `Kind::LITERAL` for a cst node of a `literal`, `Kind::CHARMAP` for one of a `charmap`, and its `kind_str` says the branch the node is of as the gsf writes it (`"literal"`).
+
+The branches are read in the order they are written, so a branch whose selector reads something hides the ones below it: a branch is written as the case it is, and the one which holds for anything is written last.
+
+An `enum` which is given one selector is an `enum` of one branch, which is named `value`.
 
 ##### Rule
 
@@ -554,11 +596,18 @@ Shapers create "virtual" CST nodes whose children are the results of multiple se
 }
 ```
 
-Shapers are used in place of selectors, and can only be passed to AST Node transformers:
+Shapers are used in place of selectors, so they are passed to the transformers which read a cst node: a rule names what it builds, and an [enum](#enum) names the branch of each entry of it:
 
 ```
 #Animal({
     ...
+})
+```
+
+```
+enum({
+    type: 2
+    color: hex
 })
 ```
 

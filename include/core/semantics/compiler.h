@@ -86,6 +86,12 @@ namespace langmaker::semantics {
                     terms.push_back({ .kind = Term::PARENT });
                     continue;
                 }
+                // `$` reads the node the step before it read, which a selector of an
+                // alternative reads as a fallback
+                if (one->kind == gsf::Step::Kind::SELF) {
+                    terms.push_back({ .kind = Term::SELF });
+                    continue;
+                }
                 if (one->kind == gsf::Step::Kind::INDEX) {
                     terms.push_back({ .kind = Term::INDEX, .index = this->index_of(*one) });
                     continue;
@@ -103,7 +109,26 @@ namespace langmaker::semantics {
             return from;
         }
 
-        /** What a cst of the ast reads: the terms of a selector, or the props of a shaper. */
+        /**
+            The alternatives of a cst which are selectors, as the terms of them, and where they
+            start: a term separates one alternative from the next, and the first one which reads
+            something is the one a prop is filled with.
+        */
+        uint32_t selectors_of(const gsf::Cst& cst) {
+            const uint32_t from = (uint32_t) terms.size();
+
+            bool first = true;
+            for (const gsf::Selector* one : cst.selectors) {
+                if (one == nullptr) continue;
+                if (!first) terms.push_back({ .kind = Term::ALTERNATIVE });
+                first = false;
+                this->selector(*one);
+            }
+
+            return from;
+        }
+
+        /** What a cst of the ast reads: the terms of the selectors of it, or the props of a shaper. */
         void cst_of(const gsf::Cst& cst, uint32_t& from, uint32_t& to, bool& nested) {
             if (cst.shaper != nullptr) {
                 from = this->shape(*cst.shaper);
@@ -111,10 +136,8 @@ namespace langmaker::semantics {
                 nested = true;
                 return;
             }
-            if (cst.selector != nullptr) {
-                from = this->selector(*cst.selector);
-                to = (uint32_t) terms.size();
-            }
+            from = this->selectors_of(cst);
+            to = (uint32_t) terms.size();
         }
 
         /** The props of a shaper, and where they start in the list of them. */
@@ -170,10 +193,10 @@ namespace langmaker::semantics {
                     if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
                 }
-                case gsf::Transform::Kind::CHOICE: {
-                    // the branches of a choice are the entries of a shaper, unless it names
+                case gsf::Transform::Kind::ENUM: {
+                    // the branches of an enum are the entries of a shaper, unless it names
                     // one selector, which is then the one branch it holds
-                    out.kind = Transform::CHOICE;
+                    out.kind = Transform::ENUM;
                     out.nested = true;
                     if (transform.cst != nullptr && transform.cst->shaper != nullptr) {
                         out.from = this->shape(*transform.cst->shaper);
@@ -182,10 +205,7 @@ namespace langmaker::semantics {
                     }
 
                     Shape held = { .key = hold("value") };
-                    if (transform.cst != nullptr && transform.cst->selector != nullptr) {
-                        held.from = this->selector(*transform.cst->selector);
-                        held.to = (uint32_t) terms.size();
-                    }
+                    if (transform.cst != nullptr) this->cst_of(*transform.cst, held.from, held.to, held.nested);
                     out.from = (uint32_t) shapes.size();
                     shapes.push_back(held);
                     out.to = (uint32_t) shapes.size();
@@ -257,12 +277,12 @@ namespace langmaker::semantics {
 
                 Case item = {};
                 item.name = this->text_of(one->name);
-                if (one->mapped != nullptr && one->mapped->selector != nullptr) {
-                    item.cst_from = this->selector(*one->mapped->selector);
+                if (one->mapped != nullptr && one->mapped->shaper == nullptr) {
+                    item.cst_from = this->selectors_of(*one->mapped);
                     item.cst_to = (uint32_t) terms.size();
                 }
-                if (one->read != nullptr && one->read->selector != nullptr) {
-                    item.from = this->selector(*one->read->selector);
+                if (one->read != nullptr && one->read->shaper == nullptr) {
+                    item.from = this->selectors_of(*one->read);
                     item.to = (uint32_t) terms.size();
                 }
                 cases.push_back(item);

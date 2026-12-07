@@ -97,13 +97,14 @@ namespace langmaker::semantics {
             }
 
             /** The first transform of a prop, when it names the branch the cst node is of. */
-            const Transform* choice_of(const Prop& prop) const {
+            const Transform* enum_of(const Prop& prop) const {
                 const Transform* transform = this->first(prop);
-                return transform != nullptr && transform->kind == Transform::CHOICE ? transform : nullptr;
+                return transform != nullptr && transform->kind == Transform::ENUM ? transform : nullptr;
             }
 
-            /** The enum a choice prop is held by, named after the prop it fills: `kind`, `Kind`. */
-            std::string enum_of(const Prop& prop) const {
+            /** The enum a prop of an enum transform is held by, named after the prop it fills:
+                `kind`, `Kind`. */
+            std::string enum_type_of(const Prop& prop) const {
                 std::string name = prop.key;
                 if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') name[0] = (char) (name[0] - 32);
                 return name;
@@ -122,10 +123,10 @@ namespace langmaker::semantics {
                 return out;
             }
 
-            /** The branches of a choice, in the order the gsf writes them. */
-            std::vector<const Shape*> branches(const Transform& choice) const {
+            /** The branches of an enum, in the order the gsf writes them. */
+            std::vector<const Shape*> branches(const Transform& held) const {
                 std::vector<const Shape*> out = {};
-                for (uint32_t at = choice.from; at < choice.to; at++) {
+                for (uint32_t at = held.from; at < held.to; at++) {
                     if (this->grammar.shapes[at].nested) continue;
                     out.push_back(&this->grammar.shapes[at]);
                 }
@@ -141,7 +142,7 @@ namespace langmaker::semantics {
 
             /** The type of the member a prop is held by. */
             std::string type_of(const Prop& prop) const {
-                if (this->choice_of(prop) != nullptr) return this->enum_of(prop);
+                if (this->enum_of(prop) != nullptr) return this->enum_type_of(prop);
 
                 const Transform* transform = this->first(prop);
                 const bool nodes = !this->value(prop);
@@ -198,7 +199,7 @@ namespace langmaker::semantics {
 
                     for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
                         const Prop& prop = this->grammar.props[prop_at];
-                        this->choice(prop);
+                        this->enumeration(prop);
                         out << "        " << this->type_of(prop) << ' ' << prop.key << " = {};\n";
                     }
                     if (rule.to > rule.from) out << "\n";
@@ -208,13 +209,13 @@ namespace langmaker::semantics {
                 }
             }
 
-            /** The enum a choice prop is held by, written above the member of it. */
-            void choice(const Prop& prop) {
-                const Transform* choice = this->choice_of(prop);
-                if (choice == nullptr) return;
+            /** The enum the member of a prop of an enum transform is held by, written above it. */
+            void enumeration(const Prop& prop) {
+                const Transform* enumerated = this->enum_of(prop);
+                if (enumerated == nullptr) return;
 
-                const std::string type = this->enum_of(prop);
-                const std::vector<const Shape*> held = this->branches(*choice);
+                const std::string type = this->enum_type_of(prop);
+                const std::vector<const Shape*> held = this->branches(*enumerated);
 
                 out << "        /** The branch of a cst node a `" << prop.key << "` names: */\n";
                 out << "        enum class " << type << " : uint8_t {\n";
@@ -393,7 +394,7 @@ namespace langmaker::semantics {
             void print(const std::string& rule, const Prop& prop) {
                 out << "            for (uint16_t i = 0; i < depth + 1; i++) ss << \" \";\n";
 
-                if (this->choice_of(prop) != nullptr) {
+                if (this->enum_of(prop) != nullptr) {
                     out << "            ss << " << quoted(prop.key) << " << \": \" << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << \"\\n\";\n";
                     return;
                 }
@@ -440,7 +441,7 @@ namespace langmaker::semantics {
                 // the key of a prop is quoted on both sides, as json says one
                 out << "            ss << " << (first ? "\"\"" : "\",\"") << " << \"\\\"\" << " << quoted(prop.key) << " << \"\\\":\";\n";
 
-                if (this->choice_of(prop) != nullptr) {
+                if (this->enum_of(prop) != nullptr) {
                     out << "            ss << '\"' << " << rule << "::" << prop.key << "_str(this->" << prop.key << ") << '\"';\n";
                     return;
                 }
@@ -617,12 +618,49 @@ namespace langmaker::semantics {
                 out << "\n";
             }
 
+            /** Whether a selector holds more than one alternative, which a term separates. */
+            bool alternatives(const uint32_t from, const uint32_t to) const {
+                for (uint32_t at = from; at < to; at++) {
+                    if (this->grammar.terms[at].kind == Term::ALTERNATIVE) return true;
+                }
+                return false;
+            }
+
             /** The nodes a selector reads, from the node a rule was given, or from the one the
-                case of a ruleset read before it. */
+                case of a ruleset read before it: the first alternative which reads something is
+                the one the prop it fills is filled with. */
             void selector(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into, const std::string& start = "&cst") {
+                if (!this->alternatives(from, to)) {
+                    this->steps(from, to, indent, into, start);
+                    return;
+                }
+
+                out << indent << "Nodes " << into << " = {};\n";
+
+                uint32_t at = from;
+                while (true) {
+                    // the alternative which starts at `at` ends at the term which separates
+                    // it from the next one, or at the last term of the selector
+                    uint32_t end = at;
+                    while (end < to && this->grammar.terms[end].kind != Term::ALTERNATIVE) end++;
+
+                    out << indent << "if (" << into << ".empty()) {\n";
+                    this->steps(at, end, indent + "    ", "next", start);
+                    out << indent << "    " << into << " = std::move(next);\n";
+                    out << indent << "}\n";
+
+                    if (end >= to) return;
+                    at = end + 1;
+                }
+            }
+
+            /** The nodes the terms of one alternative of a selector read. */
+            void steps(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into, const std::string& start = "&cst") {
                 out << indent << "Nodes " << into << " = { " << start << " };\n";
                 for (uint32_t at = from; at < to; at++) {
                     const Term& term = this->grammar.terms[at];
+                    // `$` reads the node it is read from, which the nodes it walks already are
+                    if (term.kind == Term::SELF) continue;
                     if (term.kind == Term::PARENT) {
                         out << indent << into << " = by_parent(" << into << ");\n";
                     }
@@ -669,15 +707,15 @@ namespace langmaker::semantics {
                     return;
                 }
 
-                // a choice names the first branch of its shaper which reads something
-                if (transform.kind == Transform::CHOICE) {
+                // an enum names the first branch of its shaper which reads something
+                if (transform.kind == Transform::ENUM) {
                     for (uint32_t branch = transform.from; branch < transform.to; branch++) {
                         const Shape& shape = this->grammar.shapes[branch];
                         if (shape.nested) continue;
                         out << indent << "if (!" << filled << ") {\n";
                         this->selector(shape.from, shape.to, indent + "    ", "found");
                         out << indent << "    if (!found.empty()) {\n";
-                        out << indent << "        " << into << " = " << rule << "::" << this->enum_of(prop) << "::" << enumerator(shape.key) << ";\n";
+                        out << indent << "        " << into << " = " << rule << "::" << this->enum_type_of(prop) << "::" << enumerator(shape.key) << ";\n";
                         out << indent << "        " << filled << " = true;\n";
                         out << indent << "    }\n";
                         out << indent << "}\n";

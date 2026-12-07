@@ -15,15 +15,15 @@ optional <- '?'
 variant <- transform (ws* '|' ws* transform)*
 transform <- transformer ws* '(' ws* cst? ws* ')'
 transformer <- op / node / reference
-op <- text_of / value_of / exists / choice
+op <- text_of / value_of / exists / enum
 text_of <- 'text_of'
 value_of <- 'value_of'
 exists <- 'exists'
-choice <- 'choice'
+enum <- 'enum'
 node <- '#' ws* name
 reference <- 'ref' ws* '<' ws* path ws* '>'
 path <- name (ws* '.' ws* name)*
-cst <- shaper / selector
+cst <- shaper / selector (ws* '/' ws* selector)*
 shaper <- '{' (ws / eol)* (entry (ws / eol)*)* '}'
 entry <- name ws* ':' ws* cst
 selector <- step (ws* '.' ws* step)*

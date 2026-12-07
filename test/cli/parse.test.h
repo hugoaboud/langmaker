@@ -77,6 +77,31 @@ qb_suite(cli_parse, "cli > parse", {
             qb_assert(says(run.err, "Unresolved reference 'cat', no Animal.unknown is named that"))
         })
 
+        qb_test("a selector reads the first of its alternatives which matches", {
+            const std::string gsf = written("alternatives-parse.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of(0 / 2)\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " --json catdog");
+
+            qb_assert(run.code == 0)
+            // the term of a literal is the one of the alternative of the animal it is, so a cat
+            // is read with the first alternative and a dog with the second
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":3,\"end\":6,\"text\":\"dog\"}"))
+        })
+
+        qb_test("a selector reads the node it is read from as its last alternative", {
+            const std::string gsf = written("self-parse.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of(unknown / $)\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " --json catdog");
+
+            qb_assert(run.code == 0)
+            // nothing is a child named `unknown`, so the animal is read as itself
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":0,\"end\":3,\"text\":\"cat\"}"))
+            qb_assert(says(run.out, "\"type\":{\"kind\":\"text\",\"start\":3,\"end\":6,\"text\":\"dog\"}"))
+        })
+
         qb_test("a gsf of no root rule builds no ast", {
             const std::string gsf = written("noroot-parse.gsf", "Animal:\n  type = text_of()\n");
 
