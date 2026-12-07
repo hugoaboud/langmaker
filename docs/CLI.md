@@ -201,4 +201,6 @@ vscode/
 The extension reads a document of a language of the project with the module of it, and a
 language which is being written with the live server of it: the server compiles the language
 out of the notations of the workspace, so a language is read as it is written, and the
-documents of it are read as `Langmaker Live` while it is selected.
+documents of it are read as `Langmaker Live` while it is selected. A document of a language
+the extension itself holds is read by the module of it, and the live language takes none of
+them.

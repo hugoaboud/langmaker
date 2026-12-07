@@ -12,7 +12,8 @@
     The live server reads a language of the workspace out of the notations of it, with the
     compiler of the extension, so a language is read by the editor as it is written, and not
     as it was when the extension was built: the documents of that language are read as the
-    live language of the extension until another one is selected.
+    live language of the extension until another one is selected. A document of a language of
+    the extension is read by the module of it, and the live language takes none of them.
 */
 
 namespace langmaker::vscode::assets {
@@ -86,7 +87,10 @@ function refresh(document: vscode.TextDocument): void {
         }
     }
 
-    if (live !== null) held.push(...live.diagnostics(document));
+    // a document of a language of the extension is read by the module of it, which says what it
+    // could not read of the document as it is now: the live language says nothing of the
+    // documents of another one, and holds only what is written as it
+    if (language === null && live !== null) held.push(...live.diagnostics(document));
 
     // a file of the language which the live server reads holds what the live server said of it,
     // and every other document the extension does not read holds nothing
@@ -95,12 +99,20 @@ function refresh(document: vscode.TextDocument): void {
     diagnostics.set(document.uri, held);
 }
 
-/** Draws the patterns of the style sheet of the live language on a document of it, as the
-    sheet is written now. */
+/** Draws what the style sheet of a document says of it, as the sheet and the document are now:
+    the spans of the tree of it, and the patterns of a document of the live language, which holds
+    no grammar of its own. The colors of the sheet are drawn over the colors of the theme. */
 function draw_document(document: vscode.TextDocument): void {
+    const language = language_of(document);
+    if (language !== null) {
+        styler.draw(document, language.style, language.painted(document, EXTENSION.types, EXTENSION.modifiers), false);
+        draw_editors(document);
+        return;
+    }
+
     if (live === null || document.languageId !== EXTENSION.live) return;
 
-    styler.draw(document, live.style);
+    styler.draw(document, live.style, live.painted(document, EXTENSION.types, EXTENSION.modifiers));
     draw_editors(document);
 }
 
@@ -113,14 +125,15 @@ function draw_editors(document: vscode.TextDocument | null): void {
     }
 }
 
-/** Draws every document the live language reads, and forgets the ones it does not. */
+/** Draws every document the extension reads, and forgets the ones it does not. */
 function draw_all(): void {
     for (const document of vscode.workspace.textDocuments) {
-        if (document.languageId !== EXTENSION.live) {
+        const read = language_of(document) !== null || (live !== null && document.languageId === EXTENSION.live);
+        if (!read) {
             styler.forget(document);
             continue;
         }
-        if (live !== null) styler.draw(document, live.style);
+        draw_document(document);
     }
 
     draw_editors(null);
@@ -209,6 +222,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     }
 
     for (const document of vscode.workspace.textDocuments) refresh(document);
+    draw_all();
 }
 
 function stop(): void {
@@ -232,7 +246,10 @@ async function adopt(document: vscode.TextDocument): Promise<void> {
     if (live === null) return;
 
     const switched = await live.adopt(document);
-    refresh(switched === null ? document : switched);
+    const held = switched === null ? document : switched;
+
+    refresh(held);
+    draw_document(held);
 }
 
 /** The documents of the live language are read again when the language it reads changed: what
@@ -341,7 +358,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     register_live();
 
     context.subscriptions.push(
-        vscode.workspace.onDidOpenTextDocument((document) => void adopt(document)),
+        vscode.workspace.onDidOpenTextDocument((document) => {
+            draw_document(document);
+            void adopt(document);
+        }),
         vscode.workspace.onDidChangeTextDocument((event) => schedule(event.document)),
         vscode.workspace.onDidCloseTextDocument((document) => {
             if (diagnostics !== null) diagnostics.delete(document.uri);

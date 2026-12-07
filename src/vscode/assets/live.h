@@ -13,7 +13,9 @@
     written beside the modules of the languages, and loaded as one of them. The documents of
     the language which is selected are read as the live language, so the editor offers its
     diagnostics and the panel of the server shows its tree, until another language is selected
-    and the documents are given back.
+    and the documents are given back. A document of a language of the extension is read by the
+    module which was built for it, and the live language takes none of them: the language of a
+    document is what the extension says it is, and not what the live server reads of it.
 */
 
 namespace langmaker::vscode::assets {
@@ -24,7 +26,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { EXTENSION } from "./config";
-import { CstNode, NO_STYLE, ParseError, State, Style, diagnostics_of, encode_spans, style_of, tokens_of } from "./language";
+import { CstNode, NO_STYLE, Painted, ParseError, State, Style, diagnostics_of, encode_spans, painted_of, style_of, tokens_of } from "./language";
 import { Offsets } from "./offsets";
 import { Html, Panel, escape } from "./webview";
 
@@ -521,6 +523,11 @@ export class LiveServer implements vscode.Disposable {
         if (this.held_selected === null) return null;
         if (document.languageId !== this.held_selected.id) return null;
 
+        // a language of the extension reads the documents of it with the module which was built
+        // for it, and says what they mean and what they are written as: the live language reads
+        // the documents which are opened as it, and takes none from a language of the extension
+        if (EXTENSION.languages.some((one) => one.id === document.languageId)) return null;
+
         this.switched.set(document.uri.toString(), document.languageId);
         return await vscode.languages.setTextDocumentLanguage(document, this.id);
     }
@@ -570,6 +577,23 @@ export class LiveServer implements vscode.Disposable {
             return new State(document.version, document.getText(), { ok: false, errors: [] });
         }
         return this.parser.parse(document.version, document.getText());
+    }
+
+    /** The spans of a document the sheet of the language which is selected draws, which is what
+        the editor draws a document of the live language with. */
+    painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[] {
+        if (this.held_selected === null || this.parser === null) return [];
+
+        const state = this.state_of(document);
+        if (state.root === null) return [];
+
+        // a sheet of the workspace names the types of the language it is written for, which the
+        // extension may hold none of: what a document of the live language is drawn with is what
+        // the sheet names, and not what the legend of the tokens of the extension holds
+        const named = types.concat(this.held_style.types.map((one) => one.name).filter((one) => !types.includes(one)));
+        const named_modifiers = modifiers.concat(this.held_style.modifiers.map((one) => one.name).filter((one) => !modifiers.includes(one)));
+
+        return painted_of(tokens_of(state, this.held_style, named, named_modifiers), state.offsets, state.text, named, named_modifiers);
     }
 
     /** The tokens of a document: the nodes its style sheet assigns a type to, as the sheet says

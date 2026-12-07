@@ -471,7 +471,13 @@ namespace langmaker::cli {
             return nullptr;
         }
 
-        /** The settings of a type, as a rule of the colors of the text of a document. */
+        /** The scope a type of a language is named by, which no other language names it by. */
+        std::string scope_of(const std::string& language, const std::string& type) {
+            return language + "." + type;
+        }
+
+        /** A type of a sheet, drawn in the text of a document of a language, as a rule of the
+            colors of the editor. */
         std::string rule_of(const std::string& scope, const std::string& settings) {
             return "{\"scope\": \"" + json_escape(scope) + "\", \"settings\": " + settings + "}";
         }
@@ -503,11 +509,12 @@ namespace langmaker::cli {
         /**
             The defaults of the editor for the languages of the extension, and the colors of it.
 
-            The colors are the ones of the style sheets, and every type a sheet declares is
-            colored, whether a selector of the sheet names it or not: a type is a meaning of a
-            document, and the sheet says what a meaning is drawn as. A type is drawn as the text
-            of a document says it, which the patterns of the sheet style, and as the tree of it
-            says it, which its selectors style: one palette, read of the one sheet.
+            The colors of the text of a document are the ones of the style sheet of its language,
+            which the patterns of the sheet are the grammar of: a pattern of a sheet names a scope
+            of the language it is of, and no sheet of another language colors it. The colors of
+            the tree of a document are the ones of the tokens of the language, which are drawn on
+            the document by the extension as the sheet says, so that the colors of the sheet are
+            the ones a document of the language is written with, whatever the theme is.
         */
         std::string defaults_json(const Manifest& manifest) {
             std::ostringstream ss;
@@ -521,123 +528,32 @@ namespace langmaker::cli {
 
             // the live language is highlighted by the style sheet of the language it reads,
             // which is read as it is written, so it holds no grammar of its own
-            ss << "      \"[" << json_escape(live_id(manifest.name)) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
+            const std::string live = live_id(manifest.name);
+            ss << "      \"[" << json_escape(live) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
 
-            // a type is colored once, however many sheets of the extension declare it, and the
-            // text of a document is drawn as the tree of it is
+            // the text of a document is drawn as the patterns of the sheet of its language style
+            // it, and no pattern of a sheet of another language draws it
             std::vector<std::string> textmate = {};
-            std::vector<std::string> semantic = {};
-            std::vector<std::string> named = {};
-
-            auto once = [&named](const std::string& name) {
-                if (std::find(named.begin(), named.end(), name) != named.end()) return false;
-                named.push_back(name);
-                return true;
-            };
-
-            // the type of every meaning of every sheet, as the sheet says it is drawn
             for (const auto& language : manifest.languages) {
-                for (const auto& type : language.style.types) {
-                    // a meaning which a sheet says nothing of is drawn as the editor draws it
-                    const std::string settings = settings_of(type);
-                    if (settings == "{}") continue;
-                    if (!once(type.name)) continue;
+                std::vector<std::string> named = {};
 
-                    textmate.push_back(rule_of("langmaker." + type.name, settings));
-                    semantic.push_back("\"" + json_escape(type.name) + "\": " + settings);
-                }
-            }
-
-            // a meaning the sheet gives modifiers to is drawn as the meaning it is of, with what
-            // the modifiers say of it
-            for (const auto& language : manifest.languages) {
-                for (const auto& assignment : language.style.semantics) {
-                    if (assignment.modifiers.empty()) continue;
-
+                for (const auto& assignment : language.style.regex) {
                     const Style::Type* type = type_of(language.style, assignment.type);
                     if (type == nullptr) continue;
 
-                    const std::string selector = selector_of(assignment);
-                    if (!once(selector)) continue;
+                    // a type is drawn once, however many patterns of a sheet name it
+                    if (std::find(named.begin(), named.end(), type->name) != named.end()) continue;
+                    named.push_back(type->name);
 
-                    const Style::Type held = modifier_of(language.style, assignment);
-                    const std::string settings = settings_of(*type, &held);
-                    if (settings == "{}") continue;
-
-                    textmate.push_back(rule_of("langmaker." + selector, settings));
-                    semantic.push_back("\"" + json_escape(selector) + "\": " + settings);
+                    textmate.push_back(rule_of(scope_of(language.id, type->name), settings_of(*type)));
                 }
             }
 
             ss << "      \"editor.tokenColorCustomizations\": {\n";
             ss << "        \"textMateRules\": [\n" << indented(textmate, "          ") << "\n        ]\n";
-            ss << "      },\n";
-
-            ss << "      \"editor.semanticTokenColorCustomizations\": {\n";
-            ss << "        \"rules\": {\n" << indented(semantic, "          ") << "\n        }\n";
             ss << "      }";
 
             return ss.str();
-        }
-
-        /** The scope every type of a set of sheets is named by, and every meaning a selector of
-            one gives modifiers to, which is a scope for each of them. */
-        std::vector<std::string> scopes_of(const std::vector<const Style*>& styles) {
-            std::vector<std::string> out = {};
-            std::vector<std::string> named = {};
-
-            auto add = [&out, &named](const std::string& name) {
-                if (std::find(named.begin(), named.end(), name) != named.end()) return;
-                named.push_back(name);
-
-                // the scope of a meaning is the scope the grammars of the extension name it by,
-                // which the colors of the sheet color as well
-                out.push_back("\"" + json_escape(name) + "\": [\"" + json_escape("langmaker." + name) + "\"]");
-            };
-
-            for (const Style* style : styles) {
-                for (const auto& type : style->types) add(type.name);
-            }
-            for (const Style* style : styles) {
-                for (const auto& assignment : style->semantics) {
-                    if (assignment.modifiers.empty()) continue;
-                    add(selector_of(assignment));
-                }
-            }
-
-            return out;
-        }
-
-        /** A language and the scopes of the meanings of it, as the colors of a theme read them. */
-        std::string scopes_jsons(const std::string& language, const std::vector<std::string>& scopes) {
-            return "{\n        \"language\": \"" + json_escape(language) + "\",\n        \"scopes\": {\n"
-                + indented(scopes, "          ") + "\n        }\n      }";
-        }
-
-        /**
-            The scopes of the tokens of the extension, which the colors of a theme fall back on:
-            a meaning of a style sheet is a scope, so a token of the tree of a document is drawn
-            as the token of the text of it is drawn, both of them being of the same sheet. A
-            language is mapped for the documents of it alone, so that a token of another language
-            is drawn as the theme of it says.
-        */
-        std::string scopes_json(const Manifest& manifest) {
-            std::vector<std::string> lines = {};
-            std::vector<const Style*> every = {};
-
-            for (const auto& language : manifest.languages) {
-                const std::vector<std::string> own = scopes_of({ &language.style });
-                if (!own.empty()) lines.push_back(scopes_jsons(language.id, own));
-
-                every.push_back(&language.style);
-            }
-
-            // the live language reads a document with the sheet of the language of the workspace
-            // which is selected, which is any of them, so it holds the meanings of them all
-            const std::vector<std::string> all = scopes_of(every);
-            if (!all.empty()) lines.push_back(scopes_jsons(live_id(manifest.name), all));
-
-            return indented(lines, "      ");
         }
 
         /** The languages of the extension, as the sources of it read them. */
@@ -861,7 +777,6 @@ namespace langmaker::cli {
             package = substitute(package, "GRAMMARS", grammars_json(held));
             package = substitute(package, "TOKEN_TYPES", tokens_json(names_of(held, false), "token", display, true));
             package = substitute(package, "TOKEN_MODIFIERS", tokens_json(names_of(held, true), "modifier", display, false));
-            package = substitute(package, "TOKEN_SCOPES", scopes_json(held));
             package = substitute(package, "DEFAULTS", defaults_json(held));
 
             if (!write((std::filesystem::path(folder) / "package.json").string(), package)) return fail("cannot write " + folder + "/package.json");
@@ -975,7 +890,7 @@ namespace langmaker::cli {
                 for (const auto& assignment : language.style.regex) {
                     std::ostringstream ss;
                     ss << "{\n            \"match\": \"" << json_escape(assignment.selector) << "\",\n"
-                        << "            \"name\": \"langmaker." << json_escape(assignment.type) << "\"\n        }";
+                        << "            \"name\": \"" << json_escape(scope_of(language.id, assignment.type)) << "\"\n        }";
                     patterns.push_back(ss.str());
                 }
                 grammar_json_text = substitute(grammar_json_text, "PATTERNS", indented(patterns, "        "));

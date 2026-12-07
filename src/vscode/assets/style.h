@@ -1,13 +1,14 @@
 #pragma once
 
 /*
-    The style of the live language
+    The style of a language
 
-    A language of the extension is styled by the TextMate grammar of it, which the editor reads
-    when the extension is loaded: a language which is being written is styled by the patterns
-    its style sheet declares, and the sheet is written in the editor, so what a document of it
-    looks like is what the sheet says now. The patterns are drawn on the text of a document of
-    the live language, and are read again whenever the sheet is written.
+    The colors of a document are the ones of the style sheet of its language, which are drawn on
+    the text of it and are not left to the colors of the theme: the tree of a document is drawn
+    as the meanings of the sheet draw it, which are the spans of the tokens of it, and the text of
+    a document of the live language is drawn as the patterns of the sheet draw it, since a
+    language which is being written holds no grammar. What is drawn is read again whenever the
+    document or the sheet is written.
 */
 
 namespace langmaker::vscode::assets {
@@ -15,7 +16,7 @@ namespace langmaker::vscode::assets {
     /** `src/style.ts`: the patterns of a style sheet, drawn on the text of a document. */
     inline const char* const STYLE_TS = R"TS(import * as vscode from "vscode";
 
-import { Assignment, Style } from "./language";
+import { Assignment, Painted, Style } from "./language";
 
 /**
  * The patterns of a style sheet, drawn on the text of a document.
@@ -44,6 +45,12 @@ interface Drawn {
 /** The key of a pattern of a style sheet: the type it draws, and the modifiers of it. */
 function key_of(assignment: Assignment): string {
     return [assignment.type, ...assignment.modifiers].join(".");
+}
+
+/** What a key of a token names: the type it is drawn as, and the modifiers of it. */
+function assignment_of(key: string): Assignment {
+    const [type, ...modifiers] = key.split(".");
+    return { selector: key, type: type, modifiers: modifiers };
 }
 
 /** The settings a type draws its tokens with, and what a modifier of it adds to them. */
@@ -140,13 +147,34 @@ export class Styler implements vscode.Disposable {
     /** The decoration types of what is drawn, by the key of a pattern. */
     private readonly types = new Map<string, vscode.TextEditorDecorationType>();
 
-    /** Reads the patterns of a style sheet over a document, as its text is now. */
-    draw(document: vscode.TextDocument, style: Style): void {
+    /**
+     * Draws what the style sheet of a language says of a document, as the document is now: the
+     * spans of the tree of it which the sheet gives a type to, and, of a document of the live
+     * language, the text of it which a pattern of the sheet matches, since it holds no grammar.
+     */
+    draw(document: vscode.TextDocument, style: Style, painted: Painted[] = [], patterns = true): void {
         const text = document.getText();
         const taken: number[][] = [];
         const drawn: Drawn[] = [];
 
-        for (const assignment of style.regex) {
+        // the tree of a document is drawn as the meanings of its sheet draw it, and a span a
+        // node is drawn with is no span of a pattern of the text
+        for (const one of painted) {
+            const range = new vscode.Range(one.line, one.column, one.line, one.column + one.length);
+            const at = place_of(taken, document.offsetAt(range.start), document.offsetAt(range.end));
+            if (at < 0) continue;
+            taken.splice(at, 0, [document.offsetAt(range.start), document.offsetAt(range.end)]);
+
+            const key = one.key;
+            let held = drawn.find((it) => it.key === key);
+            if (held === undefined) {
+                held = { key: key, ...settings_of(style, assignment_of(key)), ranges: [] };
+                drawn.push(held);
+            }
+            held.ranges.push(range);
+        }
+
+        for (const assignment of patterns ? style.regex : []) {
             const key = key_of(assignment);
             const spans = spans_of(text, assignment.selector, taken);
             if (spans.length === 0) continue;

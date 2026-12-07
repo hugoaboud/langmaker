@@ -356,6 +356,29 @@ export function tokens_in_lines(spans: number[][], offsets: Offsets, text: strin
     return out;
 }
 
+/** A span of a document a style sheet gives a type to, which is a token of the tree of it. */
+export interface Painted {
+    /** The line the span is of, which is 0 for the first. */
+    line: number;
+    /** The character of the line it starts at. */
+    column: number;
+    /** How many characters of the line it is. */
+    length: number;
+    /** The type of the token, and the modifiers of it, as the style sheet names them. */
+    key: string;
+}
+
+/** The spans of a document a style sheet gives a type to, as the editor draws them: the spans of
+    a line, which no one of them covers another, and the name of the type of each of them. */
+export function painted_of(spans: number[][], offsets: Offsets, text: string, types: string[], modifiers: string[]): Painted[] {
+    return tokens_in_lines(spans, offsets, text).map(([line, column, length, type, bits]) => ({
+        line: line,
+        column: column,
+        length: length,
+        key: [types[type], ...modifiers.filter((_, at) => (bits & (1 << at)) !== 0)].join(".")
+    }));
+}
+
 /** The tokens of a document, as the editor reads them: relative, line by line. */
 export function encode_spans(spans: number[][], offsets: Offsets, text: string): Uint32Array {
     const tokens = tokens_in_lines(spans, offsets, text);
@@ -483,6 +506,12 @@ export class Language {
     diagnostics(document: vscode.TextDocument): vscode.Diagnostic[] {
         if (this.module === null) return [];
         return diagnostics_of(this.state_of(document), this.display);
+    }
+
+    /** The spans of a document the style sheet of the language draws, as the editor draws them. */
+    painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[] {
+        const state = this.state_of(document);
+        return painted_of(tokens_of(state, this.style, types, modifiers), state.offsets, state.text, types, modifiers);
     }
 
     /** The tokens of a document: the nodes and references the style sheet assigns a type to. */

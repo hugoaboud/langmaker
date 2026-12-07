@@ -93,9 +93,6 @@ namespace langmaker::vscode::assets {
     "semanticTokenModifiers": [
 {{TOKEN_MODIFIERS}}
     ],
-    "semanticTokenScopes": [
-{{TOKEN_SCOPES}}
-    ],
     "configurationDefaults": {
 {{DEFAULTS}}
     }

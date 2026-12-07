@@ -43,3 +43,7 @@ semantics {
   ref<TypeDecl>: identifier
   ref<ModifierDecl>: identifier
 }
+
+regex {
+  "//.*": comment
+}

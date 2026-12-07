@@ -53,9 +53,24 @@ semantics {
   bold: true
 }
 
+#animal {
+  color: #123456
+  italic: true
+}
+
+@beast {
+  bold: true
+}
+
+regex {
+  "//.*": comment
+  "cat|dog": animal
+}
+
 semantics {
   Animal: identifier [definition]
   Zoo: identifier
+  Prey: animal [beast]
 }
 )STYLE";
 
@@ -241,7 +256,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             // parser has them
             const std::string grammar = file_of(folder, "syntaxes/peg.tmLanguage.json");
             qb_assert(says(grammar, "\"match\": \"//.*\""))
-            qb_assert(says(grammar, "\"name\": \"langmaker.comment\""))
+            qb_assert(says(grammar, "\"name\": \"peg.comment\""))
         })
 
         qb_test("the extension is written beside the manifest by default", {
@@ -295,15 +310,16 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(package, "\"id\": \"keyword\""))
             qb_assert(says(package, "\"id\": \"declaration\""))
             qb_assert(says(package, "editor.semanticHighlighting.enabled"))
-            qb_assert(says(package, "{\"scope\": \"langmaker.keyword\", \"settings\": {\"foreground\": \"#c678dd\"}}"))
-            // a type of the `semantics` block draws the nodes the style sheet assigns it to
-            qb_assert(says(package, "\"keyword.declaration\": {\"foreground\": \"#c678dd\", \"fontStyle\": \"bold\"}"))
-            qb_assert(says(package, "{\"scope\": \"langmaker.keyword.declaration\", \"settings\": {\"foreground\": \"#c678dd\", \"fontStyle\": \"bold\"}}"))
+            qb_assert(says(package, "{\"scope\": \"zoo.keyword\", \"settings\": {\"foreground\": \"#c678dd\"}}"))
+            // a type of the `semantics` block draws the nodes the style sheet assigns it to, and
+            // the extension draws them on the document: a rule of a type of the editor would color
+            // the languages of every other extension as well
+            qb_assert(says(package, "editor.semanticTokenColorCustomizations") == false)
 
             // the patterns of the `regex` block are the grammar of the text of the language
             const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
             qb_assert(says(grammar, "\"match\": \"//.*\""))
-            qb_assert(says(grammar, "\"name\": \"langmaker.keyword\""))
+            qb_assert(says(grammar, "\"name\": \"zoo.keyword\""))
 
             // the `semantics` block styles the nodes of the ast, through the parser of it
             const std::string style = file_of(folder, "style/zoo.lss.json");
@@ -313,7 +329,7 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(style, "\"modifiers\": [\"declaration\"]"))
         })
 
-        qb_test("every type of a style sheet is a type of the tokens of the editor", {
+        qb_test("a language is drawn by the scopes and the colors of its own sheet", {
             const std::string folder = folder_of("colored");
             const std::string lss = written("colors.lss", COLORS);
 
@@ -334,20 +350,30 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(package, "{\"id\": \"identifier\", \"superType\": \"variable\", \"description\""))
             qb_assert(says(package, "{\"id\": \"definition\", \"description\""))
 
-            // the colors of the sheet are the colors of the editor, in the text and in the tree
-            qb_assert(says(package, "{\"scope\": \"langmaker.comment\", \"settings\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}}"))
-            qb_assert(says(package, "{\"scope\": \"langmaker.identifier\", \"settings\": {\"foreground\": \"#d19a66\"}}"))
-            qb_assert(says(package, "\"comment\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}"))
-            qb_assert(says(package, "\"identifier\": {\"foreground\": \"#d19a66\"}"))
-            // a modifier draws the type it is of, with what it adds to it
-            qb_assert(says(package, "\"identifier.definition\": {\"foreground\": \"#d19a66\", \"fontStyle\": \"bold\"}"))
+            // the text of a document is drawn by the patterns of its own grammar, which are the
+            // scopes of the language it is written in
+            const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
+            qb_assert(says(grammar, "\"name\": \"zoo.comment\""))
+            qb_assert(says(package, "{\"scope\": \"zoo.comment\", \"settings\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}}"))
 
-            // a type of a sheet is a scope of the language it is of, which the colors of a
-            // theme fall back on, and the live language holds the meanings of them all
-            qb_assert(says(package, "\"language\": \"zoo\""))
-            qb_assert(says(package, "\"identifier\": [\"langmaker.identifier\"]"))
-            qb_assert(says(package, "\"identifier.definition\": [\"langmaker.identifier.definition\"]"))
-            qb_assert(says(package, "\"language\": \"zoo-live\""))
+            // the tree of a document is drawn on it by the extension, as the sheet of its language
+            // says: a document of the live language is drawn as the sheet which is selected says
+            const std::string server = file_of(folder, "src/live.ts");
+            qb_assert(says(server, "painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[]"))
+            qb_assert(says(file_of(folder, "src/style.ts"), "const key = one.key;"))
+
+            // a type of a sheet is a type of the tokens of a language whatever it is named: a name
+            // which an editor holds no meaning for is a name the extension says itself
+            qb_assert(says(package, "{\"id\": \"animal\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"beast\", \"description\""))
+            qb_assert(says(grammar, "\"name\": \"zoo.animal\""))
+            qb_assert(says(package, "{\"scope\": \"zoo.animal\", \"settings\": {\"foreground\": \"#123456\", \"fontStyle\": \"italic\"}}"))
+            qb_assert(says(file_of(folder, "style/zoo.lss.json"), "{\"name\": \"animal\", \"color\": \"#123456\", \"italic\": true"))
+
+            // no color of a sheet is a color of a scope of the extension: a scope of a language is
+            // the one of the grammar of it, and the colors of a theme fall on the tokens of it
+            qb_assert(says(package, "langmaker.") == false)
+            qb_assert(says(package, "semanticTokenScopes") == false)
         })
 
         qb_test("a pattern of a style sheet is a regex, or a rule of the language", {
@@ -439,6 +465,11 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live" / "lspec.h"))
 
             // and it is built beside the modules of the languages of the extension
+            // the live language reads the documents which are opened as it, and takes none from a
+            // language of the extension, which reads the documents of it with the module of it
+            const std::string server = file_of(folder, "src/live.ts");
+            qb_assert(says(server, "if (EXTENSION.languages.some((one) => one.id === document.languageId)) return null;"))
+
             const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
             qb_assert(says(cmake, "add_executable(compiler live/compiler.wasm.cpp)"))
             qb_assert(says(cmake, "_langmaker_compile"))
