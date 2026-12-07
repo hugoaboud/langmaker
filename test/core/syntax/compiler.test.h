@@ -107,6 +107,7 @@ namespace syntax_compiler_test {
     inline peg::Term::Kind kind_of(const peg::Node* content) {
         if (dynamic_cast<const peg::Literal*>(content) != nullptr) return peg::Term::Kind::LITERAL;
         if (dynamic_cast<const peg::Charmap*>(content) != nullptr) return peg::Term::Kind::CHARMAP;
+        if (dynamic_cast<const peg::Parameter*>(content) != nullptr) return peg::Term::Kind::PARAMETER;
         if (dynamic_cast<const peg::Macro*>(content) != nullptr) return peg::Term::Kind::MACRO;
         if (dynamic_cast<const peg::Stack*>(content) != nullptr) return peg::Term::Kind::STACK;
         if (dynamic_cast<const peg::MarkerLeft*>(content) != nullptr) return peg::Term::Kind::MARKER_LEFT;
@@ -157,12 +158,21 @@ namespace syntax_compiler_test {
         return out;
     }
 
-    /** A call of a macro, with the alternatives of each argument written in it. */
+    /** A parameter of a macro: a group whose text an expansion fills. */
+    inline peg::Term* ast_param(const std::vector<peg::Term*>& terms) {
+        peg::Parameter* parameter = kept(new peg::Parameter());
+        parameter->alternatives.push_back(ast_alt(terms));
+        peg::Term* out = ast_term(parameter);
+        out->kind = peg::Term::Kind::PARAMETER;
+        return out;
+    }
+
+    /** A call of a macro, with the terms of each argument written in it. */
     inline peg::Term* ast_call_of(const std::string& name, const std::vector<std::vector<peg::Term*>>& arguments) {
         peg::Term* out = ast_term(ast_mac(name));
         for (const auto& one : arguments) {
             peg::Argument* argument = kept(new peg::Argument());
-            argument->alternatives.push_back(ast_alt(one));
+            for (peg::Term* term : one) argument->terms.push_back(term);
             out->arguments.push_back(argument);
         }
         return out;
@@ -444,6 +454,29 @@ qb_suite(syntax_compiler, "syntax > compiler", {
             TERM_HOLDS(grammar.terms[rule->from], rule->from + 1, rule->from + 2)
             TERM_IS(grammar.terms[rule->from + 1], GROUP)
         })
+
+        qb_test("a macro with parameters", {
+            const peg::Grammar peg = ast_grammar({
+                ast_def("grammar", { ast_term(ast_ref("@op")) }),
+                ast_def("@op", {
+                    ast_param({ ast_term(ast_lit("A")) }),
+                    ast_term(ast_chars(" -~")),
+                    ast_param({ ast_term(ast_lit("B")) })
+                }, true)
+            });
+
+            auto compiled = syntax::compile(peg, source());
+            const syntax::Grammar& grammar = compiled;
+
+            MACRO_OF(grammar, "@op", 3)
+            // the terms of a parameter follow the terms of the rule, as a group does
+            TERM_IS(grammar.terms[rule->from], PARAMETER)
+            TERM_HOLDS(grammar.terms[rule->from], rule->from + 3, rule->from + 4)
+            TERM_SAYS(grammar.terms[rule->from + 3], "A")
+            TERM_IS(grammar.terms[rule->from + 2], PARAMETER)
+            TERM_HOLDS(grammar.terms[rule->from + 2], rule->from + 4, rule->from + 5)
+            TERM_SAYS(grammar.terms[rule->from + 4], "B")
+        })
     })
 
     qb_describe("Stacks", {
@@ -562,7 +595,7 @@ qb_suite(syntax_compiler, "syntax > compiler", {
             TERM_IS(grammar.terms[rule->from + 3], LITERAL)
         })
 
-        qb_test("an argument of a macro holds the alternatives it is written in", {
+        qb_test("an argument of a macro holds the terms it is written in", {
             const peg::Grammar peg = ast_grammar({
                 ast_def("grammar", { ast_call_of("op", { { ast_term(ast_lit("a")), ast_term(ast_lit("b")) } }) })
             });

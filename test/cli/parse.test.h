@@ -42,6 +42,22 @@ qb_suite(cli_parse, "cli > parse", {
             qb_assert(says(run.out, "animals") == false)
         })
 
+        qb_test("reads a text with a macro and the parameters of it", {
+            const std::string peg = written("macro-parse.peg",
+                "grammar <- (op_decl / expr)+\n"
+                "@op <- {'A'} [ -~] {'B'}\n"
+                "op_decl <- '#op ' op [\\n]\n"
+                "expr <- @op{[a-z] [a-z]} [\\n]\n");
+
+            const Run run = checked(command() + " parse " + quote(peg) + " " + quote("#op A+B\nq+i\n"));
+
+            qb_assert(run.code == 0)
+            // the macro of `op` kept the declaration, and filled its parameters with the
+            // terms the expansion passed to it
+            qb_assert(says(run.out, "RULE(op_decl)"))
+            qb_assert(says(run.out, "RULE(expr)"))
+        })
+
         qb_test("says what it could not read of a text", {
             const Run run = parsed("bird");
 

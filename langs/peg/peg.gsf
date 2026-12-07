@@ -6,7 +6,7 @@
 // A rule of the grammar: what it is called, and the terms it reads
 Definition:
   name = text_of(name)
-  is_macro = exists(predicate)
+  is_macro = exists(0)
   // a rule read as a stack is written `%name`, and one whose first capture stays is `%%`
   is_stack = exists(1)
   root_permanent = exists(2)
@@ -21,6 +21,7 @@ Alternative:
 Content<
   Literal: literal
   Charmap: charmap
+  Parameter: parameter
   Macro: macro
   Stack: stack
   MarkerLeft: marker_left
@@ -33,6 +34,10 @@ Literal:
 
 Charmap:
   value = text_of()
+
+// A parameter of a macro: the terms inside `{ }`, which an expansion fills
+Parameter:
+  alternatives[] = #Alternative(alternatives.sequence)
 
 Macro:
   name = text_of(name)
@@ -57,6 +62,7 @@ Term:
     literal: literal
     charmap: charmap
     group: group
+    parameter: parameter
     macro: macro
     stack: stack
     marker_left: marker_left
@@ -81,8 +87,8 @@ Term:
   // a term holds the alternatives of a group written inside it, and nothing else
   alternatives[]? = #Alternative(group.alternatives.sequence)
   // a call of a macro passes one argument for each parameter of it
-  arguments[]? = #Argument(macro.alternatives)
+  arguments[]? = #Argument(macro.argument)
 
-// An argument of a call of a macro: the alternatives it is written in
+// An argument of a call of a macro: the terms it is written in
 Argument:
-  alternatives[] = #Alternative(sequence)
+  terms[] = #Term(term)

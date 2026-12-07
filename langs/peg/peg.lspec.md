@@ -286,16 +286,44 @@ grammar <- 'a' / 'b'
 grammar <- [a-z]+
 ```
 
+- a macro declares its parameters inside braces
+
+```
+@op <- {'A'} [ -~] {'B'}
+```
+
+- a parameter may be inside a group
+
+```
+@op <- {'A'} ([ -~] {'B'})?
+```
+
+- a macro expansion without arguments reads a macro of that name
+
+```
+grammar <- @verb [\n]
+@verb <- [a-z]+
+```
+
 - grammar <- @op{[a-z] [a-z]}
 
 ```
 grammar <- @op{[a-z] [a-z]} [\n]
+@op <- {'A'} [ -~] {'B'}
 ```
 
 - grammar <- @op{verb verb}
 
 ```
 grammar <- @op{verb verb}
+@op <- {'A'} [ -~] {'B'}
+```
+
+- an expansion passes its arguments where the parameters of the macro are
+
+```
+grammar <- @op{[a-z] [a-z]} [\n]
+@op <- {'A'} [ -~] {'B'}
 ```
 
 ## Stack

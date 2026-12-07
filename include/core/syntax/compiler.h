@@ -135,6 +135,13 @@ namespace langmaker::syntax {
                     this->written_in(node.alternatives, input, out.inner);
                     return out;
                 }
+                // a parameter is a group of a macro, which an expansion fills
+                case peg::Term::Kind::PARAMETER: {
+                    const auto* parameter = dynamic_cast<const peg::Parameter*>(node.content);
+                    out.term.kind = Term::PARAMETER;
+                    if (parameter != nullptr) this->written_in(parameter->alternatives, input, out.inner);
+                    return out;
+                }
                 case peg::Term::Kind::LITERAL: {
                     const auto* literal = dynamic_cast<const peg::Literal*>(node.content);
                     const std::string text = literal == nullptr ? "" : delimited(literal->value.text(input));
@@ -179,7 +186,10 @@ namespace langmaker::syntax {
                     CompilerTerm argument;
                     argument.term.kind = Term::GROUP;
                     if (one == nullptr) { out.inner.push_back(argument); continue; }
-                    this->written_in(one->alternatives, input, argument.inner);
+                    // the terms of an argument are read one after the other
+                    for (const peg::Term* term : one->terms) {
+                        if (term != nullptr) argument.inner.push_back(this->written(*term, input));
+                    }
                     out.inner.push_back(argument);
                 }
                 return out;

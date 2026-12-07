@@ -287,6 +287,17 @@ namespace stx_transform {
             return out;
         }
 
+        // a parameter is a group of a macro rule, which an expansion fills
+        if (const CST::Node* held = find(node, "parameter")) {
+            const CST::Node* inner = find(*held, "alternatives");
+            Node out;
+            out.term.kind = syntax::Term::PARAMETER;
+            out.term.predicate = predicate;
+            out.term.modifier = modifier;
+            out.inner = body(inner == nullptr ? *held : *inner, input);
+            return out;
+        }
+
         // the signs of a stack rule are the literals which split the terms of it
         if (find(node, "marker_left") != nullptr || find(node, "marker_right") != nullptr) {
             Node out;
@@ -319,7 +330,7 @@ namespace stx_transform {
         }
 
         out.text = name_of(*held, input);
-        for (const CST::Node* one : of(*held, "alternatives")) {
+        for (const CST::Node* one : of(*held, "argument")) {
             Node argument;
             argument.term.kind = syntax::Term::GROUP;
             argument.inner = body(*one, input);
@@ -379,8 +390,11 @@ namespace stx_transform {
             // captured first, where every term of it reads
             bool is_stack = false;
             bool root_permanent = false;
+            bool is_macro = false;
             for (const auto& child : one->children) {
-                if (child.kind != CST::Node::Kind::LITERAL || child.text(input) != "%") continue;
+                if (child.kind != CST::Node::Kind::LITERAL) continue;
+                if (child.text(input) == "@") is_macro = true;
+                if (child.text(input) != "%") continue;
                 if (child.term == 1) is_stack = true;
                 if (child.term == 2) root_permanent = true;
             }
@@ -392,7 +406,7 @@ namespace stx_transform {
                 .from = from,
                 .to = (uint32_t) tables.terms.size(),
                 // a rule written `@name` keeps what it reads, for the expansions of it
-                .is_macro = false,
+                .is_macro = is_macro,
                 .is_stack = is_stack,
                 .root_permanent = root_permanent
             });
