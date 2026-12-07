@@ -204,3 +204,8 @@ out of the notations of the workspace, so a language is read as it is written, a
 documents of it are read as `Langmaker Live` while it is selected. A document of a language
 the extension itself holds is read by the module of it, and the live language takes none of
 them.
+
+A document of a language is drawn in the colors of the style sheet of it, and not in the colors
+of the theme: a token of a document is a token of the language it is of, which the extension
+names by that language, so the editor holds no token of it which a theme colors, and the sheet
+which is read where the language is written draws the document as it says.

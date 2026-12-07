@@ -100,19 +100,20 @@ function refresh(document: vscode.TextDocument): void {
 }
 
 /** Draws what the style sheet of a document says of it, as the sheet and the document are now:
-    the spans of the tree of it, and the patterns of a document of the live language, which holds
-    no grammar of its own. The colors of the sheet are drawn over the colors of the theme. */
+    the tokens of the tree of it, and the text of it which the patterns of the sheet match. The
+    colors of the sheet are drawn over the colors of the theme, which are never the colors of a
+    document of a language of the extension. */
 function draw_document(document: vscode.TextDocument): void {
     const language = language_of(document);
     if (language !== null) {
-        styler.draw(document, language.style, language.painted(document, EXTENSION.types, EXTENSION.modifiers), false);
+        styler.draw(document, language.style, language.rows(document), language.types, language.modifiers);
         draw_editors(document);
         return;
     }
 
     if (live === null || document.languageId !== EXTENSION.live) return;
 
-    styler.draw(document, live.style, live.painted(document, EXTENSION.types, EXTENSION.modifiers));
+    styler.draw(document, live.style, live.rows(document), live.types, live.modifiers);
     draw_editors(document);
 }
 
@@ -163,14 +164,14 @@ function schedule(document: vscode.TextDocument): void {
 function register(language: Language): void {
     const selectors = [{ language: language.id }];
 
-    // the legend of the tokens is the one of the whole extension, so the types and the
-    // modifiers a language does not use are declared and never said
+    // the tokens of a language are named by the language they are of, so a token of a document is
+    // a name of the sheet of it, and no two languages name a token alike
     registrations.push(vscode.languages.registerDocumentSemanticTokensProvider(
         selectors,
         {
-            provideDocumentSemanticTokens: (document) => language.tokens(document, EXTENSION.types, EXTENSION.modifiers)
+            provideDocumentSemanticTokens: (document) => language.tokens(document)
         },
-        new vscode.SemanticTokensLegend(EXTENSION.types, EXTENSION.modifiers)
+        new vscode.SemanticTokensLegend(language.token_types, language.token_modifiers)
     ));
 
     registrations.push(vscode.languages.registerDefinitionProvider(selectors, {
@@ -189,10 +190,12 @@ function register_live(): void {
     registrations.push(vscode.languages.registerDocumentSemanticTokensProvider(
         [{ language: EXTENSION.live }],
         {
-            provideDocumentSemanticTokens: (document) => live === null ? null : live.tokens(document, EXTENSION.types, EXTENSION.modifiers),
+            provideDocumentSemanticTokens: (document) => live === null ? null : live.tokens(document),
             onDidChangeSemanticTokens: live_tokens.event
         },
-        new vscode.SemanticTokensLegend(EXTENSION.types, EXTENSION.modifiers)
+        // the live language reads the sheet of any of the languages of the extension, so its
+        // legend is the one of every name the extension holds
+        new vscode.SemanticTokensLegend(EXTENSION.types.map((one) => EXTENSION.live + "." + one), EXTENSION.modifiers.map((one) => EXTENSION.live + "." + one))
     ));
 
     // a document of the live language is read by the language of the workspace which the live

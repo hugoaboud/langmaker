@@ -305,16 +305,16 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(run.code == 0)
 
             const std::string package = file_of(folder, "package.json");
-            // a type of the style sheet is a type of the tokens of the editor, and a
-            // modifier of it is a modifier of them
-            qb_assert(says(package, "\"id\": \"keyword\""))
-            qb_assert(says(package, "\"id\": \"declaration\""))
+            // a type of a style sheet is a type of the tokens of the language it is written for,
+            // and a modifier of it is a modifier of them
+            qb_assert(says(package, "{\"id\": \"zoo.keyword\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo.declaration\", \"description\""))
             qb_assert(says(package, "editor.semanticHighlighting.enabled"))
-            qb_assert(says(package, "{\"scope\": \"zoo.keyword\", \"settings\": {\"foreground\": \"#c678dd\"}}"))
-            // a type of the `semantics` block draws the nodes the style sheet assigns it to, and
-            // the extension draws them on the document: a rule of a type of the editor would color
-            // the languages of every other extension as well
-            qb_assert(says(package, "editor.semanticTokenColorCustomizations") == false)
+            // no color of a sheet is a color of the editor: the extension draws the tokens of a
+            // document itself, so that a theme colors no token of a language of the extension
+            qb_assert(says(package, "textMateRules") == false)
+            qb_assert(says(package, "ColorCustomizations") == false)
+            qb_assert(says(package, "semanticTokenScopes") == false)
 
             // the patterns of the `regex` block are the grammar of the text of the language
             const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
@@ -327,6 +327,9 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(style, "\"selector\": \"Animal\""))
             qb_assert(says(style, "\"type\": \"keyword\""))
             qb_assert(says(style, "\"modifiers\": [\"declaration\"]"))
+            // a font which a sheet does not declare is a font it says nothing of, so that a
+            // modifier which declares it is the one a token is drawn with
+            qb_assert(says(style, "{\"name\": \"keyword\", \"color\": \"#c678dd\", \"italic\": null, \"bold\": null"))
         })
 
         qb_test("a language is drawn by the scopes and the colors of its own sheet", {
@@ -344,36 +347,35 @@ qb_suite(cli_vscode, "cli > vscode", {
 
             const std::string package = file_of(folder, "package.json");
 
-            // a type which an editor holds is a type it colors, and one it does not hold is a
-            // type of the sheet which it draws as the meaning of the editor it is closest to
-            qb_assert(says(package, "{\"id\": \"comment\", \"description\""))
-            qb_assert(says(package, "{\"id\": \"identifier\", \"superType\": \"variable\", \"description\""))
-            qb_assert(says(package, "{\"id\": \"definition\", \"description\""))
+            // a type of a sheet is a type of the language it is written for, whatever it is
+            // named, and the live language holds the names of every language of the extension
+            qb_assert(says(package, "{\"id\": \"zoo.comment\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo.identifier\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo.definition\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo.animal\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo.beast\", \"description\""))
+            qb_assert(says(package, "{\"id\": \"zoo-live.animal\", \"description\""))
+            // no type of a sheet is a type of an editor, which the colors of a theme draw
+            qb_assert(says(package, "superType") == false)
 
             // the text of a document is drawn by the patterns of its own grammar, which are the
-            // scopes of the language it is written in
+            // name of the language it is written in
             const std::string grammar = file_of(folder, "syntaxes/zoo.tmLanguage.json");
             qb_assert(says(grammar, "\"name\": \"zoo.comment\""))
-            qb_assert(says(package, "{\"scope\": \"zoo.comment\", \"settings\": {\"foreground\": \"#7f848e\", \"fontStyle\": \"italic\"}}"))
-
-            // the tree of a document is drawn on it by the extension, as the sheet of its language
-            // says: a document of the live language is drawn as the sheet which is selected says
-            const std::string server = file_of(folder, "src/live.ts");
-            qb_assert(says(server, "painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[]"))
-            qb_assert(says(file_of(folder, "src/style.ts"), "const key = one.key;"))
-
-            // a type of a sheet is a type of the tokens of a language whatever it is named: a name
-            // which an editor holds no meaning for is a name the extension says itself
-            qb_assert(says(package, "{\"id\": \"animal\", \"description\""))
-            qb_assert(says(package, "{\"id\": \"beast\", \"description\""))
             qb_assert(says(grammar, "\"name\": \"zoo.animal\""))
-            qb_assert(says(package, "{\"scope\": \"zoo.animal\", \"settings\": {\"foreground\": \"#123456\", \"fontStyle\": \"italic\"}}"))
-            qb_assert(says(file_of(folder, "style/zoo.lss.json"), "{\"name\": \"animal\", \"color\": \"#123456\", \"italic\": true"))
 
-            // no color of a sheet is a color of a scope of the extension: a scope of a language is
-            // the one of the grammar of it, and the colors of a theme fall on the tokens of it
-            qb_assert(says(package, "langmaker.") == false)
-            qb_assert(says(package, "semanticTokenScopes") == false)
+            // a token of a document is drawn in the colors of the sheet of its language, which
+            // the extension draws on the document: a color of a theme is no color of a token
+            const std::string style = file_of(folder, "src/style.ts");
+            qb_assert(says(style, "token_style_of(style, types[type], modifiers.filter((_, at) => (bits & (1 << at)) !== 0))"))
+            qb_assert(says(style, "editor.setDecorations(type, one === undefined ? [] : one.ranges)"))
+            // a modifier is drawn over the type it is of, and the font it declares is the one the
+            // token is drawn with
+            qb_assert(says(file_of(folder, "src/language.ts"), "declare(style.modifiers.find((one) => one.name === name))"))
+            // no color of a sheet is a rule of the colors of the editor, which says one color for
+            // the languages of every extension
+            qb_assert(says(package, "textMateRules") == false)
+            qb_assert(says(package, "semanticTokenColorCustomizations") == false)
         })
 
         qb_test("a pattern of a style sheet is a regex, or a rule of the language", {

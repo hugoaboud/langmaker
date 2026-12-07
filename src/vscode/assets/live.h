@@ -26,7 +26,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { EXTENSION } from "./config";
-import { CstNode, NO_STYLE, Painted, ParseError, State, Style, diagnostics_of, encode_spans, painted_of, style_of, tokens_of } from "./language";
+import { CstNode, NO_STYLE, ParseError, State, Style, diagnostics_of, encode_spans, pattern_spans, style_of, tokens_in_lines, tokens_of } from "./language";
 import { Offsets } from "./offsets";
 import { Html, Panel, escape } from "./webview";
 
@@ -579,34 +579,54 @@ export class LiveServer implements vscode.Disposable {
         return this.parser.parse(document.version, document.getText());
     }
 
-    /** The spans of a document the sheet of the language which is selected draws, which is what
-        the editor draws a document of the live language with. */
-    painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[] {
+    /** The types of the tokens of a document of the live language: the ones of the sheet of the
+        language which is selected, which are the ones of the extension as well. */
+    get types(): string[] {
+        const named = EXTENSION.types.slice();
+        for (const one of this.held_style.types) if (!named.includes(one.name)) named.push(one.name);
+        return named;
+    }
+
+    /** The modifiers of the tokens of a document of the live language. */
+    get modifiers(): string[] {
+        const named = EXTENSION.modifiers.slice();
+        for (const one of this.held_style.modifiers) if (!named.includes(one.name)) named.push(one.name);
+        return named;
+    }
+
+    /** The types of the tokens of the live language, as an editor names them. */
+    get token_types(): string[] {
+        return this.types.map((one) => EXTENSION.live + "." + one);
+    }
+
+    /** The modifiers of the tokens of the live language, as an editor names them. */
+    get token_modifiers(): string[] {
+        return this.modifiers.map((one) => EXTENSION.live + "." + one);
+    }
+
+    /** The rows the extension draws a document of the live language with: the tokens of the tree
+        of it, and the text of it which the patterns of the sheet match. */
+    rows(document: vscode.TextDocument): number[][] {
+        const state = this.state_of(document);
         if (this.held_selected === null || this.parser === null) return [];
 
-        const state = this.state_of(document);
-        if (state.root === null) return [];
+        const spans = tokens_of(state, this.held_style, this.types, this.modifiers)
+            .concat(pattern_spans(this.held_style, state.text, this.types, this.modifiers));
 
-        // a sheet of the workspace names the types of the language it is written for, which the
-        // extension may hold none of: what a document of the live language is drawn with is what
-        // the sheet names, and not what the legend of the tokens of the extension holds
-        const named = types.concat(this.held_style.types.map((one) => one.name).filter((one) => !types.includes(one)));
-        const named_modifiers = modifiers.concat(this.held_style.modifiers.map((one) => one.name).filter((one) => !modifiers.includes(one)));
-
-        return painted_of(tokens_of(state, this.held_style, named, named_modifiers), state.offsets, state.text, named, named_modifiers);
+        return tokens_in_lines(spans, state.offsets, state.text);
     }
 
     /** The tokens of a document: the nodes its style sheet assigns a type to, as the sheet says
-        it now, which is what the editor draws a document of the live language with. */
-    tokens(document: vscode.TextDocument, types: string[], modifiers: string[]): vscode.SemanticTokens {
+        it now, which is what the editor draws a document of the live language with. A name which
+        the extension declares no token of is drawn as the extension draws it, and is no token of
+        the legend of an editor, so it is no token the server says. */
+    tokens(document: vscode.TextDocument): vscode.SemanticTokens {
+        const types = EXTENSION.types;
         const none = new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
         if (this.held_selected === null || this.parser === null) return none;
 
-        // a language which holds no ast is styled by the patterns of its text alone
         const state = this.state_of(document);
-        if (state.root === null) return none;
-
-        const spans = tokens_of(state, this.held_style, types, modifiers);
+        const spans = tokens_of(state, this.held_style, types, EXTENSION.modifiers);
         return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
     }
 
@@ -969,16 +989,6 @@ export class LivePanel extends Panel {
             for (const error of server.language_errors) {
                 said += `<p class="error">${escape(path.basename(error.file))} (${escape(error.what)}): `
                     + `${escape(error.code)}: ${escape(error.message)}</p>`;
-            }
-
-            // a type of the sheet which the extension declares no token of is one the editor
-            // draws as a token of no color: the style sheet of a language of a workspace is
-            // read as it is written, and the tokens of the editor are the ones of the extension
-            const used = new Set(server.style.semantics.map((one) => one.type));
-            const unknown = [...used].filter((one) => !EXTENSION.types.includes(one));
-            if (unknown.length > 0) {
-                said += `<p class="empty">${escape(EXTENSION.name)} declares no token type for `
-                    + `${escape(unknown.join(", "))}, so the editor draws them with no color.</p>`;
             }
 
             const counts = server.results;

@@ -79,9 +79,17 @@ interface Answer {
 export interface StyleType {
     name: string;
     color?: string | null;
-    italic?: boolean;
-    bold?: boolean;
-    underline?: boolean;
+    italic?: boolean | null;
+    bold?: boolean | null;
+    underline?: boolean | null;
+}
+
+/** What a token of a document is drawn with, when a style sheet declares it. */
+export interface TokenStyle {
+    color: string | null;
+    italic: boolean | null;
+    bold: boolean | null;
+    underline: boolean | null;
 }
 
 /** An assignment of the style sheet: what a node, a prop or a regex is styled as. */
@@ -356,27 +364,100 @@ export function tokens_in_lines(spans: number[][], offsets: Offsets, text: strin
     return out;
 }
 
-/** A span of a document a style sheet gives a type to, which is a token of the tree of it. */
-export interface Painted {
-    /** The line the span is of, which is 0 for the first. */
-    line: number;
-    /** The character of the line it starts at. */
-    column: number;
-    /** How many characters of the line it is. */
-    length: number;
-    /** The type of the token, and the modifiers of it, as the style sheet names them. */
-    key: string;
+/** What a token of a document is drawn with: the color of the type of it, and the ones the
+    modifiers of it declare, which are the ones of the token when both declare them. */
+export function token_style_of(style: Style, type: string, modifiers: string[]): TokenStyle {
+    const held: TokenStyle = { color: null, italic: null, bold: null, underline: null };
+
+    const declare = (one: StyleType | undefined): void => {
+        if (one === undefined) return;
+        if (one.color != null) held.color = one.color;
+        if (one.italic != null) held.italic = one.italic;
+        if (one.bold != null) held.bold = one.bold;
+        if (one.underline != null) held.underline = one.underline;
+    };
+
+    declare(style.types.find((one) => one.name === type));
+    for (const name of modifiers) declare(style.modifiers.find((one) => one.name === name));
+
+    return held;
 }
 
-/** The spans of a document a style sheet gives a type to, as the editor draws them: the spans of
-    a line, which no one of them covers another, and the name of the type of each of them. */
-export function painted_of(spans: number[][], offsets: Offsets, text: string, types: string[], modifiers: string[]): Painted[] {
-    return tokens_in_lines(spans, offsets, text).map(([line, column, length, type, bits]) => ({
-        line: line,
-        column: column,
-        length: length,
-        key: [types[type], ...modifiers.filter((_, at) => (bits & (1 << at)) !== 0)].join(".")
-    }));
+/** The place a span of a text takes among the ones which are drawn already, or -1 when one of
+    them is drawn on it. The spans are kept in the order they start at, and none of them overlaps
+    another, so the first one which ends after a span starts is the only one it could overlap. */
+function place_of(taken: number[][], start: number, end: number): number {
+    let low = 0;
+    let high = taken.length;
+    while (low < high) {
+        const mid = (low + high) >> 1;
+        if (taken[mid][1] <= start) low = mid + 1;
+        else high = mid;
+    }
+
+    if (low < taken.length && taken[low][0] < end) return -1;
+    return low;
+}
+
+/** The spans of a text which a pattern matches, up to the ones which are drawn already. */
+function matches_of(text: string, pattern: string, taken: number[][]): number[][] {
+    let regex: RegExp;
+    // a pattern which is not one matches nothing, and a text is not a language for it
+    try {
+        regex = new RegExp(pattern, "gm");
+    } catch {
+        return [];
+    }
+
+    const out: number[][] = [];
+    let found: RegExpExecArray | null = null;
+    while ((found = regex.exec(text)) !== null) {
+        // a pattern which matches no text matches it everywhere, and reading it again reads the
+        // text after it
+        if (found[0].length === 0) {
+            regex.lastIndex++;
+            continue;
+        }
+
+        let start = found.index;
+        let end = start + found[0].length;
+
+        // the spaces around a match are no part of it, as no node of a tree begins or ends on one
+        while (start < end && /\s/.test(text[start])) start++;
+        while (end > start && /\s/.test(text[end - 1])) end--;
+        if (end <= start) continue;
+
+        const at = place_of(taken, start, end);
+        if (at < 0) continue;
+        taken.splice(at, 0, [start, end]);
+
+        out.push([start, end]);
+    }
+
+    return out;
+}
+
+/** The spans of a text which the patterns of a style sheet match, as the spans of the tree of a
+    document are: a pattern which the sheet declares before another draws the text it matches, so
+    that a text of a sheet is drawn once. */
+export function pattern_spans(style: Style, text: string, types: string[], modifiers: string[]): number[][] {
+    const taken: number[][] = [];
+    const spans: number[][] = [];
+
+    for (const assignment of style.regex) {
+        const at = types.indexOf(assignment.type);
+        if (at < 0) continue;
+
+        let bits = 0;
+        for (const modifier of assignment.modifiers) {
+            const bit = modifiers.indexOf(modifier);
+            if (bit >= 0) bits |= 1 << bit;
+        }
+
+        for (const [start, end] of matches_of(text, assignment.selector, taken)) spans.push([start, end, at, bits]);
+    }
+
+    return spans;
 }
 
 /** The tokens of a document, as the editor reads them: relative, line by line. */
@@ -508,21 +589,42 @@ export class Language {
         return diagnostics_of(this.state_of(document), this.display);
     }
 
-    /** The spans of a document the style sheet of the language draws, as the editor draws them. */
-    painted(document: vscode.TextDocument, types: string[], modifiers: string[]): Painted[] {
+    /** The types of the tokens of the language, as its style sheet names them. */
+    get types(): string[] {
+        return this.style.types.map((one) => one.name);
+    }
+
+    /** The modifiers of the tokens of the language, as its style sheet names them. */
+    get modifiers(): string[] {
+        return this.style.modifiers.map((one) => one.name);
+    }
+
+    /** The types of the tokens of the language, as an editor names them: a token of a language is
+        a name of that language, so no two languages name a token alike. */
+    get token_types(): string[] {
+        return this.types.map((one) => this.id + "." + one);
+    }
+
+    /** The modifiers of the tokens of the language, as an editor names them. */
+    get token_modifiers(): string[] {
+        return this.modifiers.map((one) => this.id + "." + one);
+    }
+
+    /** The rows the extension draws a document with: the tokens of the tree of it, and the text
+        of it which the patterns of its sheet match, which is no token of a tree. */
+    rows(document: vscode.TextDocument): number[][] {
         const state = this.state_of(document);
-        return painted_of(tokens_of(state, this.style, types, modifiers), state.offsets, state.text, types, modifiers);
+        const spans = tokens_of(state, this.style, this.types, this.modifiers)
+            .concat(pattern_spans(this.style, state.text, this.types, this.modifiers));
+
+        return tokens_in_lines(spans, state.offsets, state.text);
     }
 
     /** The tokens of a document: the nodes and references the style sheet assigns a type to. */
-    tokens(document: vscode.TextDocument, types: string[], modifiers: string[]): vscode.SemanticTokens {
+    tokens(document: vscode.TextDocument): vscode.SemanticTokens {
         const state = this.state_of(document);
-
-        // a language which holds no ast is styled by the TextMate grammar of it alone
-        if (state.root === null) return new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
-
-        const spans = tokens_of(state, this.style, types, modifiers);
-        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
+        const spans = tokens_of(state, this.style, this.types, this.modifiers);
+        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), this.types.length.toString());
     }
 
     /**

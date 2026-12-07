@@ -44,6 +44,7 @@ namespace langmaker::vscode::assets {
 #include "langmaker.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -237,12 +238,17 @@ namespace {
     }
 
     /** The settings of a type of a style sheet, as the extension draws a token with them. */
-    std::string type_json(const std::string& name, const std::string& color, const bool italic, const bool bold, const bool underline) {
+    std::string type_json(const std::string& name, const std::string& color, const std::optional<bool>& italic, const std::optional<bool>& bold, const std::optional<bool>& underline) {
+        auto font = [](const std::optional<bool>& held) {
+            if (!held.has_value()) return std::string("null");
+            return std::string(*held ? "true" : "false");
+        };
+
         return "{\"name\": \"" + json_escape(name) + "\", "
             + "\"color\": " + (color.empty() ? "null" : "\"" + json_escape(color) + "\"") + ", "
-            + "\"italic\": " + (italic ? "true" : "false") + ", "
-            + "\"bold\": " + (bold ? "true" : "false") + ", "
-            + "\"underline\": " + (underline ? "true" : "false") + "}";
+            + "\"italic\": " + font(italic) + ", "
+            + "\"bold\": " + font(bold) + ", "
+            + "\"underline\": " + font(underline) + "}";
     }
 
     /** An assignment of a style sheet, as the extension styles a node or a pattern with it. */
@@ -298,9 +304,9 @@ namespace {
         // modifier of a node adds to the type it is of
         auto type_of = [&text](const auto& declaration) {
             std::string color = {};
-            bool italic = false;
-            bool bold = false;
-            bool underline = false;
+            std::optional<bool> italic = {};
+            std::optional<bool> bold = {};
+            std::optional<bool> underline = {};
 
             for (const auto* param : declaration.params) {
                 if (param == nullptr) continue;

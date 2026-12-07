@@ -29,6 +29,7 @@
 #include <cctype>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -120,9 +121,9 @@ namespace langmaker::cli {
             struct Type {
                 std::string name = {};
                 std::string color = {};
-                bool italic = false;
-                bool bold = false;
-                bool underline = false;
+                std::optional<bool> italic = {};
+                std::optional<bool> bold = {};
+                std::optional<bool> underline = {};
             };
 
             struct Assignment {
@@ -349,67 +350,6 @@ namespace langmaker::cli {
             return out;
         }
 
-        /** The types of the tokens which an editor holds by itself: a type of a style sheet
-            which is one of them is a type the editor colors whether the extension says it or
-            not, and a type it does not hold is one the extension says. */
-        bool standard_type(const std::string& name) {
-            static const char* const held[] = {
-                "namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
-                "parameter", "variable", "property", "enumMember", "event", "function",
-                "method", "macro", "keyword", "modifier", "comment", "string", "number",
-                "regexp", "operator", "decorator"
-            };
-            for (const char* one : held) {
-                if (name == one) return true;
-            }
-            return false;
-        }
-
-        /** The type of an editor a type of a style sheet is drawn as, which is the meaning of
-            the editor the meaning of the sheet is closest to: a theme colors a type it knows,
-            so a type it does not know is drawn as the one it knows. */
-        std::string super_of(const std::string& name) {
-            if (name == "identifier") return "variable";
-            if (name == "regex") return "regexp";
-            if (name == "title") return "namespace";
-            if (name == "test") return "function";
-            if (name == "tag") return "decorator";
-            if (name == "code") return "string";
-            return "";
-        }
-
-        /** The settings of a type, as a rule of the colors of the editor. */
-        std::string settings_of(const Style::Type& type, const Style::Type* modifier = nullptr) {
-            std::ostringstream ss;
-            ss << "{";
-
-            std::string style = {};
-            auto add = [&style](const bool held, const char* name) {
-                if (!held) return;
-                style += (style.empty() ? "" : " ") + std::string(name);
-            };
-            add(type.italic, "italic");
-            add(type.bold, "bold");
-            add(type.underline, "underline");
-            if (modifier != nullptr) {
-                add(modifier->italic, "italic");
-                add(modifier->bold, "bold");
-                add(modifier->underline, "underline");
-            }
-
-            const std::string color = type.color.empty() ? (modifier == nullptr ? "" : modifier->color) : type.color;
-
-            bool first = true;
-            if (!color.empty()) {
-                ss << "\"foreground\": \"" << json_escape(color) << "\"";
-                first = false;
-            }
-            // a style of no font is the font it would be drawn with anyway
-            if (!style.empty()) ss << (first ? "" : ", ") << "\"fontStyle\": \"" << style << "\"";
-            ss << "}";
-            return ss.str();
-        }
-
         /** The languages of the extension, as `package.json` declares them. */
         std::string languages_json(const Manifest& manifest) {
             std::vector<std::string> lines = {};
@@ -445,82 +385,64 @@ namespace langmaker::cli {
             return indented(lines, "      ");
         }
 
-        /** The types, or the modifiers, of the tokens of the extension, as it declares them: a
-            type of a sheet names a meaning of the sheet, which is drawn as the meaning of the
-            editor it is of when a theme holds no rule for the meaning of the sheet. */
-        std::string tokens_json(const std::vector<std::string>& names, const std::string& noun, const std::string& display, const bool types) {
-            std::vector<std::string> lines = {};
-            for (const auto& name : names) {
-                std::ostringstream ss;
-                ss << "{\"id\": \"" << json_escape(name) << "\"";
-
-                const std::string held = types && !standard_type(name) ? super_of(name) : "";
-                if (!held.empty()) ss << ", \"superType\": \"" << json_escape(held) << "\"";
-
-                ss << ", \"description\": \"" << json_escape(name) << " " << noun << " of the " << json_escape(display) << " style sheets\"}";
-                lines.push_back(ss.str());
-            }
-            return indented(lines, "      ");
-        }
-
-        /** The type a style sheet declares by a name, or nothing when it declares none. */
-        const Style::Type* type_of(const Style& style, const std::string& name) {
-            for (const auto& one : style.types) {
-                if (one.name == name) return &one;
-            }
-            return nullptr;
-        }
-
         /** The scope a type of a language is named by, which no other language names it by. */
         std::string scope_of(const std::string& language, const std::string& type) {
             return language + "." + type;
         }
 
-        /** A type of a sheet, drawn in the text of a document of a language, as a rule of the
-            colors of the editor. */
-        std::string rule_of(const std::string& scope, const std::string& settings) {
-            return "{\"scope\": \"" + json_escape(scope) + "\", \"settings\": " + settings + "}";
+        /** A type, or a modifier, of the tokens of a language, as the extension declares it: a
+            name of a sheet is a name of the language it is written for, so no two languages name
+            a token alike, and an editor draws a token as the extension draws it. */
+        std::string token_json(const std::string& language, const std::string& name, const std::string& noun) {
+            const std::string description = name + " " + noun + " of the " + language + " language";
+            return "{\"id\": \"" + json_escape(scope_of(language, name)) + "\", \"description\": \"" + json_escape(description) + "\"}";
         }
 
-        /** The name a rule of the colors of a meaning is of, which is the type of a node, and
-            the modifiers the style sheet gives it. */
-        std::string selector_of(const Style::Assignment& assignment) {
-            std::string out = assignment.type;
-            for (const auto& modifier : assignment.modifiers) out += "." + modifier;
-            return out;
-        }
-
-        /** What a modifier adds to the type it is of: the colors of the sheet say a font, and a
-            color of the modifier is taken only when the type holds none. */
-        Style::Type modifier_of(const Style& style, const Style::Assignment& assignment) {
-            Style::Type held = {};
-            for (const auto& name : assignment.modifiers) {
-                for (const auto& one : style.modifiers) {
-                    if (one.name != name) continue;
-                    held.bold |= one.bold;
-                    held.italic |= one.italic;
-                    held.underline |= one.underline;
-                    if (held.color.empty()) held.color = one.color;
+        /** The types of the tokens which the languages of a manifest declare, and the ones of the
+            live language, which reads the sheet of any of them. */
+        std::string token_types_json(const Manifest& manifest) {
+            std::vector<std::string> lines = {};
+            for (const auto& language : manifest.languages) {
+                for (const auto& type : language.style.types) {
+                    lines.push_back(token_json(language.id, type.name, "token"));
                 }
             }
-            return held;
+            for (const auto& name : names_of(manifest, false)) {
+                lines.push_back(token_json(live_id(manifest.name), name, "token"));
+            }
+            return indented(lines, "      ");
+        }
+
+        /** The modifiers of the tokens which the languages of a manifest declare, and the ones of
+            the live language. */
+        std::string token_modifiers_json(const Manifest& manifest) {
+            std::vector<std::string> lines = {};
+            for (const auto& language : manifest.languages) {
+                for (const auto& modifier : language.style.modifiers) {
+                    lines.push_back(token_json(language.id, modifier.name, "modifier"));
+                }
+            }
+            for (const auto& name : names_of(manifest, true)) {
+                lines.push_back(token_json(live_id(manifest.name), name, "modifier"));
+            }
+            return indented(lines, "      ");
         }
 
         /**
-            The defaults of the editor for the languages of the extension, and the colors of it.
+            The defaults of the editor for the languages of the extension.
 
-            The colors of the text of a document are the ones of the style sheet of its language,
-            which the patterns of the sheet are the grammar of: a pattern of a sheet names a scope
-            of the language it is of, and no sheet of another language colors it. The colors of
-            the tree of a document are the ones of the tokens of the language, which are drawn on
-            the document by the extension as the sheet says, so that the colors of the sheet are
-            the ones a document of the language is written with, whatever the theme is.
+            The tokens of a document are the ones of the ast of it, which the editor reads of the
+            parser of its language as the document is read, and not the ones of the grammar of its
+            text, which it reads of the manifest of the extension once. The colors of a token are
+            the ones of the style sheet of its language, which the extension draws on a document
+            itself: a color of a sheet is a color of the language it is of, and no color of a theme
+            is one of them.
         */
         std::string defaults_json(const Manifest& manifest) {
             std::ostringstream ss;
 
             // a language which holds an ast is highlighted by the parser of it, and one which
-            // does not is highlighted by the grammar of its text
+            // does not is drawn by the patterns of its sheet alone
             for (const auto& language : manifest.languages) {
                 if (language.gsf.empty()) continue;
                 ss << "      \"[" << json_escape(language.id) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
@@ -529,29 +451,7 @@ namespace langmaker::cli {
             // the live language is highlighted by the style sheet of the language it reads,
             // which is read as it is written, so it holds no grammar of its own
             const std::string live = live_id(manifest.name);
-            ss << "      \"[" << json_escape(live) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
-
-            // the text of a document is drawn as the patterns of the sheet of its language style
-            // it, and no pattern of a sheet of another language draws it
-            std::vector<std::string> textmate = {};
-            for (const auto& language : manifest.languages) {
-                std::vector<std::string> named = {};
-
-                for (const auto& assignment : language.style.regex) {
-                    const Style::Type* type = type_of(language.style, assignment.type);
-                    if (type == nullptr) continue;
-
-                    // a type is drawn once, however many patterns of a sheet name it
-                    if (std::find(named.begin(), named.end(), type->name) != named.end()) continue;
-                    named.push_back(type->name);
-
-                    textmate.push_back(rule_of(scope_of(language.id, type->name), settings_of(*type)));
-                }
-            }
-
-            ss << "      \"editor.tokenColorCustomizations\": {\n";
-            ss << "        \"textMateRules\": [\n" << indented(textmate, "          ") << "\n        ]\n";
-            ss << "      }";
+            ss << "      \"[" << json_escape(live) << "]\": { \"editor.semanticHighlighting.enabled\": true }\n";
 
             return ss.str();
         }
@@ -605,9 +505,9 @@ namespace langmaker::cli {
                     std::ostringstream ss;
                     ss << "{\"name\": \"" << json_escape(type.name) << "\", "
                         << "\"color\": " << (type.color.empty() ? "null" : "\"" + json_escape(type.color) + "\"") << ", "
-                        << "\"italic\": " << (type.italic ? "true" : "false") << ", "
-                        << "\"bold\": " << (type.bold ? "true" : "false") << ", "
-                        << "\"underline\": " << (type.underline ? "true" : "false") << "}";
+                        << "\"italic\": " << (type.italic.has_value() ? (*type.italic ? "true" : "false") : "null") << ", "
+                        << "\"bold\": " << (type.bold.has_value() ? (*type.bold ? "true" : "false") : "null") << ", "
+                        << "\"underline\": " << (type.underline.has_value() ? (*type.underline ? "true" : "false") : "null") << "}";
                     lines.push_back(ss.str());
                 }
                 return indented(lines, "        ");
@@ -661,7 +561,8 @@ namespace langmaker::cli {
             std::string out = "- The syntax of a document is read by the parser of its language, written as a\n"
                               "  wasm module, so a document is read exactly as the language says it is.\n";
             if (ast) out += "- What a language could not read of a document is marked in the editor, node by node.\n";
-            if (regex) out += "- The notation of a language is colored by its TextMate grammar.\n";
+            if (style || regex) out += "- A document is colored in the colors of the style sheet of its language, which the\n"
+                                      "  extension draws on the document, whatever the theme of the editor is.\n";
             if (style) out += "- The nodes of a document are highlighted by the semantics of the language, as its\n"
                               "  style sheet assigns them, and a name goes to what it names.\n";
             out += "- The trees of a document are shown by the inspector of the extension, node by node,\n"
@@ -775,8 +676,8 @@ namespace langmaker::cli {
             package = substitute(package, "WHEN", when);
             package = substitute(package, "LANGUAGES", languages_json(held));
             package = substitute(package, "GRAMMARS", grammars_json(held));
-            package = substitute(package, "TOKEN_TYPES", tokens_json(names_of(held, false), "token", display, true));
-            package = substitute(package, "TOKEN_MODIFIERS", tokens_json(names_of(held, true), "modifier", display, false));
+            package = substitute(package, "TOKEN_TYPES", token_types_json(held));
+            package = substitute(package, "TOKEN_MODIFIERS", token_modifiers_json(held));
             package = substitute(package, "DEFAULTS", defaults_json(held));
 
             if (!write((std::filesystem::path(folder) / "package.json").string(), package)) return fail("cannot write " + folder + "/package.json");
