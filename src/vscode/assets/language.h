@@ -218,6 +218,74 @@ function refs_of(value: Value, out: (ref: Ref) => void): void {
     }
 }
 
+/** The name a node is known by, which is the prop a rule of the ast names it with, or the text
+    of the node, which a rule which holds a single name reads whole. */
+function name_of(state: State, node: Node): string {
+    for (const key of ["name", "key", "id"]) {
+        const value = state.prop(node, key);
+        if (value !== null && is_data(value)) return value.text;
+    }
+    return node.text.trim();
+}
+
+/** The reference a byte of a document is of, or nothing when the text there is no reference. */
+function reference_at(state: State, at: number): Ref | null {
+    let found: Ref | null = null;
+
+    for (const node of state.nodes) {
+        for (const value of Object.values(node.props ?? {})) {
+            refs_of(value, (one) => {
+                if (found === null && one.start <= at && at <= one.end) found = one;
+            });
+        }
+    }
+
+    return found;
+}
+
+/**
+ * The span of the declaration a reference names, which is the node of the type the reference was
+ * read with, and the prop of it its name is read of: which is what the gsf of a language says a
+ * reference is, and not what a style sheet says of it, so a document is read by a language which
+ * styles nothing. Of the declarations of a name, the one nearest before the reference is the one
+ * it names, and one which no reference follows is the first of them.
+ */
+function definition_of(state: State, at: number): number[] | null {
+    const reference = reference_at(state, at);
+    if (reference === null) return null;
+
+    const target = reference.target ?? "";
+    if (target === "" || reference.text === "") return null;
+
+    const dot = target.indexOf(".");
+    const kind = dot < 0 ? target : target.substring(0, dot);
+    const key = dot < 0 ? null : target.substring(dot + 1);
+
+    let held: number[] | null = null;
+    for (const node of state.nodes) {
+        if (node.kind !== kind) continue;
+
+        // the name of a node is the prop the target says it is read of, or the name it is known by
+        const value = key === null ? null : state.prop(node, key);
+        const named = value !== null && is_data(value) ? value.text : key === null ? name_of(state, node) : "";
+        if (named !== reference.text) continue;
+
+        const span = value !== null && is_data(value) ? [value.start, value.end] : [node.start, node.end];
+        if (held === null || node.start <= at) held = span;
+    }
+
+    return held;
+}
+
+/** Where in a document the declaration is written which the text under a position names, or
+    nothing when the text there names none, which is where a reference goes to. */
+export function definition_in(document: vscode.TextDocument, state: State, position: vscode.Position): vscode.Location | null {
+    const span = definition_of(state, state.offsets.byteOf(position));
+    if (span === null) return null;
+
+    return new vscode.Location(document.uri, state.range(span[0], span[1]));
+}
+
 /** The spans a value of a prop holds, as the text of the document reads them. */
 function leaves_of(value: Value, out: (start: number, end: number) => void): void {
     if (Array.isArray(value)) {
@@ -627,56 +695,9 @@ export class Language {
         return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), this.types.length.toString());
     }
 
-    /**
-     * The node a reference under a position names. A reference is resolved by the style
-     * sheet, which says the type of the nodes it names, so a name is looked for among the
-     * nodes of that type, and the one nearest the reference is the one it names.
-     */
+    /** Where in a document the declaration is written which the text under a position names. */
     definition(document: vscode.TextDocument, position: vscode.Position): vscode.Location | null {
-        const state = this.state_of(document);
-        const at = state.offsets.byteOf(position);
-
-        for (const assignment of this.style.semantics) {
-            const reference = /^ref\s*<\s*([^>]+)\s*>$/.exec(assignment.selector);
-            if (reference === null) continue;
-
-            const target = reference[1].trim();
-            let found: Ref | null = null;
-
-            for (const node of state.nodes) {
-                for (const value of Object.values(node.props ?? {})) {
-                    refs_of(value, (one) => {
-                        if (found === null && one.start <= at && at <= one.end) found = one;
-                    });
-                }
-            }
-            if (found === null) continue;
-
-            const named = (found as Ref).text;
-            let nearest: Node | null = null;
-            for (const node of state.nodes) {
-                if (node.kind !== target || this.name_of(state, node) !== named) continue;
-                if (nearest === null) nearest = node;
-                if (node.start <= at) nearest = node;
-            }
-            if (nearest === null) return null;
-
-            return new vscode.Location(document.uri, state.range(nearest.start, nearest.end));
-        }
-
-        return null;
-    }
-
-    /**
-     * The name a node is known by: the prop a rule of the ast names it with, or the text of
-     * the node, which a rule which holds a single name reads whole.
-     */
-    private name_of(state: State, node: Node): string {
-        for (const key of ["name", "key", "id"]) {
-            const value = state.prop(node, key);
-            if (value !== null && is_data(value)) return value.text;
-        }
-        return node.text.trim();
+        return definition_in(document, this.state_of(document), position);
     }
 
     dispose(): void {

@@ -29,22 +29,3 @@ regex {
   "text_of|value_of|exists|choice": operator
   "[0-9]+": number
 }
-
-// The nodes of a GSF document which name something: a rule, a prop, the rule of a step, a
-// ruleset, a case, the key of an entry, and a path of names. A reference names a node of the same
-// document, which is written `#Name`, and the kinds of a value are no node at all.
-semantics {
-  Rule.name: identifier
-  Prop.key: identifier
-  Step.rule: identifier
-  Ruleset.name: identifier
-  Case.name: identifier
-  Entry.key: identifier
-  Path.names: identifier
-  ref<Rule>: identifier
-  Transform.kind: operator
-  Cst.kind: operator
-  Step.kind: operator
-  Prop.cardinality: operator
-  Step.index: number
-}

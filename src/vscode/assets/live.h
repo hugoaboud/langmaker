@@ -26,7 +26,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { EXTENSION } from "./config";
-import { CstNode, NO_STYLE, ParseError, State, Style, diagnostics_of, encode_spans, pattern_spans, style_of, tokens_in_lines, tokens_of } from "./language";
+import { CstNode, NO_STYLE, ParseError, State, Style, definition_in, diagnostics_of, encode_spans, pattern_spans, style_of, tokens_in_lines, tokens_of } from "./language";
 import { Offsets } from "./offsets";
 import { Html, Panel, escape } from "./webview";
 
@@ -628,6 +628,12 @@ export class LiveServer implements vscode.Disposable {
         const state = this.state_of(document);
         const spans = tokens_of(state, this.held_style, types, EXTENSION.modifiers);
         return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
+    }
+
+    /** Where in a document the declaration is written which the text under a position names, as
+        the language which is selected reads the document as it is written. */
+    definition(document: vscode.TextDocument, position: vscode.Position): vscode.Location | null {
+        return definition_in(document, this.state_of(document), position);
     }
 
     /** The document of the spec of the language which is selected, when it is open. */

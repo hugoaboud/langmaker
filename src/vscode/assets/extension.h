@@ -199,8 +199,15 @@ function register_live(): void {
     ));
 
     // a document of the live language is read by the language of the workspace which the live
-    // server compiled, which says what the tokens of it are, as a language of the extension does
-    if (live !== null) registrations.push(vscode.languages.registerHoverProvider([{ language: EXTENSION.live }], new Hover(live)));
+    // server compiled, which says what the tokens of it are, as a language of the extension does,
+    // and where a reference of it goes to
+    if (live !== null) {
+        registrations.push(vscode.languages.registerHoverProvider([{ language: EXTENSION.live }], new Hover(live)));
+
+        registrations.push(vscode.languages.registerDefinitionProvider([{ language: EXTENSION.live }], {
+            provideDefinition: (document, position) => live === null ? null : live.definition(document, position)
+        }));
+    }
 
     log("registered " + EXTENSION.live);
 }

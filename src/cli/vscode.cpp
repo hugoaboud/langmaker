@@ -561,6 +561,8 @@ namespace langmaker::cli {
             std::string out = "- The syntax of a document is read by the parser of its language, written as a\n"
                               "  wasm module, so a document is read exactly as the language says it is.\n";
             if (ast) out += "- What a language could not read of a document is marked in the editor, node by node.\n";
+            if (ast) out += "- A reference of a document goes to the declaration it names, as the semantics of the\n"
+                             "  language resolved it.\n";
             if (style || regex) out += "- A document is colored in the colors of the style sheet of its language, which the\n"
                                       "  extension draws on the document, whatever the theme of the editor is.\n";
             if (style) out += "- The nodes of a document are highlighted by the semantics of the language, as its\n"

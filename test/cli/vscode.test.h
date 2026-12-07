@@ -499,6 +499,24 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(config, "live: \"zoo-live\""))
         })
 
+        qb_test("a reference of a document goes to the declaration it names", {
+            const std::string folder = (scratch() / "live").string();
+            const std::string language = file_of(folder, "src/language.ts");
+            const std::string server = file_of(folder, "src/extension.ts");
+
+            // a reference names a node of the type it was read with, which is what the target of
+            // it says, and the name of that node is the prop that target names: what the gsf of a
+            // language says, and not what a style sheet says of it
+            qb_assert(says(language, "const target = reference.target ?? \"\""))
+            qb_assert(says(language, "export function definition_in(document: vscode.TextDocument, state: State, position: vscode.Position): vscode.Location | null"))
+            qb_assert(says(language, "definition_in(document, this.state_of(document), position)"))
+
+            // a document of a language of the extension goes to a declaration as its language reads
+            // it, and a document of the live language as the language which is selected reads it
+            qb_assert(says(server, "provideDefinition: (document, position) => language.definition(document, position)"))
+            qb_assert(says(server, "provideDefinition: (document, position) => live === null ? null : live.definition(document, position)"))
+        })
+
         qb_test("the compiler of the live server reads a language as it is written", {
             const Program& program = cli_case::live("live");
             qb_assert_or(program.path.empty() == false, std::cout << program.error;)
