@@ -103,6 +103,63 @@ namespace langmaker::semantics {
         uint32_t to = 0;
     };
 
+    /**
+        A term of the path of an ast expression, which reads a node of the ast. A path starts
+        on the node which called the ruleset, so `$` is that node, `^` the one above it, `^*`
+        every one above it, and a prop the node, or the text, a prop of one holds.
+    */
+    struct AstTerm {
+
+        enum Kind : uint8_t {
+            /** `^`: the parent of the node the term before it read. */
+            PARENT = 0x00,
+            /** `^*`: every parent of it, up to the root of the ast. */
+            ANCESTOR,
+            /** `$`: the node it is read from. */
+            SELF,
+            /** A prop of the node, which holds a node, or a text. */
+            PROP
+        } kind = SELF;
+
+        /** The prop a `PROP` term reads. */
+        const char* key = "";
+    };
+
+    /**
+        A term of an ast expression: a comparison, or the operator of two of them. The terms
+        are kept in the order they are read, which is the one a stack machine reads them in: a
+        comparison leaves the value of it, and `and` and `or` take the two which are above them
+        and leave the one of the two, so a group is read where it stands.
+    */
+    struct AstCondition {
+
+        enum Kind : uint8_t {
+            /** A comparison of what a path reads to a rule, or a text. */
+            TEST = 0x00,
+            AND,
+            OR
+        } kind = TEST;
+
+        enum Op : uint8_t {
+            EQ = 0x00,
+            NEQ
+        } op = EQ;
+
+        enum Right : uint8_t {
+            /** A rule of the ast, which a node the path lands on is compared to. */
+            RULE = 0x00,
+            /** A text, which the value the path lands on is compared to. */
+            TEXT
+        } right = RULE;
+
+        /** The rule, or the text, the comparison is made against. */
+        const char* value = "";
+
+        /** The terms of the path, in the list of them. */
+        uint32_t from = 0;
+        uint32_t to = 0;
+    };
+
     /** An alternative of a ruleset: the rule it builds, and what it reads it from. */
     struct Case {
         /** The rule, or the ruleset the node is handed to. */
@@ -113,12 +170,20 @@ namespace langmaker::semantics {
         /** The selector after the colon: empty picks the node itself. */
         uint32_t from = 0;
         uint32_t to = 0;
+        /** The ast expression of a case of a semantic ruleset, in the list of conditions. */
+        uint32_t expr_from = 0;
+        uint32_t expr_to = 0;
     };
 
     struct Ruleset {
         const char* name = "";
         uint32_t from = 0;
         uint32_t to = 0;
+        /**
+            Whether the case of a node is picked by an ast expression of it, which is what a
+            semantic ruleset is, and not by a selector of the cst node it was given.
+        */
+        bool semantic = false;
     };
 
     /** A prop of a shaper: the name it gives what it reads, and a selector or a shaper. */
@@ -141,6 +206,13 @@ namespace langmaker::semantics {
         const Ruleset* rulesets = nullptr;
         const Shape* shapes = nullptr;
         const char* const* names = nullptr;
+
+        /** The terms of the paths of the ast expressions, and the conditions of them. */
+        const AstTerm* ast_terms = nullptr;
+        const AstCondition* conditions = nullptr;
+
+        uint32_t ast_term_count = 0;
+        uint32_t condition_count = 0;
 
         uint32_t rule_count = 0;
         uint32_t ruleset_count = 0;

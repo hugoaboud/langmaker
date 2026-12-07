@@ -43,7 +43,9 @@ export class Offsets {
             if (size > units) this.extra.push([bytes, size - units, at]);
 
             bytes += size;
-            if (code === 0x0a) {
+            // a line ends at a line feed, or at a carriage return which no line feed follows:
+            // `\r\n` is one end, and `\r` alone is another
+            if (code === 0x0a || (code === 0x0d && text.charCodeAt(at + 1) !== 0x0a)) {
                 this.byteLines.push(bytes);
                 this.charLines.push(at + 1);
             }

@@ -35,6 +35,7 @@ A C++ tool for building language toolkits.
     - [Variants](#variants)
     - [Shapers](#shapers)
     - [Rulesets](#rulesets)
+    - [Semantic Rulesets](#semantic-rulesets)
     - [Example](#example)
   - [Spec: Langmaker Spec (LSPEC)](#spec-langmaker-spec-lspec)
   - [Styling: Langmaker Styling Sheet (LSS)](#styling-langmaker-styling-sheet-lss)
@@ -663,15 +664,65 @@ handed to it, and the case it builds is the case of this ruleset. The rules of t
 ruleset are alternatives of this one as well, so there is no union of unions: a
 ruleset is always a union of rules, and each rule is one alternative.
 
+#### Semantic Rulesets
 
-An alternative can also be a reference:
+A semantic ruleset is a ruleset which selects an option based on a _AST Expression_, instead of a CST one (as a Ruleset does).
 
 ```gsf
-  ref<Animal>(animal): 0
+DogIdentifier:
+  value = text_of()
+
+CatIdentifier:
+  value = text_of()
+
+Identifier{
+  CatIdentifier: ^ == Cat 
+  DogIdentifier: ^ == Dog 
+}
+
+Animal:
+  name = #Identifier()
 ```
 
-The selector after `:` is used to select (from the ruleset cst node) a CST node, then the selector inside `()` is used to select the property (from the ruleset cst node).
+The first case for which the AST Expressions evaluates to true is used.
 
+> cat
+> Dog {}
+> Dog { name: ? }
+> ? -> ^ -> Dog -> Cat == Dog -> false -> Dog == Dog -> true
+> Dog { name: DogIdentifier }
+
+Each case of a semantic ruleset can declare a CST selector for the node which will be used to create the AST node:
+```gsf
+SemanticRuleset{
+  Option1(cst.selector): ast_path == AstRule/'text'
+  Option2(cst.selector): ast_path != AstRule/'text'
+}
+```
+
+An AST expression has a _AST Path_ on the left and a _AST Rule_ or _text_ on the right.
+
+An `AST Path` starts on the node which called the Ruleset, and it's terms are either:
+  - `^`: the immediate parent node
+  - `^*`: any parent node
+  - `$`: the node itself
+  - prop: some property of the node
+
+If the path lands on a node, the right term must be a `ASTRule` (ex: Animal). If it lands on a text, it must be a `text` (ex: 'hello').
+
+The `^` and `^*` terms can only be the first of the expression.
+
+Multiple expressions can be combined with operators `and` and `or`:
+```
+ast_path_1 == AstRule1 and ast_path_2 != AstRule2 or ast_path_2 != AstRule2
+```
+
+Expression terms are left-associative by default, but can be grouped with `()`:
+```
+(ast_path_1 == AstRule1 and ast_path_2 != AstRule2) or ast_path_2 != AstRule2
+```
+
+> No linebreaks are allowed in a AST expression
 
 #### Example
 

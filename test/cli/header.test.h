@@ -6,6 +6,104 @@
 
 using namespace cli_case;
 
+namespace cli_header_case {
+
+    /** The peg of a language of an animal a line, which holds the text of it. */
+    const char* const SEMANTIC_PEG = R"ANIMAL(grammar <- animal+
+animal <- word eol
+word <- [a-z]+
+eol <- '\n' / '\0'
+)ANIMAL";
+
+    /** The gsf of it: the case an animal is built as is picked by the ast of the node which
+        called the ruleset, and not by a selector of the cst of it. */
+    const char* const SEMANTIC_GSF = R"ANIMAL([Zoo]:
+  animals[] = #Animal(animal)
+
+Animal:
+  text = text_of(word)
+  type = #Type()
+
+Type{
+  BirdType: text == 'bird' and ^* == Zoo
+  CatType: (text == 'cat' or text == 'kitten') and $ == Animal
+  DogType: text != 'cat'
+}
+
+BirdType:
+CatType:
+DogType:
+)ANIMAL";
+
+    /** The program which reads a document with the header of that language, and says the
+        case of the ast each animal of it built. */
+    const char* const SEMANTIC_READER = R"ANIMAL(#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+#include "zoo.h"
+
+int main(int argc, char* argv[]) {
+    std::ifstream file(argv[1], std::ios::binary);
+    std::ostringstream held;
+    held << file.rdbuf();
+    const std::string text = held.str();
+
+    const syntax::res_t read = zoo::parse(text);
+    if (!read.ok || read.cst == nullptr) {
+        delete read.cst;
+        std::cout << "invalid" << std::endl;
+        return 1;
+    }
+
+    const zoo::Zoo* ast = zoo::build(*read.cst, text);
+    delete read.cst;
+
+    for (const auto* one : ast->animals) std::cout << one->type->kind_str() << std::endl;
+
+    ast->destroy();
+    return 0;
+}
+)ANIMAL";
+
+    /** The header of the language, written where the cases keep it, and the program which
+        reads a document with it, built once. */
+    inline const Program& semantic_reader() {
+        static Program held = {};
+        if (!held.path.empty() || !held.error.empty()) return held;
+
+        const std::string folder = (scratch() / "semantic").string();
+        const std::string peg = written("semantic/zoo.peg", SEMANTIC_PEG);
+        const std::string gsf = written("semantic/zoo.gsf", SEMANTIC_GSF);
+        const std::string header = folder + "/zoo.h";
+
+        const Run run = checked(command() + " header " + quote(peg) + " " + quote(gsf) + " -o " + quote(header));
+        if (run.code != 0) {
+            held.error = run.err;
+            return held;
+        }
+
+        const std::string source = (scratch() / "semantic_reader.cpp").string();
+        save(source, SEMANTIC_READER);
+
+        const std::string exe = (scratch() / "semantic_reader").string();
+        const std::string with = "-I " + quote(folder)
+            + " -I " + quote((root() / "include").string())
+            + " -I " + quote((root() / "langs").string());
+        const Run built = build(source, exe, with);
+        if (built.code != 0) {
+            held.error = built.err;
+            return held;
+        }
+
+        held.path = exe;
+        return held;
+    }
+}
+
+using namespace cli_header_case;
+
 qb_suite(cli_header, "cli > header", {
 
     qb_describe("The parser of a language", {
@@ -97,6 +195,19 @@ qb_suite(cli_header, "cli > header", {
             const Run run = checked(quote(embedded.path) + " " + quote(document("catdog.txt", "catdog")));
             qb_assert(run.code == 0)
             qb_assert(says(run.out, "animals 2"))
+        })
+
+        qb_test("reads a document with the case a semantic ruleset picks", {
+            const Program& semantic = semantic_reader();
+            qb_assert_or(semantic.path.empty() == false, std::cout << semantic.error;)
+
+            // the cases are read in the order they are written, and the comparisons of one
+            // from left to right: `bird` is the first, `kitten` and `cat` the second, and
+            // `dog` the third, which is the one left for what no case above it holds
+            const std::string animals = document("animals.txt", "bird\nkitten\ncat\ndog\n");
+            const Run run = checked(quote(semantic.path) + " " + quote(animals));
+            qb_assert_or(run.code == 0, std::cout << run.err;)
+            qb_assert(run.out == "BirdType\nCatType\nCatType\nDogType\n")
         })
 
         qb_test("refuses a document which is not of its language", {

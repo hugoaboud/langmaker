@@ -2,7 +2,7 @@
 
 [Grammar]:
   rules[]? = #Rule(rule)
-  rulesets[]? = #Ruleset(ruleset)
+  rulesets[]? = #Ruleset(ruleset / semantic_ruleset)
 
 Rule:
   name = text_of(ast.name) | text_of(ast.root.name)
@@ -70,9 +70,46 @@ Path:
 
 Ruleset:
   name = text_of(name)
-  cases[]? = #Case(case)
+  // a ruleset of ast expressions picks the case of a node by the ast of it, and not by
+  // a selector of its cst
+  is_semantic = exists(semantic_case)
+  cases[]? = #Case(case / semantic_case)
 
 Case:
   name = text_of(name)
   mapped? = #Cst(mapped.cst)
   read? = #Cst(read.cst)
+  // the ast expression of a case of a semantic ruleset
+  expression? = #Expression(expression)
+
+Expression:
+  items[]? = #Item(term)
+
+Item:
+  kind = enum({
+    group: group
+    and: conjunction
+    or: disjunction
+    test: comparison
+  })
+  group? = #Expression(group.expression)
+  test? = #Test(comparison)
+
+Test:
+  op = enum({
+    eq: equality.eq
+    neq: equality.neq
+  })
+  // what the path is compared to: a rule of the ast, or a text
+  rule? = text_of(ast_node.name)
+  text? = text_of(text)
+  steps[]? = #AstStep(ast_path.ast_head / ast_path.ast_step)
+
+AstStep:
+  kind = enum({
+    any_parent: any_parent
+    parent: parent
+    self: self
+    key: ast_key
+  })
+  key? = text_of(ast_key.name)

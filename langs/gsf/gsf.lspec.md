@@ -327,6 +327,92 @@ Entry<
 
 ```
 
+## Semantic Ruleset
+
+- a semantic ruleset of the cases of an ast
+
+```
+Identifier{
+  Cat: ^ == Cat
+  Dog: ^ == Dog
+}
+
+```
+
+- a case which maps a node of the cst before building it
+
+```
+Identifier{
+  Cat(cat): ^ == Cat
+}
+
+```
+
+- a case which reads a prop of the node it is called on
+
+```
+Identifier{
+  Cat: name == 'cat'
+}
+
+```
+
+- a case which reads any parent of the node it is called on
+
+```
+Identifier{
+  Cat: ^* == Animal
+}
+
+```
+
+- a case which reads the node it is called on
+
+```
+Identifier{
+  Cat: $ == Animal
+}
+
+```
+
+- a case which reads a prop of a parent
+
+```
+Identifier{
+  Cat: ^.name == 'cat'
+}
+
+```
+
+- comparisons combined by `and` and `or`
+
+```
+Identifier{
+  Cat: ^ == Cat and name != 'dog' or $ == Animal
+}
+
+```
+
+- comparisons grouped by parentheses
+
+```
+Identifier{
+  Cat: (^ == Cat or ^ == Dog) and name == 'cat'
+}
+
+```
+
+- a semantic ruleset after the rules of a document
+
+```
+Grammar:
+  entries[] = #Identifier(line)
+Identifier{
+  Cat: ^ == Cat
+}
+
+```
+
 ## Comment
 
 - a comment of a line of its own
@@ -418,5 +504,32 @@ Entry<
 ```
 [Grammar:
   name = text_of()
+
+```
+
+- `syntax error` a semantic ruleset which is not closed
+
+```
+Entry{
+  Section: ^ == Cat
+
+```
+
+- `syntax error` a case of a semantic ruleset which holds no expression
+
+```
+Entry{
+  Section:
+}
+
+```
+
+- `syntax error` an ast expression written on two lines
+
+```
+Entry{
+  Section: ^ == Cat
+    and $ == Dog
+}
 
 ```

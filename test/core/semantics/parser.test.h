@@ -63,6 +63,8 @@ struct SemanticsSchema {
     std::vector<semantics::Case> cases = {};
     std::vector<semantics::Ruleset> rulesets = {};
     std::vector<semantics::Shape> shapes = {};
+    std::vector<semantics::AstTerm> ast_terms = {};
+    std::vector<semantics::AstCondition> conditions = {};
 
     /** The place of the rule a document is built from, in the list of rules. */
     uint32_t root = 0;
@@ -190,10 +192,62 @@ struct SemanticsSchema {
         return out;
     }
 
-    void ruleset(const char* name, const std::vector<semantics::Case>& list) {
+    // The ast expressions of a semantic ruleset
+
+    /** A comparison of an ast expression: what its path reads, and what it is compared to. */
+    semantics::AstCondition compares(
+        const std::vector<semantics::AstTerm>& path,
+        const semantics::AstCondition::Right right,
+        const std::string& value,
+        const semantics::AstCondition::Op op = semantics::AstCondition::EQ
+    ) {
+        semantics::AstCondition out = {};
+        out.kind = semantics::AstCondition::TEST;
+        out.op = op;
+        out.right = right;
+        out.value = hold(value);
+
+        out.from = (uint32_t) ast_terms.size();
+        for (const auto& it : path) ast_terms.push_back(it);
+        out.to = (uint32_t) ast_terms.size();
+        return out;
+    }
+
+    /** A comparison of a path to a rule of the ast. */
+    semantics::AstCondition compares_rule(const std::vector<semantics::AstTerm>& path, const std::string& rule) {
+        return compares(path, semantics::AstCondition::RULE, rule);
+    }
+
+    /** A comparison of a path to a text, which a prop of a node holds. */
+    semantics::AstCondition compares_text(const std::vector<semantics::AstTerm>& path, const std::string& text) {
+        return compares(path, semantics::AstCondition::TEXT, text);
+    }
+
+    /** The operator of two comparisons. */
+    static semantics::AstCondition operator_of(const semantics::AstCondition::Kind kind) {
+        return { .kind = kind };
+    }
+
+    /** A case of a semantic ruleset: the rule it builds, and the expression which picks it. */
+    semantics::Case semantic_case_of(
+        const std::string& name,
+        const std::vector<semantics::AstCondition>& expression,
+        const std::vector<semantics::Term>& cst_steps = {}
+    ) {
+        semantics::Case out = {};
+        out.name = hold(name);
+        out.cst_from = selector(cst_steps);
+        out.cst_to = (uint32_t) terms.size();
+        out.expr_from = (uint32_t) conditions.size();
+        for (const auto& it : expression) conditions.push_back(it);
+        out.expr_to = (uint32_t) conditions.size();
+        return out;
+    }
+
+    void ruleset(const char* name, const std::vector<semantics::Case>& list, const bool semantic = false) {
         const uint32_t from = (uint32_t) cases.size();
         for (const auto& it : list) cases.push_back(it);
-        rulesets.push_back({ .name = hold(name), .from = from, .to = (uint32_t) cases.size() });
+        rulesets.push_back({ .name = hold(name), .from = from, .to = (uint32_t) cases.size(), .semantic = semantic });
     }
 
     /** The tables, as the parser reads them: the schema holds them, they are not copied. */
@@ -207,6 +261,10 @@ struct SemanticsSchema {
             .rulesets = rulesets.data(),
             .shapes = shapes.data(),
             .names = names.data(),
+            .ast_terms = ast_terms.data(),
+            .conditions = conditions.data(),
+            .ast_term_count = (uint32_t) ast_terms.size(),
+            .condition_count = (uint32_t) conditions.size(),
             .rule_count = (uint32_t) rules.size(),
             .ruleset_count = (uint32_t) rulesets.size(),
             .root = &rules[root]
@@ -250,6 +308,31 @@ static semantics::Term by_parent() {
 static semantics::Term by_self() {
     semantics::Term out;
     out.kind = semantics::Term::SELF;
+    return out;
+}
+
+/** `^`: the parent of the node an ast expression is read from. */
+static semantics::AstTerm ast_parent() {
+    return { .kind = semantics::AstTerm::PARENT };
+}
+
+/** `^*`: every parent of the node an ast expression is read from, up to the root of the ast. */
+static semantics::AstTerm ast_ancestor() {
+    return { .kind = semantics::AstTerm::ANCESTOR };
+}
+
+/** `$`: the node an ast expression is read from. */
+static semantics::AstTerm ast_self() {
+    return { .kind = semantics::AstTerm::SELF };
+}
+
+/** A prop of the node an ast expression read last, which holds a node or a text. */
+static semantics::AstTerm ast_prop(const std::string& key) {
+    TERM_NAMES.push_back(key);
+
+    semantics::AstTerm out;
+    out.kind = semantics::AstTerm::PROP;
+    out.key = TERM_NAMES.back().c_str();
     return out;
 }
 
@@ -511,6 +594,267 @@ qb_suite(semantics_parser, "semantics > parser", {
             AST_PROP(res.ast, "node")
             PROP_KIND(prop, NODE)
             qb_assert(prop->value.node->kind == square)
+            delete res.ast;
+        })
+    })
+
+    qb_describe("Semantic rulesets", {
+
+        qb_test("a semantic ruleset builds the case whose ast expression holds", {
+            SemanticsSchema schema;
+            const uint32_t cat = schema.rule("Cat", {
+                schema.prop("animal", { schema.build("Animal", { by_rule("animal") }) })
+            });
+            schema.rule("Dog", {});
+            const uint32_t cat_identifier = schema.rule("CatIdentifier", {});
+            schema.rule("DogIdentifier", {});
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("CatIdentifier", { schema.compares_rule({ ast_parent() }, "Cat") }),
+                schema.semantic_case_of("DogIdentifier", { schema.compares_rule({ ast_parent() }, "Dog") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = cat;
+
+            // Cat -> animal, so the `Animal` node is built below a `Cat` one
+            CST::Node tree = cst_node("Cat", 0, 3);
+            add_child(tree, cst_node("animal", 0, 3));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abc");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "animal")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == animal)
+
+            // `^` is the node which called the ruleset, which is the `Cat` one here
+            const AST::Prop* name = prop->value.node->at("name");
+            qb_assert(name != nullptr)
+            PROP_KIND(name, NODE)
+            qb_assert(name->value.node->kind == cat_identifier)
+            delete res.ast;
+        })
+
+        qb_test("a case of a semantic ruleset reads a text a prop of the node holds", {
+            SemanticsSchema schema;
+            const uint32_t cat_identifier = schema.rule("CatIdentifier", {});
+            const uint32_t other_identifier = schema.rule("OtherIdentifier", {});
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("CatIdentifier", { schema.compares_text({ ast_prop("text") }, "cat") }),
+                schema.semantic_case_of("OtherIdentifier", {
+                    schema.compares({ ast_prop("text") }, semantics::AstCondition::TEXT, "cat", semantics::AstCondition::NEQ)
+                })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                // a case reads the props a rule filled before the one the ruleset fills
+                schema.prop("text", { schema.read(semantics::Transform::TEXT_OF, { by_rule("word") }) }),
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            const semantics::Grammar grammar = schema.grammar();
+
+            CST::Node cat = cst_node("Animal", 0, 3);
+            add_child(cat, cst_node("word", 0, 3));
+
+            const semantics::res_t first = semantics::parse(grammar, cat, "cat");
+            qb_assert(first.ok == true)
+            {
+                AST_PROP(first.ast, "name")
+                PROP_KIND(prop, NODE)
+                qb_assert(prop->value.node->kind == cat_identifier)
+            }
+            delete first.ast;
+
+            // a text which is not the one of the first case is the one of the second
+            CST::Node dog = cst_node("Animal", 0, 3);
+            add_child(dog, cst_node("word", 0, 3));
+
+            const semantics::res_t second = semantics::parse(grammar, dog, "dog");
+            qb_assert(second.ok == true)
+            {
+                AST_PROP(second.ast, "name")
+                PROP_KIND(prop, NODE)
+                qb_assert(prop->value.node->kind == other_identifier)
+            }
+            delete second.ast;
+        })
+
+        qb_test("a path of an ast expression reads any parent of a node", {
+            SemanticsSchema schema;
+            const uint32_t zoo = schema.rule("Zoo", {
+                schema.prop("cat", { schema.build("Cat", { by_rule("cat") }) })
+            });
+            schema.rule("Cat", {
+                schema.prop("animal", { schema.build("Animal", { by_rule("animal") }) })
+            });
+            const uint32_t deep_identifier = schema.rule("DeepIdentifier", {});
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("DeepIdentifier", { schema.compares_rule({ ast_ancestor() }, "Zoo") })
+            }, true);
+            schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = zoo;
+
+            // Zoo -> Cat -> Animal: the ruleset is called on the `Animal` node, which holds
+            // no `Zoo` above it but as the parent of its parent
+            CST::Node animal = cst_node("animal", 0, 3);
+            add_child(animal, cst_node("word", 0, 3));
+            CST::Node cat = cst_node("cat", 0, 3);
+            add_child(cat, animal);
+            CST::Node tree = cst_node("Zoo", 0, 3);
+            add_child(tree, cat);
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abc");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "cat")
+            PROP_KIND(prop, NODE)
+            const AST::Prop* animal_prop = prop->value.node->at("animal");
+            qb_assert(animal_prop != nullptr)
+            PROP_KIND(animal_prop, NODE)
+            const AST::Prop* name = animal_prop->value.node->at("name");
+            qb_assert(name != nullptr)
+            PROP_KIND(name, NODE)
+            qb_assert(name->value.node->kind == deep_identifier)
+            delete res.ast;
+        })
+
+        qb_test("a path of an ast expression reads the node it is called on", {
+            SemanticsSchema schema;
+            const uint32_t self_identifier = schema.rule("SelfIdentifier", {});
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("SelfIdentifier", { schema.compares_rule({ ast_self() }, "Animal") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            const CST::Node tree = cst_node("Animal", 0, 0);
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "name")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == self_identifier)
+            delete res.ast;
+        })
+
+        qb_test("the comparisons of an ast expression are read from left to right", {
+            SemanticsSchema schema;
+            schema.rule("FirstIdentifier", {});
+            const uint32_t second = schema.rule("SecondIdentifier", {});
+
+            // `^ == Zoo or $ == Animal and $ == None`: read from left to right, the two on
+            // the left are read first, and the one on the right holds the two of them, so
+            // the case holds nothing at all
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("FirstIdentifier", {
+                    schema.compares_rule({ ast_parent() }, "Zoo"),
+                    schema.compares_rule({ ast_self() }, "Animal"),
+                    schema.operator_of(semantics::AstCondition::OR),
+                    schema.compares_rule({ ast_self() }, "None"),
+                    schema.operator_of(semantics::AstCondition::AND)
+                }),
+                schema.semantic_case_of("SecondIdentifier", { schema.compares_rule({ ast_self() }, "Animal") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            const CST::Node tree = cst_node("Animal", 0, 0);
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "name")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == second)
+            delete res.ast;
+        })
+
+        qb_test("the comparisons of an ast expression are grouped by parentheses", {
+            SemanticsSchema schema;
+            const uint32_t first = schema.rule("FirstIdentifier", {});
+            schema.rule("SecondIdentifier", {});
+
+            // `^ == Zoo or ($ == Animal and $ == Animal)`: the group is read where it stands,
+            // so the case holds when any of the two of it holds
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("FirstIdentifier", {
+                    schema.compares_rule({ ast_parent() }, "Zoo"),
+                    schema.compares_rule({ ast_self() }, "Animal"),
+                    schema.compares_rule({ ast_self() }, "Animal"),
+                    schema.operator_of(semantics::AstCondition::AND),
+                    schema.operator_of(semantics::AstCondition::OR)
+                }),
+                schema.semantic_case_of("SecondIdentifier", { schema.compares_rule({ ast_self() }, "Animal") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            const CST::Node tree = cst_node("Animal", 0, 0);
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "name")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == first)
+            delete res.ast;
+        })
+
+        qb_test("a case of a semantic ruleset maps the node it builds", {
+            SemanticsSchema schema;
+            const uint32_t mapped_identifier = schema.rule("MappedIdentifier", {
+                schema.prop("value", { schema.read(semantics::Transform::TEXT_OF, { by_rule("word") }) })
+            });
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("MappedIdentifier", { schema.compares_rule({ ast_self() }, "Animal") }, { by_rule("inner") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            // the node the case builds is the one the selector of it reads, and not the node
+            // the ruleset was handed
+            CST::Node tree = cst_node("Animal", 0, 6);
+            CST::Node inner = cst_node("inner", 0, 6);
+            add_child(inner, cst_node("word", 0, 6));
+            add_child(tree, inner);
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abcdef");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "name")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == mapped_identifier)
+            NODE_SPAN(prop->value.node, 0, 6)
+            delete res.ast;
+        })
+
+        qb_test("a semantic ruleset of no case which holds fills nothing", {
+            SemanticsSchema schema;
+            schema.rule("Never", {});
+            schema.ruleset("Identifier", {
+                schema.semantic_case_of("Never", { schema.compares_rule({ ast_self() }, "Nothing") })
+            }, true);
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.build("Identifier", {}) })
+            });
+            schema.root = animal;
+
+            const CST::Node tree = cst_node("Animal", 0, 0);
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "");
+            qb_assert(res.ok == false)
+            qb_assert(res.errors.size() == 1)
+            qb_assert(res.errors.front().code == err::AST::MISSING_PROP)
+            qb_assert(res.errors.front().message() == "Animal.name: no value reads it")
             delete res.ast;
         })
     })

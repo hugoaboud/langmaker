@@ -12,6 +12,7 @@
 #define RUNTIME_MODE
 #endif
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -436,6 +437,8 @@ namespace smt_transform {
         std::vector<semantics::Case> cases = {};
         std::vector<semantics::Ruleset> rulesets = {};
         std::vector<semantics::Shape> shapes = {};
+        std::vector<semantics::AstTerm> ast_terms = {};
+        std::vector<semantics::AstCondition> conditions = {};
 
         /** The rule a document is built from, as the place of it in the list of rules. */
         uint32_t root = 0;
@@ -468,6 +471,10 @@ namespace smt_transform {
                 .rulesets = rulesets.data(),
                 .shapes = shapes.data(),
                 .names = names.data(),
+                .ast_terms = ast_terms.data(),
+                .conditions = conditions.data(),
+                .ast_term_count = (uint32_t) ast_terms.size(),
+                .condition_count = (uint32_t) conditions.size(),
                 .rule_count = (uint32_t) rules.size(),
                 .ruleset_count = (uint32_t) rulesets.size(),
                 .root = has_root ? &rules[root] : nullptr
@@ -666,6 +673,109 @@ namespace smt_transform {
         return out;
     }
 
+    /** The terms of the path of an ast expression, in the order they are written: the head of
+        the path, and the steps after the dots of it, which are nodes of their own in the cst. */
+    void ast_steps_of(const CST::Node& node, Nodes& out) {
+        for (const auto& it : node.children) {
+            if (it.kind == CST::Node::Kind::GROUP) { ast_steps_of(it, out); continue; }
+            if (it.kind != CST::Node::Kind::RULE) continue;
+            if (it.rule == "ast_head" || it.rule == "ast_step") out.push_back(&it);
+        }
+    }
+
+    /** A term of the path of an ast expression: the parent of a node, any parent of it, the
+        node itself, or a prop of it. */
+    semantics::AstTerm ast_term(Tables& tables, const CST::Node& node, const std::string& input) {
+        semantics::AstTerm out = {};
+
+        if (find(node, "any_parent") != nullptr) { out.kind = semantics::AstTerm::ANCESTOR; return out; }
+        if (find(node, "parent") != nullptr) { out.kind = semantics::AstTerm::PARENT; return out; }
+        if (find(node, "self") != nullptr) { out.kind = semantics::AstTerm::SELF; return out; }
+
+        // a term which is no `^`, no `^*` and no `$` reads a prop of the node before it
+        const CST::Node* key = find(node, "ast_key");
+        out.kind = semantics::AstTerm::PROP;
+        out.key = tables.hold(key == nullptr ? "" : name_of(*key, input));
+        return out;
+    }
+
+    /** The text of a text of an ast expression, without the quotes it is written between. */
+    std::string unquoted(const std::string& text) {
+        if (text.size() < 2) return "";
+        return text.substr(1, text.size() - 2);
+    }
+
+    /** A comparison of an ast expression: the path it reads, the operator of it, and the
+        rule or the text the path is compared to. */
+    semantics::AstCondition ast_test(Tables& tables, const CST::Node& node, const std::string& input) {
+        semantics::AstCondition out = {};
+        out.kind = semantics::AstCondition::TEST;
+
+        // `==` and `!=` are rules of their own, written inside the equality of a comparison
+        const CST::Node* equality = find(node, "equality");
+        out.op = equality != nullptr && find(*equality, "neq") != nullptr
+            ? semantics::AstCondition::NEQ
+            : semantics::AstCondition::EQ;
+
+        // what the path is compared to: a rule of the ast, or a text between quotes
+        if (const CST::Node* rule = find(node, "ast_node")) {
+            out.right = semantics::AstCondition::RULE;
+            out.value = tables.hold(name_of(*rule, input));
+        }
+        else if (const CST::Node* text = find(node, "text")) {
+            out.right = semantics::AstCondition::TEXT;
+            out.value = tables.hold(unquoted(text->text(input)));
+        }
+
+        // the path the comparison reads, and where its terms start in the list of them
+        out.from = (uint32_t) tables.ast_terms.size();
+        if (const CST::Node* path = find(node, "ast_path")) {
+            Nodes steps = {};
+            ast_steps_of(*path, steps);
+            for (const CST::Node* one : steps) tables.ast_terms.push_back(ast_term(tables, *one, input));
+        }
+        out.to = (uint32_t) tables.ast_terms.size();
+        return out;
+    }
+
+    /**
+        The conditions of an ast expression, in the order they are read: a comparison is read
+        where it is written, and the operator after it once the comparisons around it are, so a
+        group is read where it stands.
+    */
+    void expression(Tables& tables, const CST::Node& node, const std::string& input) {
+        // the operators written but not yet read: `and` and `or` hold the same precedence, so
+        // an operator reads the ones written before it, which is reading from the left
+        std::vector<semantics::AstCondition> operators = {};
+
+        for (const CST::Node* one : of(node, "term")) {
+            if (const CST::Node* group = find(*one, "group")) {
+                if (const CST::Node* held = find(*group, "expression")) expression(tables, *held, input);
+                continue;
+            }
+
+            if (find(*one, "conjunction") != nullptr || find(*one, "disjunction") != nullptr) {
+                while (!operators.empty()) {
+                    tables.conditions.push_back(operators.back());
+                    operators.pop_back();
+                }
+                operators.push_back({
+                    .kind = find(*one, "conjunction") != nullptr ? semantics::AstCondition::AND : semantics::AstCondition::OR
+                });
+                continue;
+            }
+
+            if (const CST::Node* comparison = find(*one, "comparison")) {
+                tables.conditions.push_back(ast_test(tables, *comparison, input));
+            }
+        }
+
+        while (!operators.empty()) {
+            tables.conditions.push_back(operators.back());
+            operators.pop_back();
+        }
+    }
+
     /** A prop of a rule: its key, what fills it, and how many times it may. */
     void prop(Tables& tables, const CST::Node& node, const std::string& input) {
         semantics::Prop out = {};
@@ -721,10 +831,19 @@ namespace smt_transform {
             }
         }
 
-        for (const CST::Node* one : of(node, "ruleset")) {
+        // a ruleset of cst selectors, and one of ast expressions, are rulesets alike: the
+        // cases of both are kept in the order the document writes them
+        Nodes held_rulesets = of(node, "ruleset");
+        for (const CST::Node* one : of(node, "semantic_ruleset")) held_rulesets.push_back(one);
+        std::sort(held_rulesets.begin(), held_rulesets.end(), [](const CST::Node* one, const CST::Node* other) {
+            return one->start < other->start;
+        });
+
+        for (const CST::Node* one : held_rulesets) {
+            const bool semantic = one->rule == "semantic_ruleset";
             const uint32_t from = (uint32_t) tables.cases.size();
 
-            for (const CST::Node* held : of(*one, "case")) {
+            for (const CST::Node* held : of(*one, semantic ? "semantic_case" : "case")) {
                 semantics::Case item = {};
                 item.name = tables.hold(name_of(*held, input));
 
@@ -739,12 +858,19 @@ namespace smt_transform {
                     item.from = selector(tables, *cst, input);
                     item.to = (uint32_t) tables.terms.size();
                 }
+
+                // a case of a semantic ruleset is picked by the ast expression it writes
+                item.expr_from = (uint32_t) tables.conditions.size();
+                if (const CST::Node* ast = find(*held, "expression")) expression(tables, *ast, input);
+                item.expr_to = (uint32_t) tables.conditions.size();
+
                 tables.cases.push_back(item);
             }
             tables.rulesets.push_back({
                 .name = tables.hold(name_of(*one, input)),
                 .from = from,
-                .to = (uint32_t) tables.cases.size()
+                .to = (uint32_t) tables.cases.size(),
+                .semantic = semantic
             });
         }
     }

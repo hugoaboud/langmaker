@@ -32,6 +32,8 @@ namespace semantics_bundler_test {
         std::vector<semantics::Case> cases = {};
         std::vector<semantics::Ruleset> rulesets = {};
         std::vector<semantics::Shape> shapes = {};
+        std::vector<semantics::AstTerm> ast_terms = {};
+        std::vector<semantics::AstCondition> conditions = {};
         std::vector<const char*> names = {};
 
         const char* hold(const std::string& text) {
@@ -185,13 +187,63 @@ namespace semantics_bundler_test {
         }
 
         /** A ruleset, with the cases written since `from`. */
-        uint32_t ruleset(const std::string& name, const uint32_t from) {
+        uint32_t ruleset(const std::string& name, const uint32_t from, const bool semantic = false) {
             semantics::Ruleset out = {};
             out.name = this->hold(name);
             out.from = from;
             out.to = (uint32_t) this->cases.size();
+            out.semantic = semantic;
             this->rulesets.push_back(out);
             return (uint32_t) this->rulesets.size() - 1;
+        }
+
+        // The ast expressions of a semantic ruleset
+
+        /** The terms of the path of an ast expression, and where they start in the list. */
+        uint32_t ast_path(const std::vector<semantics::AstTerm>& path) {
+            const uint32_t from = (uint32_t) this->ast_terms.size();
+            for (const auto& it : path) this->ast_terms.push_back(it);
+            return from;
+        }
+
+        /** A comparison of an ast expression: what its path reads, and what it is compared to. */
+        semantics::AstCondition compares(
+            const std::vector<semantics::AstTerm>& path,
+            const semantics::AstCondition::Right right,
+            const std::string& value,
+            const semantics::AstCondition::Op op = semantics::AstCondition::EQ
+        ) {
+            semantics::AstCondition out = {};
+            out.kind = semantics::AstCondition::TEST;
+            out.op = op;
+            out.right = right;
+            out.value = this->hold(value);
+            out.from = this->ast_path(path);
+            out.to = (uint32_t) this->ast_terms.size();
+            return out;
+        }
+
+        /** A comparison of a path to a rule of the ast. */
+        semantics::AstCondition compares_rule(const std::vector<semantics::AstTerm>& path, const std::string& rule) {
+            return this->compares(path, semantics::AstCondition::RULE, rule);
+        }
+
+        /** The operator of two comparisons. */
+        static semantics::AstCondition operator_of(const semantics::AstCondition::Kind kind) {
+            return { .kind = kind };
+        }
+
+        /** A case of a semantic ruleset: the rule it builds, and the expression which picks it. */
+        uint32_t semantic_case_of(const std::string& name, const std::vector<semantics::AstCondition>& expression) {
+            const uint32_t from = (uint32_t) this->conditions.size();
+            for (const auto& it : expression) this->conditions.push_back(it);
+
+            semantics::Case out = {};
+            out.name = this->hold(name);
+            out.expr_from = from;
+            out.expr_to = (uint32_t) this->conditions.size();
+            this->cases.push_back(out);
+            return (uint32_t) this->cases.size() - 1;
         }
 
         /** The tables, as the view a bundler reads: they live as long as the schema does. */
@@ -205,6 +257,10 @@ namespace semantics_bundler_test {
                 .rulesets = this->rulesets.data(),
                 .shapes = this->shapes.data(),
                 .names = this->names.data(),
+                .ast_terms = this->ast_terms.data(),
+                .conditions = this->conditions.data(),
+                .ast_term_count = (uint32_t) this->ast_terms.size(),
+                .condition_count = (uint32_t) this->conditions.size(),
                 .rule_count = (uint32_t) this->rules.size(),
                 .ruleset_count = (uint32_t) this->rulesets.size(),
                 .root = root >= this->rules.size() ? nullptr : &this->rules[root]
@@ -269,6 +325,29 @@ namespace semantics_bundler_test {
     /** `$`: the node it is read from. */
     semantics::Term self() {
         return { .kind = semantics::Term::SELF };
+    }
+
+    /** `^`: the parent of the node an ast expression is read from. */
+    semantics::AstTerm ast_parent() {
+        return { .kind = semantics::AstTerm::PARENT };
+    }
+
+    /** `^*`: every parent of the node an ast expression is read from. */
+    semantics::AstTerm ast_ancestor() {
+        return { .kind = semantics::AstTerm::ANCESTOR };
+    }
+
+    /** `$`: the node an ast expression is read from. */
+    semantics::AstTerm ast_self() {
+        return { .kind = semantics::AstTerm::SELF };
+    }
+
+    /** A prop of the node an ast expression read last. */
+    semantics::AstTerm ast_prop(const char* key) {
+        semantics::AstTerm out = {};
+        out.kind = semantics::AstTerm::PROP;
+        out.key = key;
+        return out;
     }
 
     qb_suite(semantics_bundler, "semantics > bundler", {
@@ -566,8 +645,7 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "Word* node = build_Word(*one, input);"))
-                qb_assert(holds(code, "node->parent = out;"))
+                qb_assert(holds(code, "Word* node = build_Word(*one, input, out);"))
                 qb_assert(holds(code, "out->word = node;"))
                 qb_assert(holds(code, "out->words.push_back(node);"))
                 qb_assert(holds(code, "out->entries[key_of({ one }, input)] = node;"))
@@ -601,12 +679,12 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "struct Shape;"))
-                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input) {"))
+                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input, Node* parent) {"))
                 qb_assert(holds(code, "// Shape -> Square"))
                 qb_assert(holds(code, "// Shape -> Circle"))
                 // the case reads the node the ruleset was handed
                 qb_assert(holds(code, "const CST::Node& cst_of_case = cst;"))
-                qb_assert(holds(code, "Node* node = build_Square(cst_of_case, input);"))
+                qb_assert(holds(code, "Node* node = build_Square(cst_of_case, input, parent);"))
                 qb_assert(holds(code, "if (node != nullptr) return node;"))
             })
 
@@ -631,7 +709,97 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "read = by_rule(read, \"circle\", 0);"))
                 qb_assert(holds(code, "for (const auto* target : read) {"))
                 qb_assert(holds(code, "Node* build_Circle(*target, input);") == false)
-                qb_assert(holds(code, "Node* node = build_Circle(*target, input);"))
+                qb_assert(holds(code, "Node* node = build_Circle(*target, input, parent);"))
+            })
+        })
+
+        qb_describe("Semantic rulesets", {
+
+            qb_test("a semantic ruleset builds the case whose ast expression holds", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.semantic_case_of("Cat", { schema.compares_rule({ ast_parent() }, "Document") });
+                schema.semantic_case_of("Dog", { schema.compares_rule({ ast_parent() }, "Cat") });
+                schema.ruleset("Shape", cases, true);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input, Node* parent) {"))
+                // the case is read when the ast expression of it holds for the node which
+                // called the ruleset, and the node it builds is handed that one
+                qb_assert(holds(code, "// Shape -> Cat"))
+                qb_assert(holds(code, "if (ast_expression(0, 1, parent, input)) {"))
+                qb_assert(holds(code, "if (ast_expression(1, 2, parent, input)) {"))
+                qb_assert(holds(code, "Node* node = build_Cat(cst, input, parent);"))
+                qb_assert(holds(code, "Node* node = build_Dog(cst, input, parent);"))
+                qb_assert(holds(code, "if (node != nullptr) return node;"))
+            })
+
+            qb_test("the ast expressions of a schema are the tables of the parser", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.semantic_case_of("Cat", {
+                    schema.compares_rule({ ast_ancestor(), ast_prop("kind") }, "Document"),
+                    schema.compares({ ast_self() }, semantics::AstCondition::TEXT, "cat", semantics::AstCondition::NEQ),
+                    schema.operator_of(semantics::AstCondition::AND)
+                });
+                schema.ruleset("Shape", cases, true);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "const semantics::AstTerm AST_TERMS[3] = {"))
+                qb_assert(holds(code, "{ .kind = semantics::AstTerm::ANCESTOR, .key = \"\" },"))
+                qb_assert(holds(code, "{ .kind = semantics::AstTerm::PROP, .key = \"kind\" },"))
+                qb_assert(holds(code, "{ .kind = semantics::AstTerm::SELF, .key = \"\" },"))
+
+                qb_assert(holds(code, "const semantics::AstCondition AST_CONDITIONS[3] = {"))
+                qb_assert(holds(code, "{ .kind = semantics::AstCondition::TEST, .op = semantics::AstCondition::EQ, .right = semantics::AstCondition::RULE, .value = \"Document\", .from = 0, .to = 2 },"))
+                qb_assert(holds(code, "{ .kind = semantics::AstCondition::TEST, .op = semantics::AstCondition::NEQ, .right = semantics::AstCondition::TEXT, .value = \"cat\", .from = 2, .to = 3 },"))
+                qb_assert(holds(code, "{ .kind = semantics::AstCondition::AND },"))
+
+                // the code which reads them is written once for the parser
+                qb_assert(holds(code, "bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input) {"))
+                qb_assert(holds(code, "void ast_step(const semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {"))
+            })
+
+            qb_test("a node says what a prop of it holds, which an ast path reads", {
+                Schema schema;
+                const uint32_t text = schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(text) });
+                schema.prop("word", { schema.node("Word", 0) });
+                const uint32_t word = schema.rule("Word", first);
+
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.semantic_case_of("Word", { schema.compares_rule({ ast_prop("word") }, "Word") });
+                schema.ruleset("Shape", cases, true);
+
+                const std::string code = written(schema, word);
+                // the base says what a prop holds, and every node says which of its props do
+                qb_assert(holds(code, "virtual const Node* ast_prop(const char*) const { return nullptr; }"))
+                qb_assert(holds(code, "virtual bool ast_text(const char*, const std::string&, std::string&) const { return false; }"))
+                qb_assert(holds(code, "const Node* ast_prop(const char* key) const override;"))
+                qb_assert(holds(code, "bool ast_text(const char* key, const std::string& input, std::string& out) const override;"))
+
+                qb_assert(holds(code, "inline const Node* Word::ast_prop(const char* key) const {"))
+                qb_assert(holds(code, "if (std::string(key) == \"word\") return this->word;"))
+                qb_assert(holds(code, "inline bool Word::ast_text(const char* key, const std::string& input, std::string& out) const {"))
+                qb_assert(holds(code, "if (std::string(key) == \"text\") {"))
+                qb_assert(holds(code, "if (this->text.kind != AST::Data::STRING) return false;"))
+                qb_assert(holds(code, "out = this->text.text(input);"))
+            })
+
+            qb_test("a schema of no semantic ruleset writes no ast expression", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.case_of("Cat");
+                schema.ruleset("Shape", cases);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "const semantics::AstCondition AST_CONDITIONS[] = {") == false)
+                qb_assert(holds(code, "bool ast_expression(") == false)
+                qb_assert(holds(code, "ast_prop(const char*) const") == false)
             })
         })
     })

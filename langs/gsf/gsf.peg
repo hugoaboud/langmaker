@@ -1,6 +1,6 @@
 // The syntax of GSF, written in PEG. A declaration is read a line at a time.
 
-grammar <- (ws / eol)* ((ruleset / rule) (ws / eol)*)*
+grammar <- (ws / eol)* ((ruleset / semantic_ruleset / rule) (ws / eol)*)*
 rule <- ast (ws / eol)* (prop (ws / eol)*)*
 ast <- (root / name) ws* ':' ws* comment? eol
 root <- '[' ws* name ws* ']'
@@ -8,6 +8,31 @@ ruleset <- name ws* '<' ws* comment? eol (ws / eol)* (case (ws / eol)*)* ws* '>'
 case <- name (ws* '(' ws* mapped ws* ')')? (ws* ':' ws* read)?
 mapped <- cst
 read <- cst
+
+// A ruleset which picks the case of a node by the ast of it, and not by its cst. A case
+// says the ast expression which picks it, and may map the node it builds with a selector.
+semantic_ruleset <- name ws* '{' ws* comment? eol (ws / eol)* (semantic_case (ws / eol)*)* ws* '}' ws* comment? eol
+semantic_case <- name (ws* '(' ws* mapped ws* ')')? ws* ':' ws* expression
+
+// An ast expression: comparisons combined by `and` and `or`, read from left to right, and
+// grouped by parentheses. No linebreak is read in one, so it ends with the line it is on.
+expression <- term (ws* term)*
+term <- group / conjunction / disjunction / comparison
+group <- '(' ws* expression ws* ')'
+conjunction <- 'and'
+disjunction <- 'or'
+comparison <- ast_path ws* equality ws* (ast_node / text)
+equality <- eq / neq
+eq <- '=='
+neq <- '!='
+ast_path <- ast_head (ws* '.' ws* ast_step)*
+ast_head <- any_parent / parent / self / ast_key
+ast_step <- self / ast_key
+any_parent <- '^*'
+ast_key <- name
+ast_node <- name
+text <- ['] [\t !-&(-~]* [']
+
 prop <- name (ws* list / ws* map)? ws* optional? ws* '=' ws* variant ws* comment? eol
 list <- '[' ws* ']'
 map <- '{' ws* selector? ws* '}'

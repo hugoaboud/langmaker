@@ -43,6 +43,8 @@ namespace langmaker::semantics {
         std::vector<Case> cases = {};
         std::vector<Ruleset> rulesets = {};
         std::vector<Shape> shapes = {};
+        std::vector<AstTerm> ast_terms = {};
+        std::vector<AstCondition> conditions = {};
         std::vector<const char*> names = {};
 
         /** The text of the terms and of the names, kept where a growing list cannot move it. */
@@ -162,6 +164,89 @@ namespace langmaker::semantics {
             const uint32_t from = (uint32_t) names.size();
             for (const auto& it : path) names.push_back(this->text_of(it));
             return from;
+        }
+
+        /** The text of a text of an ast expression, without the quotes it is written between. */
+        static std::string unquoted(const std::string& text) {
+            if (text.size() < 2) return "";
+            return text.substr(1, text.size() - 2);
+        }
+
+        /** A term of the path of an ast expression: the parent of a node, any parent of it,
+            the node itself, or a prop of it. */
+        AstTerm ast_term(const gsf::AstStep& step) {
+            AstTerm out = {};
+
+            switch (step.kind) {
+                case gsf::AstStep::Kind::ANY_PARENT: out.kind = AstTerm::ANCESTOR; return out;
+                case gsf::AstStep::Kind::PARENT: out.kind = AstTerm::PARENT; return out;
+                case gsf::AstStep::Kind::SELF: out.kind = AstTerm::SELF; return out;
+                case gsf::AstStep::Kind::KEY:
+                    out.kind = AstTerm::PROP;
+                    out.key = this->given(step.key) ? this->text_of(step.key) : "";
+                    return out;
+            }
+            return out;
+        }
+
+        /** A comparison of an ast expression: the path it reads, the operator of it, and the
+            rule or the text the path is compared to. */
+        AstCondition ast_test(const gsf::Test& test) {
+            AstCondition out = {};
+            out.kind = AstCondition::TEST;
+            out.op = test.op == gsf::Test::Op::NEQ ? AstCondition::NEQ : AstCondition::EQ;
+
+            // what the path is compared to: a rule of the ast, or a text between quotes
+            if (this->given(test.rule)) {
+                out.right = AstCondition::RULE;
+                out.value = this->text_of(test.rule);
+            }
+            else {
+                out.right = AstCondition::TEXT;
+                out.value = hold(this->unquoted(this->given(test.text) ? test.text.text(this->input) : std::string()));
+            }
+
+            out.from = (uint32_t) ast_terms.size();
+            for (const gsf::AstStep* one : test.steps) {
+                if (one == nullptr) continue;
+                ast_terms.push_back(this->ast_term(*one));
+            }
+            out.to = (uint32_t) ast_terms.size();
+            return out;
+        }
+
+        /**
+            The conditions of an ast expression, in the order they are read: a comparison is read
+            where it is written, and the operator after it once the comparisons around it are, so
+            a group is read where it stands.
+        */
+        void expression(const gsf::Expression& expression) {
+            // the operators written but not yet read: `and` and `or` hold the same precedence,
+            // so an operator reads the ones written before it, which is reading from the left
+            std::vector<AstCondition> operators = {};
+
+            for (const gsf::Item* one : expression.items) {
+                if (one == nullptr) continue;
+
+                switch (one->kind) {
+                    case gsf::Item::Kind::GROUP: if (one->group != nullptr) this->expression(*one->group); break;
+                    case gsf::Item::Kind::AND:
+                    case gsf::Item::Kind::OR: {
+                        while (!operators.empty()) {
+                            conditions.push_back(operators.back());
+                            operators.pop_back();
+                        }
+                        operators.push_back({ .kind = one->kind == gsf::Item::Kind::AND ? AstCondition::AND : AstCondition::OR });
+                        break;
+                    }
+                    case gsf::Item::Kind::TEST: if (one->test != nullptr) conditions.push_back(this->ast_test(*one->test)); break;
+                }
+            }
+
+            while (!operators.empty()) {
+                conditions.push_back(operators.back());
+                operators.pop_back();
+            }
         }
 
         /** The path of a reference, interned as one name: the rule it names, and the prop of
@@ -285,9 +370,20 @@ namespace langmaker::semantics {
                     item.from = this->selectors_of(*one->read);
                     item.to = (uint32_t) terms.size();
                 }
+
+                // a case of a semantic ruleset is picked by the ast expression it writes
+                item.expr_from = (uint32_t) conditions.size();
+                if (one->expression != nullptr) this->expression(*one->expression);
+                item.expr_to = (uint32_t) conditions.size();
+
                 cases.push_back(item);
             }
-            rulesets.push_back({ .name = this->text_of(ruleset.name), .from = from, .to = (uint32_t) cases.size() });
+            rulesets.push_back({
+                .name = this->text_of(ruleset.name),
+                .from = from,
+                .to = (uint32_t) cases.size(),
+                .semantic = this->flag_of(ruleset.is_semantic)
+            });
             return (uint32_t) rulesets.size() - 1;
         }
 
@@ -324,6 +420,10 @@ namespace langmaker::semantics {
                 .rulesets = rulesets.data(),
                 .shapes = shapes.data(),
                 .names = names.data(),
+                .ast_terms = ast_terms.data(),
+                .conditions = conditions.data(),
+                .ast_term_count = (uint32_t) ast_terms.size(),
+                .condition_count = (uint32_t) conditions.size(),
                 .rule_count = (uint32_t) rules.size(),
                 .ruleset_count = (uint32_t) rulesets.size(),
                 .root = at == 0xFFFFFFFF ? nullptr : rules.data() + at

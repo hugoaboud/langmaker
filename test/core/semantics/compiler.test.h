@@ -239,6 +239,77 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    // The ast expressions of a case of a semantic ruleset
+
+    /** A term of the path of an ast expression. */
+    inline gsf::AstStep* ast_step(const gsf::AstStep::Kind kind, const std::string& key = "") {
+        gsf::AstStep* out = kept(new gsf::AstStep());
+        out->kind = kind;
+        if (!key.empty()) out->key = text(key);
+        return out;
+    }
+
+    /** A comparison of an ast expression: what its path reads, and what it is compared to. */
+    inline gsf::Test* test_of(
+        const gsf::Test::Op op,
+        const std::vector<gsf::AstStep*>& steps,
+        const std::string& rule = "",
+        const std::string& held_text = ""
+    ) {
+        gsf::Test* out = kept(new gsf::Test());
+        out->op = op;
+        out->steps = steps;
+        // a comparison of no rule is one of a text, which is written between quotes
+        if (rule.empty()) out->text = text(held_text);
+        else out->rule = text(rule);
+        return out;
+    }
+
+    /** A comparison of a path to a rule of the ast. */
+    inline gsf::Test* test_of(const std::vector<gsf::AstStep*>& steps, const std::string& rule) {
+        return test_of(gsf::Test::Op::EQ, steps, rule);
+    }
+
+    /** A term of an ast expression: a comparison, an operator, or a group of them. */
+    inline gsf::Item* item_of(const gsf::Test* test) {
+        gsf::Item* out = kept(new gsf::Item());
+        out->kind = gsf::Item::Kind::TEST;
+        out->test = const_cast<gsf::Test*>(test);
+        return out;
+    }
+
+    inline gsf::Item* item_of(const gsf::Expression* group) {
+        gsf::Item* out = kept(new gsf::Item());
+        out->kind = gsf::Item::Kind::GROUP;
+        out->group = const_cast<gsf::Expression*>(group);
+        return out;
+    }
+
+    inline gsf::Item* item_of(const gsf::Item::Kind kind) {
+        gsf::Item* out = kept(new gsf::Item());
+        out->kind = kind;
+        return out;
+    }
+
+    inline gsf::Expression* expression_of(const std::vector<gsf::Item*>& items) {
+        gsf::Expression* out = kept(new gsf::Expression());
+        out->items = items;
+        return out;
+    }
+
+    /** A case of a semantic ruleset: the rule it builds, and the expression which picks it. */
+    inline gsf::Case* semantic_case_of(const std::string& name, const gsf::Expression* expression, const gsf::Cst* mapped = nullptr) {
+        gsf::Case* out = case_of(name, mapped, nullptr);
+        out->expression = const_cast<gsf::Expression*>(expression);
+        return out;
+    }
+
+    inline gsf::Ruleset* semantic_ruleset_of(const std::string& name, const std::vector<gsf::Case*>& cases) {
+        gsf::Ruleset* out = ruleset_of(name, cases);
+        out->is_semantic = flag(true);
+        return out;
+    }
+
     inline gsf::Grammar grammar_of(const std::vector<gsf::Rule*>& rules, const std::vector<gsf::Ruleset*>& rulesets = {}) {
         gsf::Grammar out = {};
         out.rules = rules;
@@ -621,6 +692,173 @@ qb_suite(semantics_compiler, "semantics > compiler", {
             qb_assert(std::string(second.name) == "Circle")
             qb_assert(second.cst_to - second.cst_from == 1)
             qb_assert(std::string(grammar.terms[second.cst_from].rule) == "inner")
+        })
+    })
+
+    qb_describe("Semantic rulesets", {
+
+        qb_test("a ruleset of ast expressions", {
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Identifier", on(sel({ step("id") }))) }))
+                    }, true),
+                    rule_of("CatIdentifier", {}),
+                    rule_of("DogIdentifier", {})
+                },
+                {
+                    semantic_ruleset_of("Identifier", {
+                        semantic_case_of("CatIdentifier", expression_of({
+                            item_of(test_of({ ast_step(gsf::AstStep::Kind::PARENT) }, "Cat"))
+                        })),
+                        semantic_case_of("DogIdentifier", expression_of({
+                            item_of(test_of({ ast_step(gsf::AstStep::Kind::PARENT) }, "Dog"))
+                        }))
+                    })
+                }
+            );
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            const semantics::Ruleset* ruleset = grammar.find_ruleset("Identifier");
+            qb_assert(ruleset != nullptr)
+            // a semantic ruleset picks the case of a node by the ast of it, and not by its cst
+            qb_assert(ruleset->semantic == true)
+            qb_assert(ruleset->to - ruleset->from == 2)
+
+            // every case holds the conditions which pick it, in the order they are read
+            const semantics::Case& first = grammar.cases[ruleset->from];
+            qb_assert(std::string(first.name) == "CatIdentifier")
+            qb_assert(first.expr_to - first.expr_from == 1)
+
+            const semantics::AstCondition& condition = grammar.conditions[first.expr_from];
+            qb_assert(condition.kind == semantics::AstCondition::TEST)
+            qb_assert(condition.op == semantics::AstCondition::EQ)
+            // the value a path is compared to is a rule of the ast
+            qb_assert(condition.right == semantics::AstCondition::RULE)
+            qb_assert(std::string(condition.value) == "Cat")
+
+            // `^` is the first term of the path of the comparison
+            qb_assert(condition.to - condition.from == 1)
+            qb_assert(grammar.ast_terms[condition.from].kind == semantics::AstTerm::PARENT)
+            qb_assert(grammar.ast_term_count == 2)
+            qb_assert(grammar.condition_count == 2)
+        })
+
+        qb_test("a path of an ast expression", {
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Identifier", on(sel({ step("id") }))) }))
+                    }, true),
+                    rule_of("CatIdentifier", {})
+                },
+                {
+                    semantic_ruleset_of("Identifier", {
+                        semantic_case_of("CatIdentifier", expression_of({
+                            item_of(test_of(gsf::Test::Op::NEQ, {
+                                ast_step(gsf::AstStep::Kind::PARENT),
+                                ast_step(gsf::AstStep::Kind::KEY, "kind"),
+                                ast_step(gsf::AstStep::Kind::SELF)
+                            }, "", "'cat'"))
+                        }))
+                    })
+                }
+            );
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            const semantics::Ruleset* ruleset = grammar.find_ruleset("Identifier");
+            qb_assert(ruleset != nullptr)
+            const semantics::AstCondition& condition = grammar.conditions[grammar.cases[ruleset->from].expr_from];
+
+            qb_assert(condition.op == semantics::AstCondition::NEQ)
+            // a text is compared to the value a prop holds, and is held without its quotes
+            qb_assert(condition.right == semantics::AstCondition::TEXT)
+            qb_assert(std::string(condition.value) == "cat")
+
+            // the terms of the path, in the order they are written
+            qb_assert(condition.to - condition.from == 3)
+            qb_assert(grammar.ast_terms[condition.from].kind == semantics::AstTerm::PARENT)
+            qb_assert(grammar.ast_terms[condition.from + 1].kind == semantics::AstTerm::PROP)
+            qb_assert(std::string(grammar.ast_terms[condition.from + 1].key) == "kind")
+            qb_assert(grammar.ast_terms[condition.from + 2].kind == semantics::AstTerm::SELF)
+        })
+
+        qb_test("the terms of an ast expression are read in the order they are written", {
+            const gsf::Expression* group = expression_of({
+                item_of(test_of({ ast_step(gsf::AstStep::Kind::SELF) }, "Animal")),
+                item_of(gsf::Item::Kind::AND),
+                item_of(test_of({ ast_step(gsf::AstStep::Kind::PARENT) }, "Zoo"))
+            });
+
+            // `(a and b) or c`: the group is read where it stands, and the operator after it
+            // holds the two of them
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Identifier", on(sel({ step("id") }))) }))
+                    }, true),
+                    rule_of("CatIdentifier", {})
+                },
+                {
+                    semantic_ruleset_of("Identifier", {
+                        semantic_case_of("CatIdentifier", expression_of({
+                            item_of(group),
+                            item_of(gsf::Item::Kind::AND),
+                            item_of(test_of({ ast_step(gsf::AstStep::Kind::ANY_PARENT) }, "Document"))
+                        }))
+                    })
+                }
+            );
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            const semantics::Ruleset* ruleset = grammar.find_ruleset("Identifier");
+            qb_assert(ruleset != nullptr)
+            const semantics::Case& held = grammar.cases[ruleset->from];
+
+            // `($ == Animal and ^ == Zoo) and ^* == Document`, as the five conditions it is:
+            // the group is read where it stands, and the operator after it holds its two
+            qb_assert(held.expr_to - held.expr_from == 5)
+            qb_assert(grammar.conditions[held.expr_from].kind == semantics::AstCondition::TEST)
+            qb_assert(grammar.conditions[held.expr_from + 1].kind == semantics::AstCondition::TEST)
+            qb_assert(grammar.conditions[held.expr_from + 2].kind == semantics::AstCondition::AND)
+            qb_assert(grammar.conditions[held.expr_from + 3].kind == semantics::AstCondition::TEST)
+            qb_assert(grammar.conditions[held.expr_from + 4].kind == semantics::AstCondition::AND)
+
+            // `^*` is the first term of the last comparison of it
+            const semantics::AstCondition& last = grammar.conditions[held.expr_from + 3];
+            qb_assert(std::string(last.value) == "Document")
+            qb_assert(grammar.ast_terms[last.from].kind == semantics::AstTerm::ANCESTOR)
+        })
+
+        qb_test("a ruleset which is no semantic one holds no expression", {
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Shape", on(sel({ step("shape") }))) }))
+                    }, true),
+                    rule_of("Square", {})
+                },
+                {
+                    ruleset_of("Shape", {
+                        case_of("Square", nullptr, on(sel({ step("square") })))
+                    })
+                }
+            );
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            const semantics::Ruleset* ruleset = grammar.find_ruleset("Shape");
+            qb_assert(ruleset != nullptr)
+            qb_assert(ruleset->semantic == false)
+            qb_assert(grammar.cases[ruleset->from].expr_to == grammar.cases[ruleset->from].expr_from)
+            qb_assert(grammar.condition_count == 0)
         })
     })
 
