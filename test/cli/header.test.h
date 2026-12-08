@@ -598,6 +598,36 @@ Item:
             }
         })
 
+        qb_test("a path-only expression and a reference are read the same by both parsers", {
+            const std::string peg = R"PEG(grammar <- item+
+item <- [a-z]
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  items[] = #Item(item)
+
+Item:
+  text = text_of()
+  kind = #Kind()
+  ref? = ref<$ == Item>(0)
+
+Kind{
+  HasText: text
+  Fallback: $ == Item
+}
+
+HasText:
+Fallback:
+)GSF";
+
+            const Asts read = asts("path-ref", peg, gsf, "ab");
+            qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)
+            qb_assert_or(read.generated.code == 0, std::cout << read.generated.err;)
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                qb_assert(says(out, "\"kind\":\"HasText\""))
+                qb_assert(says(out, "\"target\":\"$ == Item\""))
+            }
+        })
+
         qb_test("a semantic ruleset picks the same case in both parsers", {
             const Asts read = asts("semantic-ruleset", SEMANTIC_PEG, SEMANTIC_GSF, "bird\nkitten\ncat\ndog\n");
             qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)

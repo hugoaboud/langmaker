@@ -133,12 +133,6 @@ namespace semantics_compiler_test {
         return out;
     }
 
-    inline gsf::Path* path(const std::vector<std::string>& names) {
-        gsf::Path* out = kept(new gsf::Path());
-        for (const auto& it : names) out->names.push_back(text(it));
-        return out;
-    }
-
     // The transforms of a variant
 
     inline gsf::Transform* text_of(const gsf::Selector* selector) {
@@ -181,14 +175,6 @@ namespace semantics_compiler_test {
         out->kind = gsf::Transform::Kind::NODE;
         out->rule = text(rule);
         out->cst = const_cast<gsf::Cst*>(cst);
-        return out;
-    }
-
-    inline gsf::Transform* ref(const std::vector<std::string>& names, const gsf::Selector* selector) {
-        gsf::Transform* out = kept(new gsf::Transform());
-        out->kind = gsf::Transform::Kind::REFERENCE;
-        out->path = path(names);
-        out->cst = on(selector);
         return out;
     }
 
@@ -249,6 +235,13 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    /** A path of an ast expression, which a term of it holds when it has no comparison. */
+    inline gsf::AstPath* ast_path_of(const std::vector<gsf::AstStep*>& steps) {
+        gsf::AstPath* out = kept(new gsf::AstPath());
+        out->steps = steps;
+        return out;
+    }
+
     /** A comparison of an ast expression: what its path reads, and what it is compared to. */
     inline gsf::Test* test_of(
         const gsf::Test::Op op,
@@ -285,6 +278,13 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    inline gsf::Item* item_of(const gsf::AstPath* path) {
+        gsf::Item* out = kept(new gsf::Item());
+        out->kind = gsf::Item::Kind::PATH;
+        out->path = const_cast<gsf::AstPath*>(path);
+        return out;
+    }
+
     inline gsf::Item* item_of(const gsf::Item::Kind kind) {
         gsf::Item* out = kept(new gsf::Item());
         out->kind = kind;
@@ -294,6 +294,15 @@ namespace semantics_compiler_test {
     inline gsf::Expression* expression_of(const std::vector<gsf::Item*>& items) {
         gsf::Expression* out = kept(new gsf::Expression());
         out->items = items;
+        return out;
+    }
+
+    /** A reference: the ast expression which resolves it, and the cst it reads. */
+    inline gsf::Transform* ref(const gsf::Expression* expression, const gsf::Selector* selector) {
+        gsf::Transform* out = kept(new gsf::Transform());
+        out->kind = gsf::Transform::Kind::REFERENCE;
+        out->expression = const_cast<gsf::Expression*>(expression);
+        out->cst = on(selector);
         return out;
     }
 
@@ -486,8 +495,16 @@ qb_suite(semantics_compiler, "semantics > compiler", {
         })
 
         qb_test("a reference transform", {
+            const uint32_t from = (uint32_t) semantics_compiler_test::source().size();
+            semantics_compiler_test::source() += "^* == Word";
+            gsf::Expression* expression = expression_of({
+                item_of(test_of({ ast_step(gsf::AstStep::Kind::ANY_PARENT) }, "Word"))
+            });
+            expression->start = from;
+            expression->end = from + 10;
+
             const gsf::Grammar gsf = grammar_of({ rule_of("Root", {
-                prop_of("first", variant({ ref({ "Word", "text" }, sel({ at(1) })) }))
+                prop_of("first", variant({ ref(expression, sel({ at(1) })) }))
             }, true) });
 
             const Compiled compiled(gsf);
@@ -496,10 +513,13 @@ qb_suite(semantics_compiler, "semantics > compiler", {
             PROP_OF(grammar, grammar.root, "first")
             TRANSFORM_OF(prop, 0)
             TRANSFORM_IS(transform, REF)
-            // the path of the reference is interned as one name: the rule it names, and the
-            // prop of that rule a name of a node is read of
+            // the expression of the reference is the one it is resolved by, and its text is
+            // what a reader of the ast is told the reference names
             qb_assert(transform.name_to - transform.name_from == 1)
-            qb_assert(std::string(grammar.names[transform.name_from]) == "Word.text")
+            qb_assert(std::string(grammar.names[transform.name_from]) == "^* == Word")
+            qb_assert(transform.expr_to - transform.expr_from == 1)
+            qb_assert(grammar.conditions[transform.expr_from].kind == semantics::AstCondition::TEST)
+            qb_assert(grammar.ast_terms[grammar.conditions[transform.expr_from].from].kind == semantics::AstTerm::ANCESTOR)
         })
 
         qb_test("a prop read by the first of its transforms", {
@@ -785,6 +805,43 @@ qb_suite(semantics_compiler, "semantics > compiler", {
             qb_assert(grammar.ast_terms[condition.from + 1].kind == semantics::AstTerm::PROP)
             qb_assert(std::string(grammar.ast_terms[condition.from + 1].key) == "kind")
             qb_assert(grammar.ast_terms[condition.from + 2].kind == semantics::AstTerm::SELF)
+        })
+
+        qb_test("an ast expression which is only a path", {
+            const gsf::Grammar gsf = grammar_of(
+                {
+                    rule_of("Root", {
+                        prop_of("node", variant({ node_of("Identifier", on(sel({ step("id") }))) }))
+                    }, true),
+                    rule_of("CatIdentifier", {})
+                },
+                {
+                    semantic_ruleset_of("Identifier", {
+                        semantic_case_of("CatIdentifier", expression_of({
+                            item_of(ast_path_of({
+                                ast_step(gsf::AstStep::Kind::KEY, "node"),
+                                ast_step(gsf::AstStep::Kind::PARENT),
+                                ast_step(gsf::AstStep::Kind::KEY, "name")
+                            }))
+                        }))
+                    })
+                }
+            );
+
+            const Compiled compiled(gsf);
+            const semantics::Grammar& grammar = compiled;
+
+            const semantics::Ruleset* ruleset = grammar.find_ruleset("Identifier");
+            qb_assert(ruleset != nullptr)
+            const semantics::AstCondition& condition = grammar.conditions[grammar.cases[ruleset->from].expr_from];
+
+            qb_assert(condition.kind == semantics::AstCondition::EXISTS)
+            qb_assert(condition.to - condition.from == 3)
+            qb_assert(grammar.ast_terms[condition.from].kind == semantics::AstTerm::PROP)
+            qb_assert(std::string(grammar.ast_terms[condition.from].key) == "node")
+            qb_assert(grammar.ast_terms[condition.from + 1].kind == semantics::AstTerm::PARENT)
+            qb_assert(grammar.ast_terms[condition.from + 2].kind == semantics::AstTerm::PROP)
+            qb_assert(std::string(grammar.ast_terms[condition.from + 2].key) == "name")
         })
 
         qb_test("the terms of an ast expression are read in the order they are written", {

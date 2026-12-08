@@ -43,7 +43,7 @@ namespace langmaker {
                 { "OK", "OK", 0 },
                 { "AST_MISSING_PROP", "{0}.{1}: no value reads it", 2 },
                 { "AST_REQUIRED_PROPS", "{0}: required props did not resolve", 1 },
-                { "AST_UNRESOLVED_REF", "Unresolved reference '{0}', no {1} is named that", 2 },
+                { "AST_UNRESOLVED_REF", "Unresolved reference '{0}', no node matches '{1}'", 2 },
             };
 
             ERROR_FORMAT()

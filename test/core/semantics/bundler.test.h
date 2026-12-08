@@ -113,15 +113,18 @@ namespace semantics_bundler_test {
             return out;
         }
 
-        /** A reference: the path it names, and the text it is written with. */
-        semantics::Transform ref(const std::vector<std::string>& path, const uint32_t from) {
+        /** A reference: the ast expression it names, and the cst it reads the text of. */
+        semantics::Transform ref(const std::string& expression, const uint32_t from, const std::vector<semantics::AstCondition>& list = {}) {
             semantics::Transform out = {};
             out.kind = semantics::Transform::REF;
             out.name_from = (uint32_t) this->names.size();
-            for (const auto& it : path) this->names.push_back(this->hold(it));
+            this->names.push_back(this->hold(expression));
             out.name_to = (uint32_t) this->names.size();
             out.from = from;
             out.to = (uint32_t) this->terms.size();
+            out.expr_from = (uint32_t) this->conditions.size();
+            for (const auto& it : list) this->conditions.push_back(it);
+            out.expr_to = (uint32_t) this->conditions.size();
             return out;
         }
 
@@ -226,6 +229,15 @@ namespace semantics_bundler_test {
         /** A comparison of a path to a rule of the ast. */
         semantics::AstCondition compares_rule(const std::vector<semantics::AstTerm>& path, const std::string& rule) {
             return this->compares(path, semantics::AstCondition::RULE, rule);
+        }
+
+        /** A path with no comparison, which holds when it reads anything. */
+        semantics::AstCondition path_exists(const std::vector<semantics::AstTerm>& path) {
+            semantics::AstCondition out = {};
+            out.kind = semantics::AstCondition::EXISTS;
+            out.from = this->ast_path(path);
+            out.to = (uint32_t) this->ast_terms.size();
+            return out;
         }
 
         /** The operator of two comparisons. */
@@ -779,6 +791,31 @@ namespace semantics_bundler_test {
                 // the code which reads them is written once for the parser
                 qb_assert(holds(code, "bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input) {"))
                 qb_assert(holds(code, "void ast_step(const semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {"))
+            })
+
+            qb_test("a path of an ast expression is generated as an exists condition", {
+                Schema schema;
+                const uint32_t root = schema.rule("Document", 0);
+                const uint32_t cases = (uint32_t) schema.cases.size();
+                schema.semantic_case_of("Cat", { schema.path_exists({ ast_self() }) });
+                schema.ruleset("Shape", cases, true);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "{ .kind = semantics::AstCondition::EXISTS, .from = 0, .to = 1 },"))
+                qb_assert(holds(code, "if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();"))
+            })
+
+            qb_test("a reference is checked by the ast expression of it", {
+                Schema schema;
+                const uint32_t from = (uint32_t) schema.terms.size();
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("buddy", { schema.ref("$ == Document", from, { schema.compares_rule({ ast_self() }, "Document") }) });
+                const uint32_t root = schema.rule("Document", first);
+
+                const std::string code = written(schema, root);
+                qb_assert(holds(code, "const bool resolved_0 = ast_expression(0, 1, this, checker.input);"))
+                qb_assert(holds(code, "checker.reference(this->buddy, resolved_0);"))
             })
 
             qb_test("a node says what a prop of it holds, which an ast path reads", {

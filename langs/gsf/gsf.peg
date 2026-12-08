@@ -15,9 +15,10 @@ semantic_ruleset <- name ws* '{' ws* comment? eol (ws / eol)* (semantic_case (ws
 semantic_case <- name (ws* '(' ws* mapped ws* ')')? ws* ':' ws* expression
 
 // An ast expression: comparisons combined by `and` and `or`, read from left to right, and
-// grouped by parentheses. No linebreak is read in one, so it ends with the line it is on.
+// grouped by parentheses. A term can be only a path, which holds when it reads anything.
+// No linebreak is read in one, so it ends with the line it is on.
 expression <- term (ws* term)*
-term <- group / conjunction / disjunction / comparison
+term <- group / conjunction / disjunction / comparison / ast_path
 group <- '(' ws* expression ws* ')'
 conjunction <- 'and'
 disjunction <- 'or'
@@ -27,7 +28,7 @@ eq <- '=='
 neq <- '!='
 ast_path <- ast_head (ws* '.' ws* ast_step)*
 ast_head <- any_parent / parent / self / ast_key
-ast_step <- self / ast_key
+ast_step <- any_parent / parent / self / ast_key
 any_parent <- '^*'
 ast_key <- name
 ast_node <- name
@@ -46,8 +47,8 @@ value_of <- 'value_of'
 exists <- 'exists'
 enum <- 'enum'
 node <- '#' ws* name
-reference <- 'ref' ws* '<' ws* path ws* '>'
-path <- name (ws* '.' ws* name)*
+// A reference names an ast expression, evaluated from the node of the rule it is written in.
+reference <- 'ref' ws* '<' ws* expression ws* '>'
 cst <- shaper / selector (ws* '/' ws* selector)*
 shaper <- '{' (ws / eol)* (entry (ws / eol)*)* '}'
 entry <- name ws* ':' ws* cst

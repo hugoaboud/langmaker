@@ -80,6 +80,16 @@ qb_suite(cli_parse, "cli > parse", {
             qb_assert(says(run.out, "\"buddy\":{\"kind\":\"ref\",\"start\":0,\"end\":3,\"text\":\"cat\",\"target\":\"Animal.type\"}"))
         })
 
+        qb_test("a reference is resolved by the ast expression it writes", {
+            const std::string gsf = written("ref-expression-parse.gsf",
+                "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of()\n  buddy? = ref<$ == Animal>(0)\n");
+
+            const Run run = checked(command() + " parse " + quote(example("zoo.peg")) + " " + quote(gsf) + " --json catdog");
+
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"buddy\":{\"kind\":\"ref\",\"start\":0,\"end\":3,\"text\":\"cat\",\"target\":\"$ == Animal\"}"))
+        })
+
         qb_test("a reference which names no node of the ast is an error", {
             const std::string gsf = written("unresolved-parse.gsf",
                 "[Zoo]:\n  animals[] = #Animal(animal)\nAnimal:\n  type = text_of()\n  buddy? = ref<Animal.unknown>()\n");
@@ -90,7 +100,7 @@ qb_suite(cli_parse, "cli > parse", {
             // the ast of the text is said as far as it was read, and what the checks of it
             // said of it is said as well
             qb_assert(says(run.out, "animals: 2 nodes"))
-            qb_assert(says(run.err, "Unresolved reference 'cat', no Animal.unknown is named that"))
+            qb_assert(says(run.err, "Unresolved reference 'cat', no node matches 'Animal.unknown'"))
         })
 
         qb_test("a selector reads the first of its alternatives which matches", {

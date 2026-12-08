@@ -344,7 +344,7 @@ namespace langmaker::semantics {
 
             for (uint32_t at = from; at < to; at++) {
                 const AstCondition& condition = grammar.conditions[at];
-                if (condition.kind == AstCondition::TEST) {
+                if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
                     held.push_back(this->test(condition, caller));
                     continue;
                 }
@@ -371,6 +371,9 @@ namespace langmaker::semantics {
                 for (const auto& it : path) this->step(grammar.ast_terms[at], it, next);
                 path.swap(next);
             }
+
+            // a path of an expression which has no comparison holds when it reads anything
+            if (condition.kind == AstCondition::EXISTS) return !path.empty();
 
             // `==` holds when something the path read is the rule, or the text, of it, and
             // `!=` holds when nothing is

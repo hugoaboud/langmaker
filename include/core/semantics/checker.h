@@ -3,6 +3,7 @@
 #include "tree.h"
 
 #include "schema.h"
+#include "parser.h"
 #ifdef RUNTIME_MODE
     #include "core/syntax/tree.h"
 #endif
@@ -47,14 +48,14 @@ namespace langmaker::semantics {
             says its own text with no prop, which is the key of nothing. */
         std::map<std::string, std::map<std::string, std::set<std::string>>> names = {};
 
-        /** A reference of the ast: the text it is written with, and the path of what it names. */
+        /** A reference of the ast: the text it is written with, and the expression it names. */
         struct Reference {
-            /** The rule of the node it names. */
-            std::string kind = {};
-            /** The prop of that rule its name is read of, when the gsf names one. */
-            std::string key = {};
+            /** The ast expression it is resolved by. */
+            std::string expression = {};
             /** The text it is written with. */
             std::string name = {};
+            /** Whether the expression read a node of the ast. */
+            bool resolved = false;
             uint32_t start = 0;
             uint32_t end = 0;
         };
@@ -70,22 +71,37 @@ namespace langmaker::semantics {
         // The checks, one method to each of them
 
         /**
-            The references of the ast which name no node of it: a name which is written, and
-            never declared, which is what the semantics of a language cannot read. A reference
-            is resolved by a node of the rule it names which holds the text of it in the prop
-            of the path, or, when the path names no prop, in a prop a node is named by.
+            The references of the ast whose expression reads no node: a name which is written,
+            and never declared, which is what the semantics of a language cannot read.
         */
         void unresolved_references() {
             for (const auto& one : this->references) {
-                if (this->resolved(one)) continue;
+                if (one.resolved || this->legacy_resolved(one.expression, one.name)) continue;
 
                 this->errors.push_back({
                     .code = err::AST::UNRESOLVED_REF,
-                    .refs = { one.name, one.key.empty() ? one.kind : one.kind + "." + one.key },
+                    .refs = { one.name, one.expression },
                     .start = one.start,
                     .end = one.end
                 });
             }
+        }
+
+        /** Whether a reference written as the path of a rule and a prop, as they were before
+            ast expressions, names a node: a path of names which is no expression is read so. */
+        bool legacy_resolved(const std::string& expression, const std::string& name) const {
+            if (expression.empty() || expression.find_first_of(" \t\r\n()=!*^$'\"") != std::string::npos) return false;
+            const size_t dot = expression.find('.');
+            const std::string kind = dot == std::string::npos ? expression : expression.substr(0, dot);
+            const std::string key = dot == std::string::npos ? std::string() : expression.substr(dot + 1);
+
+            const auto found = this->names.find(kind);
+            if (found == this->names.end()) return false;
+            if (!key.empty()) {
+                const auto prop = found->second.find(key);
+                return prop != found->second.end() && prop->second.count(name) > 0;
+            }
+            return false;
         }
 
         // What a traversal of an ast says to the checks
@@ -105,14 +121,11 @@ namespace langmaker::semantics {
         }
 
         /** A reference of the ast, which is the value a `ref<>` transform read. */
-        void reference(const AST::Data& data) {
-            const std::string path = data.path();
-            const size_t dot = path.find('.');
-
+        void reference(const AST::Data& data, const bool resolved) {
             this->references.push_back({
-                .kind = dot == std::string::npos ? path : path.substr(0, dot),
-                .key = dot == std::string::npos ? std::string() : path.substr(dot + 1),
+                .expression = data.path(),
                 .name = trimmed(this->text_of(data.start, data.end)),
+                .resolved = resolved,
                 .start = data.start,
                 .end = data.end
             });
@@ -124,26 +137,6 @@ namespace langmaker::semantics {
             this->reset();
             ast.check(*this);
             return this->checked();
-        }
-
-        /** Whether a reference names a node of the ast. */
-        bool resolved(const Reference& reference) const {
-            const auto kind = this->names.find(reference.kind);
-            if (kind == this->names.end()) return false;
-
-            // the path of a reference names the prop of a node its name is read of
-            if (!reference.key.empty()) {
-                const auto prop = kind->second.find(reference.key);
-                return prop != kind->second.end() && prop->second.count(reference.name) > 0;
-            }
-
-            // a path of one name names a node by what a reader of a tree knows it as: a prop
-            // it is named by, or its own text
-            for (const char* key : { "", "name", "key", "id" }) {
-                const auto prop = kind->second.find(key);
-                if (prop != kind->second.end() && prop->second.count(reference.name) > 0) return true;
-            }
-            return false;
         }
 
         /** The checks of what a traversal said of an ast, which is read once it is walked. */
@@ -182,6 +175,12 @@ namespace langmaker::semantics {
 
                 // a prop holds the nodes a transform of it built, or the values it read
                 const Transform* transform = prop.to > prop.from ? &grammar.transforms[prop.from] : nullptr;
+                if (transform != nullptr && transform->kind == Transform::REF) {
+                    Parser reader(grammar, this->input);
+                    const bool resolved = reader.evaluate(transform->expr_from, transform->expr_to, &node);
+                    this->references_prop(prop.key, found->second, resolved);
+                    continue;
+                }
                 const bool nodes = transform != nullptr && transform->kind == Transform::RULE;
                 this->visit_prop(rule.name, prop.key, found->second, nodes, grammar);
             }
@@ -215,13 +214,34 @@ namespace langmaker::semantics {
             }
         }
 
-        /** What a value a prop of a node holds says of it. */
-        void value_of(const char* kind, const char* key, const AST::Data& data) {
-            // a reference says what it names, and a text says a name of the node it is held by
-            if (data.kind == AST::Data::REF) {
-                this->reference(data);
+        /** The references a prop of a node holds, which the ast expression of them resolved. */
+        void references_prop(const char* key, const AST::Prop& prop, const bool resolved) {
+            if (prop.kind == AST::Prop::DATA) {
+                this->reference(prop.value.data, resolved);
                 return;
             }
+
+            if (prop.kind == AST::Prop::NODE) {
+                if (prop.value.node != nullptr) this->references_prop(key, prop.value.node->props.at(key), resolved);
+                return;
+            }
+
+            if (prop.kind == AST::Prop::VECTOR) {
+                for (const auto& it : prop.value.vector) {
+                    const auto found = it.props.find(key);
+                    if (found != it.props.end()) this->references_prop(key, found->second, resolved);
+                }
+                return;
+            }
+
+            for (const auto& it : prop.value.map) {
+                const auto found = it.second.props.find(key);
+                if (found != it.second.props.end()) this->references_prop(key, found->second, resolved);
+            }
+        }
+
+        /** What a value a prop of a node holds says of it. */
+        void value_of(const char* kind, const char* key, const AST::Data& data) {
             if (data.kind != AST::Data::STRING) return;
 
             this->named(kind, key, this->text_of(data.start, data.end));

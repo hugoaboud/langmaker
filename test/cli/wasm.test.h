@@ -71,7 +71,7 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(run.out, "\"ok\":true"))
             qb_assert(says(run.out, "\"animals\":["))
             qb_assert(says(run.out, "\"code\":\"AST_UNRESOLVED_REF\""))
-            qb_assert(says(run.out, "no Animal.unknown is named that"))
+            qb_assert(says(run.out, "no node matches 'Animal.unknown'"))
         })
 
         qb_test("the module reads the first alternative of a selector which matches", {

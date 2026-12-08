@@ -215,6 +215,33 @@ namespace langmaker::semantics {
             return out;
         }
 
+        /** The path of an ast expression, which is true when it reads anything at all. */
+        AstCondition ast_path(const gsf::AstPath& path) {
+            AstCondition out = {};
+            out.kind = AstCondition::EXISTS;
+
+            out.from = (uint32_t) ast_terms.size();
+            for (const gsf::AstStep* one : path.steps) {
+                if (one == nullptr) continue;
+                ast_terms.push_back(this->ast_term(*one));
+            }
+            out.to = (uint32_t) ast_terms.size();
+            return out;
+        }
+
+        /** The text of an ast expression, as a reader of a reference is told what it names. */
+        const char* ast_text(const gsf::Expression& expression) {
+            const uint32_t from = expression.start;
+            const uint32_t to = expression.end < this->input.size() ? expression.end : (uint32_t) this->input.size();
+            if (to <= from) return this->hold("");
+
+            std::string text = this->input.substr(from, to - from);
+            const size_t first = text.find_first_not_of(" \t\r\n");
+            if (first == std::string::npos) return this->hold("");
+            const size_t last = text.find_last_not_of(" \t\r\n");
+            return this->hold(text.substr(first, last - first + 1));
+        }
+
         /**
             The conditions of an ast expression, in the order they are read: a comparison is read
             where it is written, and the operator after it once the comparisons around it are, so
@@ -240,6 +267,7 @@ namespace langmaker::semantics {
                         break;
                     }
                     case gsf::Item::Kind::TEST: if (one->test != nullptr) conditions.push_back(this->ast_test(*one->test)); break;
+                    case gsf::Item::Kind::PATH: if (one->path != nullptr) conditions.push_back(this->ast_path(*one->path)); break;
                 }
             }
 
@@ -247,22 +275,6 @@ namespace langmaker::semantics {
                 conditions.push_back(operators.back());
                 operators.pop_back();
             }
-        }
-
-        /** The path of a reference, interned as one name: the rule it names, and the prop of
-            that rule a name of a node is read of, written `Type.prop`. */
-        uint32_t path_of(const std::vector<AST::Data>& path) {
-            std::string held = {};
-
-            for (const auto& it : path) {
-                const std::string name = this->text_of(it);
-                if (name.empty()) continue;
-                held += (held.empty() ? "" : ".") + name;
-            }
-
-            const uint32_t at = (uint32_t) names.size();
-            names.push_back(this->hold(held));
-            return at;
         }
 
         Transform transform(const gsf::Transform& transform) {
@@ -305,11 +317,18 @@ namespace langmaker::semantics {
                     return out;
                 }
                 case gsf::Transform::Kind::REFERENCE: {
-                    // the path of the reference, as one name: the rule it names, and the prop
-                    // of that rule a name of a node is read of, which an ast says of it
+                    // the ast expression a reference is resolved by, which starts on the node
+                    // of the rule the reference is written in
                     out.kind = Transform::REF;
-                    out.name_from = this->path_of(transform.path == nullptr ? std::vector<AST::Data>() : transform.path->names);
-                    out.name_to = out.name_from + 1;
+                    if (transform.expression != nullptr) {
+                        out.name_from = (uint32_t) names.size();
+                        names.push_back(this->ast_text(*transform.expression));
+                        out.name_to = (uint32_t) names.size();
+
+                        out.expr_from = (uint32_t) conditions.size();
+                        this->expression(*transform.expression);
+                        out.expr_to = (uint32_t) conditions.size();
+                    }
                     if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
                 }

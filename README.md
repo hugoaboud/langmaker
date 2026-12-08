@@ -516,47 +516,23 @@ The name of a rule can be used as a transformer, to instantiate a ast node from 
 ##### Ref
 
 A `ref` transformer puts a reference in the tree instead of a copy: the prop holds
-the text it was written with, and the ast selector of the node it names.
+the text it was written with, and the AST expression which resolves it.
 
 ```
-ref<Type.prop>(selector)
-ref<Type.prop>(0)
+ref<AST expression>(selector)
+ref<Type>(0)
+ref<^* == Identifier>(identifier)
 ```
 
-The ast selector starts at a rule and walks the props that lead to the text it
-compares with — it has to end on a `text_of` prop, whatever its depth. Once the
-cst has become an ast, every reference is resolved to the node its selector names
-with that text, so following it is a pointer:
+The expression starts on the node built for the rule which contains the reference.
+The nodes it reads are what the reference names: `ref<^* == Identifier>(identifier)`
+names the `Identifier` ancestors of the node, and `ref<Type>(value)` names the node
+of the `Type` prop of it. A prop that holds a list holds as many references as the
+cst selector reads, in the order of the cst.
 
-```gsf
-[Config]:
-  entries[] = #Entry(entry)
-
-Entry:
-  key = text_of(key)
-  type = ref<Entry.key>(value)
-```
-
-`Entry.type` is a reference to the entry whose `key` is the text written in
-`value`. A prop that holds a list holds as many references, in the order of the
-cst:
-
-```gsf
-Group:
-  name = text_of(word)
-
-Member:
-  modifiers[] = ref<Group.name>(word[1])
-  modifier? = ref<Group.name>(word[1])
-```
-
-The selector of a reference names a rule and, below it, a `text_of` prop
-(`ref<Entry>` alone is an error): a reference is matched by a text, and a rule
-without a text prop has none to match.
-
-A reference that names nothing stays unresolved, and the checks of the ast report it
-(`Unresolved reference 'zzz', no Entry.key is named that`), so a document whose
-names do not resolve is not silently wrong:
+A reference whose expression reads no node stays unresolved, and the checks of the
+ast report it (`Unresolved reference 'zzz', no node matches '^* == Identifier'`), so
+a document whose references do not resolve is not silently wrong:
 
 ```cpp
 auto ast = mylang::build(input);
@@ -700,17 +676,28 @@ SemanticRuleset{
 }
 ```
 
-An AST expression has a _AST Path_ on the left and a _AST Rule_ or _text_ on the right.
+An AST expression is either a comparison of an AST Path to an AST rule or a text,
+or only an AST Path. A path with no comparison holds when it reads anything at all:
 
-An `AST Path` starts on the node which called the Ruleset, and it's terms are either:
+```
+Option1(cst.selector): ast_path
+Option2(cst.selector): ast_path == AstRule
+Option3(cst.selector): ast_path != 'text'
+```
+
+An `AST Path` starts on the node assigned to the rule which contains the expression,
+and its terms are either:
   - `^`: the immediate parent node
   - `^*`: any parent node
   - `$`: the node itself
   - prop: some property of the node
 
-If the path lands on a node, the right term must be a `ASTRule` (ex: Animal). If it lands on a text, it must be a `text` (ex: 'hello').
+The `^` and `^*` terms may appear at any point in a path, not only at its start:
+`set_val.^.name` reads the `name` of the parent of the `set_val` node, and
+`set_val.^*.name` reads the name of every parent of it.
 
-The `^` and `^*` terms can only be the first of the expression.
+If the path lands on a node, the right term must be an AST rule (ex: Animal). If it
+lands on a text, it must be a text (ex: 'hello').
 
 Multiple expressions can be combined with operators `and` and `or`:
 ```

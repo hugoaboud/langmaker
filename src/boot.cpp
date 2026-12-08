@@ -643,6 +643,9 @@ namespace smt_transform {
         transform.nested = true;
     }
 
+    /** The conditions of an ast expression, which a reference transform holds as well. */
+    void expression(Tables& tables, const CST::Node& node, const std::string& input);
+
     /** One transform of a prop: what it reads of the cst, and what it makes of it. */
     semantics::Transform transform(Tables& tables, const CST::Node& node, const std::string& input) {
         semantics::Transform out = {};
@@ -674,13 +677,22 @@ namespace smt_transform {
             return out;
         }
 
-        // a reference reads the text it is written with, and names what it points at
+        // a reference says the ast expression which resolves it, starting on the node of the
+        // rule it is written in
         out.kind = semantics::Transform::REF;
         out.name_from = (uint32_t) tables.names.size();
         const CST::Node* reference = transformer == nullptr ? nullptr : find(*transformer, "reference");
-        const CST::Node* path = reference == nullptr ? nullptr : find(*reference, "path");
-        if (path != nullptr) {
-            for (const CST::Node* one : of(*path, "name")) tables.names.push_back(tables.hold(one->text(input)));
+        if (reference != nullptr) {
+            if (const CST::Node* ast = find(*reference, "expression")) {
+                std::string text = ast->text(input);
+                const size_t first = text.find_first_not_of(" \t\r\n");
+                const size_t last = text.find_last_not_of(" \t\r\n");
+                tables.names.push_back(tables.hold(first == std::string::npos ? "" : text.substr(first, last - first + 1)));
+
+                out.expr_from = (uint32_t) tables.conditions.size();
+                expression(tables, *ast, input);
+                out.expr_to = (uint32_t) tables.conditions.size();
+            }
         }
         out.name_to = (uint32_t) tables.names.size();
         read(tables, cst_node, input, out);
@@ -743,11 +755,22 @@ namespace smt_transform {
 
         // the path the comparison reads, and where its terms start in the list of them
         out.from = (uint32_t) tables.ast_terms.size();
-        if (const CST::Node* path = find(node, "ast_path")) {
-            Nodes steps = {};
-            ast_steps_of(*path, steps);
-            for (const CST::Node* one : steps) tables.ast_terms.push_back(ast_term(tables, *one, input));
-        }
+        Nodes steps = {};
+        ast_steps_of(node, steps);
+        for (const CST::Node* one : steps) tables.ast_terms.push_back(ast_term(tables, *one, input));
+        out.to = (uint32_t) tables.ast_terms.size();
+        return out;
+    }
+
+    /** The path of an ast expression, which is true when it reads anything at all. */
+    semantics::AstCondition ast_path(Tables& tables, const CST::Node& node, const std::string& input) {
+        semantics::AstCondition out = {};
+        out.kind = semantics::AstCondition::EXISTS;
+
+        out.from = (uint32_t) tables.ast_terms.size();
+        Nodes steps = {};
+        ast_steps_of(node, steps);
+        for (const CST::Node* one : steps) tables.ast_terms.push_back(ast_term(tables, *one, input));
         out.to = (uint32_t) tables.ast_terms.size();
         return out;
     }
@@ -781,6 +804,11 @@ namespace smt_transform {
 
             if (const CST::Node* comparison = find(*one, "comparison")) {
                 tables.conditions.push_back(ast_test(tables, *comparison, input));
+                continue;
+            }
+
+            if (const CST::Node* path = find(*one, "ast_path")) {
+                tables.conditions.push_back(ast_path(tables, *path, input));
             }
         }
 

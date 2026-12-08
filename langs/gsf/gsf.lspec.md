@@ -176,7 +176,15 @@ Grammar:
 
 ```
 Grammar:
-  type? = ref<TypeDecl.name>(5)
+  type? = ref<^* == TypeDecl>(5)
+
+```
+
+- a reference whose ast expression is only a path
+
+```
+Grammar:
+  type? = ref<TypeDecl>(5)
 
 ```
 
@@ -380,6 +388,33 @@ Identifier{
 ```
 Identifier{
   Cat: ^.name == 'cat'
+}
+
+```
+
+- a case which reads a parent after a prop
+
+```
+Identifier{
+  Cat: set_val.^.name == 'cat'
+}
+
+```
+
+- a case which reads any parent after a prop
+
+```
+Identifier{
+  Cat: set_val.^*.name == 'cat'
+}
+
+```
+
+- a case which holds when a path reads anything
+
+```
+Identifier{
+  Cat: set_val.name
 }
 
 ```

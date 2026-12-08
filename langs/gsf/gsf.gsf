@@ -34,7 +34,8 @@ Transform:
     reference: transformer.reference
   })
   rule? = text_of(transformer.node.name)
-  path? = #Path(transformer.reference.path)
+  // the ast expression a reference is resolved by, from the node of the rule it is in
+  expression? = #Expression(transformer.reference.expression)
   cst? = #Cst(cst)
 
 Cst:
@@ -65,9 +66,6 @@ Entry:
   key = text_of(name)
   cst = #Cst(cst)
 
-Path:
-  names[] = text_of(name)
-
 Ruleset:
   name = text_of(name)
   // a ruleset of ast expressions picks the case of a node by the ast of it, and not by
@@ -85,15 +83,22 @@ Case:
 Expression:
   items[]? = #Item(term)
 
+// A term of an ast expression: a group, an operator, a comparison, or a path which is
+// true when it reads anything.
 Item:
   kind = enum({
     group: group
     and: conjunction
     or: disjunction
     test: comparison
+    path: ast_path
   })
   group? = #Expression(group.expression)
   test? = #Test(comparison)
+  path? = #AstPath(ast_path)
+
+AstPath:
+  steps[]? = #AstStep(ast_head / ast_step)
 
 Test:
   op = enum({

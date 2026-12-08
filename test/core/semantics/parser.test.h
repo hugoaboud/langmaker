@@ -7,6 +7,7 @@
 #define RUNTIME_MODE
 #endif
 #include "core/semantics/parser.h"
+#include "core/semantics/checker.h"
 #include "core/syntax/tree.h"
 
 using namespace langmaker;
@@ -112,6 +113,21 @@ struct SemanticsSchema {
         out.kind = kind;
         out.from = selector(steps);
         out.to = (uint32_t) terms.size();
+        return out;
+    }
+
+    /** A reference: what its expression resolves to, and the cst it reads the text of. */
+    semantics::Transform references(const std::string& expression, const std::vector<semantics::Term>& steps, const std::vector<semantics::AstCondition>& list) {
+        semantics::Transform out;
+        out.kind = semantics::Transform::REF;
+        out.from = selector(steps);
+        out.to = (uint32_t) terms.size();
+        out.name_from = (uint32_t) names.size();
+        names.push_back(hold(expression));
+        out.name_to = (uint32_t) names.size();
+        out.expr_from = (uint32_t) conditions.size();
+        for (const auto& it : list) conditions.push_back(it);
+        out.expr_to = (uint32_t) conditions.size();
         return out;
     }
 
@@ -221,6 +237,16 @@ struct SemanticsSchema {
     /** A comparison of a path to a text, which a prop of a node holds. */
     semantics::AstCondition compares_text(const std::vector<semantics::AstTerm>& path, const std::string& text) {
         return compares(path, semantics::AstCondition::TEXT, text);
+    }
+
+    /** A path which has no comparison: it holds when it reads anything at all. */
+    semantics::AstCondition path_exists(const std::vector<semantics::AstTerm>& path) {
+        semantics::AstCondition out = {};
+        out.kind = semantics::AstCondition::EXISTS;
+        out.from = (uint32_t) ast_terms.size();
+        for (const auto& it : path) ast_terms.push_back(it);
+        out.to = (uint32_t) ast_terms.size();
+        return out;
     }
 
     /** The operator of two comparisons. */
@@ -482,6 +508,47 @@ qb_suite(semantics_parser, "semantics > parser", {
             qb_assert(prop->value.data.kind == AST::Data::REF)
             qb_assert(prop->value.data.text(input) == "12")
             qb_assert(prop->value.data.path().empty())
+            delete res.ast;
+        })
+
+        qb_test("a reference is resolved by the ast expression which starts on its rule", {
+            SemanticsSchema schema;
+            const uint32_t root = schema.rule("Root", {
+                schema.prop("first", { schema.references("$ == Root", { by_rule("ref") }, {
+                    schema.compares_rule({ ast_self() }, "Root")
+                }) })
+            });
+            schema.root = root;
+
+            CST::Node tree = cst_node("Root", 0, 2);
+            add_child(tree, cst_node("ref", 0, 2));
+
+            const semantics::Grammar grammar = schema.grammar();
+            const semantics::res_t res = semantics::parse(grammar, tree, "12");
+            qb_assert(res.ok == true)
+            const semantics::Checked checked = semantics::check(*res.ast, grammar, "12");
+            qb_assert(checked.ok == true)
+            delete res.ast;
+        })
+
+        qb_test("a reference whose ast expression reads nothing is unresolved", {
+            SemanticsSchema schema;
+            const uint32_t root = schema.rule("Root", {
+                schema.prop("first", { schema.references("$ == None", { by_rule("ref") }, {
+                    schema.compares_rule({ ast_self() }, "None")
+                }) })
+            });
+            schema.root = root;
+
+            CST::Node tree = cst_node("Root", 0, 2);
+            add_child(tree, cst_node("ref", 0, 2));
+
+            const semantics::Grammar grammar = schema.grammar();
+            const semantics::res_t res = semantics::parse(grammar, tree, "12");
+            qb_assert(res.ok == true)
+            const semantics::Checked checked = semantics::check(*res.ast, grammar, "12");
+            qb_assert(checked.ok == false)
+            qb_assert(checked.errors.size() == 1)
             delete res.ast;
         })
     })
@@ -772,6 +839,63 @@ qb_suite(semantics_parser, "semantics > parser", {
             AST_PROP(res.ast, "name")
             PROP_KIND(prop, NODE)
             qb_assert(prop->value.node->kind == self_identifier)
+            delete res.ast;
+        })
+
+        qb_test("a path of an ast expression reads a parent after a prop", {
+            SemanticsSchema schema;
+            const uint32_t identifier = schema.rule("Identifier", {});
+            schema.rule("Set", {});
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.read(semantics::Transform::TEXT_OF, { by_rule("word") }) }),
+                schema.prop("set", { schema.build("Set", { by_rule("set") }) }),
+                schema.prop("id", { schema.build("Identifier", {}) })
+            });
+            schema.ruleset("Choice", {
+                schema.semantic_case_of("Identifier", {
+                    schema.compares_text({ ast_prop("set"), ast_parent(), ast_prop("name") }, "cat")
+                })
+            }, true);
+            schema.root = animal;
+
+            // Animal -> set -> Set, and the parent of the `Set` node is the `Animal` one
+            CST::Node tree = cst_node("Animal", 0, 3);
+            add_child(tree, cst_node("word", 0, 3));
+            add_child(tree, cst_node("set", 0, 3));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "cat");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "id")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == identifier)
+            delete res.ast;
+        })
+
+        qb_test("an ast expression of a path holds when the path reads anything", {
+            SemanticsSchema schema;
+            const uint32_t identifier = schema.rule("Identifier", {});
+            schema.rule("Missing", {});
+            const uint32_t animal = schema.rule("Animal", {
+                schema.prop("name", { schema.read(semantics::Transform::TEXT_OF, { by_rule("word") }) }),
+                schema.prop("id", { schema.build("Identifier", {}) })
+            });
+            schema.ruleset("Choice", {
+                schema.semantic_case_of("Missing", { schema.path_exists({ ast_prop("nope") }) }),
+                schema.semantic_case_of("Identifier", { schema.compares_rule({ ast_self() }, "Animal") })
+            }, true);
+            schema.root = animal;
+
+            CST::Node tree = cst_node("Animal", 0, 3);
+            add_child(tree, cst_node("word", 0, 3));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "cat");
+            qb_assert(res.ok == true)
+
+            // the path `nope` reads no prop of the node, so the case after it is the one built
+            AST_PROP(res.ast, "id")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == identifier)
             delete res.ast;
         })
 

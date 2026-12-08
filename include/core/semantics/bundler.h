@@ -60,6 +60,22 @@ namespace langmaker::semantics {
                 for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
                     if (this->grammar.rulesets[at].semantic) return true;
                 }
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
+                    const Ruleset& ruleset = this->grammar.rulesets[at];
+                    for (uint32_t case_at = ruleset.from; case_at < ruleset.to; case_at++) {
+                        const Case& item = this->grammar.cases[case_at];
+                        if (item.expr_to > item.expr_from) return true;
+                    }
+                }
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
+                    const Rule& rule = this->grammar.rules[at];
+                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                        const Prop& prop = this->grammar.props[prop_at];
+                        for (uint32_t one = prop.from; one < prop.to; one++) {
+                            if (this->grammar.transforms[one].expr_to > this->grammar.transforms[one].expr_from) return true;
+                        }
+                    }
+                }
                 return false;
             }
 
@@ -208,6 +224,7 @@ namespace langmaker::semantics {
                     out << "        virtual bool ast_text(const char*, const std::string&, std::string&) const { return false; }\n";
                 }
                 out << "    };\n\n";
+
             }
 
             /** The structs of the rules, forward declared so one may hold another. */
@@ -432,11 +449,14 @@ namespace langmaker::semantics {
                         continue;
                     }
 
-                    // a reference names a node of the rule its path says
+                    // a reference names the node its ast expression reads, which starts on
+                    // the node of the rule the reference is written in
                     if (transform->kind == Transform::REF) {
-                        if (prop.cardinality == Prop::SINGLE) out << "            checker.reference(" << member << ");\n";
-                        else if (prop.cardinality == Prop::LIST) out << "            for (const auto& it : " << member << ") checker.reference(it);\n";
-                        else out << "            for (const auto& it : " << member << ") checker.reference(it.second);\n";
+                        const std::string resolved = "resolved_" + std::to_string(at);
+                        out << "            const bool " << resolved << " = ast_expression(" << transform->expr_from << ", " << transform->expr_to << ", this, checker.input);\n";
+                        if (prop.cardinality == Prop::SINGLE) out << "            checker.reference(" << member << ", " << resolved << ");\n";
+                        else if (prop.cardinality == Prop::LIST) out << "            for (const auto& it : " << member << ") checker.reference(it, " << resolved << ");\n";
+                        else out << "            for (const auto& it : " << member << ") checker.reference(it.second, " << resolved << ");\n";
                         continue;
                     }
 
@@ -686,8 +706,6 @@ namespace langmaker::semantics {
                     out << "        Node* build_" << name << "(const CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
                 }
                 out << "\n";
-
-                this->expressions();
             }
 
             /**
@@ -720,6 +738,8 @@ namespace langmaker::semantics {
                         out << ", .op = semantics::AstCondition::" << (condition.op == AstCondition::EQ ? "EQ" : "NEQ");
                         out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : "TEXT");
                         out << ", .value = " << quoted(condition.value);
+                    }
+                    if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
                         out << ", .from = " << condition.from << ", .to = " << condition.to;
                     }
                     out << " },\n";
@@ -784,6 +804,7 @@ namespace langmaker::semantics {
                 out << "                for (const auto& it : path) ast_step(AST_TERMS[at], it, next, input);\n";
                 out << "                path.swap(next);\n";
                 out << "            }\n";
+                out << "            if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();\n";
                 out << "            for (const auto& it : path) {\n";
                 out << "                if (ast_holds(condition, it, input)) return condition.op == semantics::AstCondition::EQ;\n";
                 out << "            }\n";
@@ -795,7 +816,7 @@ namespace langmaker::semantics {
                 out << "            std::vector<bool> held = {};\n";
                 out << "            for (uint32_t at = from; at < to; at++) {\n";
                 out << "                const semantics::AstCondition& condition = AST_CONDITIONS[at];\n";
-                out << "                if (condition.kind == semantics::AstCondition::TEST) { held.push_back(ast_test(condition, caller, input)); continue; }\n";
+                out << "                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input)); continue; }\n";
                 out << "                if (held.size() < 2) return false;\n";
                 out << "                const bool right = held.back(); held.pop_back();\n";
                 out << "                const bool left = held.back(); held.pop_back();\n";
@@ -820,6 +841,7 @@ namespace langmaker::semantics {
             static const char* condition_kind(const AstCondition::Kind kind) {
                 switch (kind) {
                     case AstCondition::TEST: return "TEST";
+                    case AstCondition::EXISTS: return "EXISTS";
                     case AstCondition::AND: return "AND";
                     case AstCondition::OR: return "OR";
                 }
@@ -1135,6 +1157,11 @@ namespace langmaker::semantics {
 
         Writer writer(grammar);
         writer.base();
+        if (writer.has_expressions()) {
+            writer.out << "    namespace {\n\n";
+            writer.expressions();
+            writer.out << "    }\n\n";
+        }
         writer.forwards();
         writer.rules();
         writer.bodies();

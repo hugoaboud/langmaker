@@ -26,8 +26,8 @@ namespace langmaker::AST {
             STRING = 0x00,
             NUMBER,
             BOOLEAN,
-            /** A reference: a text which names a node of the ast, which `path` says the rule
-                of, and the prop of that rule the name of it is read of. */
+            /** A reference: a text which names a node of the ast, which `path` says the
+                ast expression of. */
             REF
         } kind = STRING;
 
@@ -46,15 +46,15 @@ namespace langmaker::AST {
             return file.substr(this->start, this->end - this->start);
         }
 
-        /** The path a reference names, which is `Type`, or `Type.prop` when the gsf names the
-            prop of it a name is read of. A value which is no reference names nothing. */
+        /** The ast expression a reference is resolved by. A value which is no reference
+            names nothing. */
         std::string path() const {
             return this->kind == REF && this->value.string != nullptr ? this->value.string : "";
         }
     };
 
-    /** The json of a reference: what it is, where it was read, the text of it, and the path of
-        the rule it names, which is what a reader of a tree resolves it with. */
+    /** The json of a reference: what it is, where it was read, the text of it, and the ast
+        expression it names, which is what a reader of a tree resolves it with. */
     inline std::string ref_json(const char* path, const uint32_t start, const uint32_t end, std::string text) {
         std::ostringstream ss;
         ss << "{\"kind\":\"ref\",\"start\":" << start;

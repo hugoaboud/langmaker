@@ -67,9 +67,13 @@ namespace langmaker::semantics {
         uint32_t from = 0;
         uint32_t to = 0;
 
-        /** The names it holds: the rule it builds, or the path of a reference. */
+        /** The names it holds: the rule it builds, or the expression of a reference. */
         uint32_t name_from = 0;
         uint32_t name_to = 0;
+
+        /** The conditions of the ast expression a reference is resolved by. */
+        uint32_t expr_from = 0;
+        uint32_t expr_to = 0;
 
         /** Whether `from` and `to` name props of a shaper instead of terms of a selector. */
         bool nested = false;
@@ -126,16 +130,19 @@ namespace langmaker::semantics {
     };
 
     /**
-        A term of an ast expression: a comparison, or the operator of two of them. The terms
-        are kept in the order they are read, which is the one a stack machine reads them in: a
-        comparison leaves the value of it, and `and` and `or` take the two which are above them
-        and leave the one of the two, so a group is read where it stands.
+        A term of an ast expression: a comparison, a path which must read anything, or the
+        operator of two of them. The terms are kept in the order they are read, which is the
+        one a stack machine reads them in: a comparison or a path leaves the value of it, and
+        `and` and `or` take the two which are above them and leave the one of the two, so a
+        group is read where it stands.
     */
     struct AstCondition {
 
         enum Kind : uint8_t {
             /** A comparison of what a path reads to a rule, or a text. */
             TEST = 0x00,
+            /** Whether a path reads anything at all. */
+            EXISTS,
             AND,
             OR
         } kind = TEST;
