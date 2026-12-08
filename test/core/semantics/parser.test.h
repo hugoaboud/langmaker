@@ -456,6 +456,9 @@ qb_suite(semantics_parser, "semantics > parser", {
             AST_PROP(res.ast, "kind")
             PROP_KIND(prop, DATA)
             qb_assert(std::string(prop->value.data.value.string) == "circle")
+            // the branch is said as the name it is, as the parser written of the gsf says it
+            const std::string json = res.ast->to_json("c");
+            qb_assert(json.find("\"kind\":\"circle\"") != std::string::npos)
             delete res.ast;
         })
 
@@ -594,6 +597,35 @@ qb_suite(semantics_parser, "semantics > parser", {
             AST_PROP(res.ast, "node")
             PROP_KIND(prop, NODE)
             qb_assert(prop->value.node->kind == square)
+            delete res.ast;
+        })
+
+        qb_test("a case reads the node its own selector read of the one the ruleset was handed", {
+            SemanticsSchema schema;
+            const uint32_t leaf = schema.rule("Leaf", {});
+            schema.ruleset("Shape", {
+                schema.case_of("Leaf", { by_rule("inner") }, { by_rule("square") })
+            });
+            schema.root = schema.rule("Root", {
+                schema.prop("node", { schema.build("Shape", { by_rule("shape") }) })
+            });
+
+            // shape -> inner -> square: the case maps `inner` of the shape, and reads
+            // `square` of the node it mapped, which the shape does not hold
+            CST::Node tree = cst_node("Root", 0, 3);
+            CST::Node shape = cst_node("shape", 0, 3);
+            CST::Node inner = cst_node("inner", 1, 3);
+            add_child(inner, cst_node("square", 2, 3));
+            add_child(shape, inner);
+            add_child(tree, shape);
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abc");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "node")
+            PROP_KIND(prop, NODE)
+            qb_assert(prop->value.node->kind == leaf)
+            NODE_SPAN(prop->value.node, 2, 3)
             delete res.ast;
         })
     })

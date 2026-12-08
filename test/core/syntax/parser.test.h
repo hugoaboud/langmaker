@@ -484,11 +484,48 @@ qb_suite(syntax_parser, "syntax > parser", {
             // the expansion read the text the macro kept, where the method wrote it
             const CST::Node& method = read.cst->children[2].children[0];
             qb_assert(method.text(text) == "post card\n")
-            qb_assert(method.children.size() == 10)
-            qb_assert(method.children[3].text(text) == "t")
+            qb_assert(method.children.size() == 7)
 
-            // the expansion stands for the terms of the macro, the method reads on after them
-            NODE(method.children[4], LITERAL, 4, 25, 26)
+            // the node of the macro stays where the method expanded it, and the terms of
+            // the macro are below it
+            RULE_NODE(method.children[0], "@verb", 0, 21, 25)
+            qb_assert(method.children[0].text(text) == "post")
+            qb_assert(method.children[0].children.size() == 4)
+            qb_assert(method.children[0].children[3].text(text) == "t")
+
+            // the method reads on after the expansion
+            NODE(method.children[1], LITERAL, 4, 25, 26)
+            delete read.cst;
+        })
+
+        qb_test("an expansion keeps the node of the macro it reads", {
+            // `@macro` and `macro` read the same text, and each keeps the node of the macro
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("input"), ref("output") });
+            schema.rule("input", { expand("macro", {}) });
+            schema.rule("output", { ref("macro") });
+            schema.rule("macro", { lit("a"), lit("b") }, true);
+
+            const std::string text = "abab";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            qb_assert(read.cst->children.size() == 2)
+
+            const CST::Node& input = read.cst->children[0];
+            RULE_NODE(input, "input", 0, 0, 2)
+            qb_assert(input.children.size() == 1)
+            RULE_NODE(input.children[0], "macro", 0, 0, 2)
+            qb_assert(input.children[0].children.size() == 2)
+            qb_assert(input.children[0].children[0].text(text) == "a")
+            qb_assert(input.children[0].children[1].text(text) == "b")
+
+            const CST::Node& output = read.cst->children[1];
+            RULE_NODE(output, "output", 1, 2, 4)
+            qb_assert(output.children.size() == 1)
+            RULE_NODE(output.children[0], "macro", 0, 2, 4)
+            qb_assert(output.children[0].children.size() == 2)
+            qb_assert(output.children[0].children[0].text(text) == "a")
+            qb_assert(output.children[0].children[1].text(text) == "b")
             delete read.cst;
         })
 
@@ -529,6 +566,34 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
             qb_assert(read.cst->children.size() == 3)
+            delete read.cst;
+        })
+
+        qb_test("a stack keeps the node of the rule it reads", {
+            // both the first read of the stack and its value kept from before are below the
+            // node of the stack, where the rule wrote it
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("rule") });
+            schema.rule("rule", { stack("stack"), stack("stack") });
+            schema.stack_rule("stack", { lit("a"), lit("b") }, true);
+
+            const std::string text = "abab";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            qb_assert(read.cst->children.size() == 1)
+
+            const CST::Node& rule = read.cst->children[0];
+            RULE_NODE(rule, "rule", 0, 0, 4)
+            qb_assert(rule.children.size() == 2)
+
+            RULE_NODE(rule.children[0], "stack", 0, 0, 2)
+            qb_assert(rule.children[0].children.size() == 2)
+            qb_assert(rule.children[0].children[0].text(text) == "a")
+            qb_assert(rule.children[0].children[1].text(text) == "b")
+
+            RULE_NODE(rule.children[1], "stack", 1, 2, 4)
+            qb_assert(rule.children[1].children.size() == 1)
+            qb_assert(rule.children[1].children[0].text(text) == "ab")
             delete read.cst;
         })
 
@@ -589,9 +654,22 @@ qb_suite(syntax_parser, "syntax > parser", {
             schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
             schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
 
-            const std::string text = "a(a0()a0())b(b0()b0())";
+            const std::string text = "a(a0()a0())a(a0()a0())";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays refuses a root which differs from it", {
+            // the first value of the stack is kept for the rule which read it, and for the
+            // rules written after it at the same depth
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("rule")) });
+            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
+            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0())b(b0())");
+            FAILS(read)
             delete read.cst;
         })
 
@@ -606,18 +684,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             delete read.cst;
         })
 
-        qb_test("a stack whose first value stays is emptied where the rule ends", {
-            // the first value stays for the rule it was read in, and not for the one after
-            SyntaxSchema schema;
-            schema.rule("grammar", { one_or_n(ref("rule")) });
-            schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
-            schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
-
-            const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0())b(b0())");
-            READS(read, "a(a0())b(b0())")
-            delete read.cst;
-        })
-
         qb_test("a stack whose first value stays reads a depth again after the ones below it", {
             // `a0` is read after the child of a child, and `a` again where a rule starts
             SyntaxSchema schema;
@@ -625,7 +691,7 @@ qb_suite(syntax_parser, "syntax > parser", {
             schema.rule("rule", { stack("stack"), lit("("), zero_or_n(ref("rule")), lit(")") });
             schema.stack_rule("stack", { one_or_n(chr({ { 'a', 'z' } })), lit(">>"), chr({ { '0', '9' } }) }, true);
 
-            const std::string text = "a(a0()a0(a00())a0())a(a1()a1())";
+            const std::string text = "a(a0()a0(a00())a0())a(a0()a0())";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
             delete read.cst;
@@ -681,6 +747,75 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.cst->children.size() == 2)
             qb_assert(read.cst->children[0].text(text) == "x:\n y:\n  a:\n   b:5\n   b:6\n  u:2\n z:3\n")
             qb_assert(read.cst->children[1].text(text) == "l:9\n")
+            delete read.cst;
+        })
+
+        qb_test("a stack whose first value stays keeps it for the rules of a level", {
+            // a declaration at a level reads the indent the first declaration of it read,
+            // though another rule of the level read the declaration after it
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(alt({ ref("decl"), ref("nl") })) });
+            schema.rule("decl", { alt({ ref("axiom_decl"), ref("set_decl") }) });
+            schema.rule("axiom_decl", {
+                stack("iden"), lit("axiom"), zero_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("nl"), ref("axiom_val")
+            });
+            schema.rule("axiom_val", { one_or_n(group({ optional(ref("axiom_line")), ref("nl") })) });
+            schema.rule("axiom_line", { stack("iden"), lit("let"), zero_or_n(chr({ { ' ', ' ' } })), ref("name") });
+            schema.rule("set_decl", { stack("iden"), lit("set"), lit(":"), ref("set_val") });
+            schema.rule("set_val", { ref("nl"), zero_or_n(ref("set_prop")) });
+            schema.rule("set_prop", { ref("set_attr") });
+            schema.rule("set_attr", { stack("iden"), ref("name"), lit(":"), ref("nl") });
+            schema.rule("name", { one_or_n(chr({ { 'a', 'z' } })) });
+            schema.rule("nl", { lit("\n") });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            // the second declaration is one the grammar reads by another rule, and it is as
+            // indented as the axiom: the stack holds the indent of the level for both
+            const syntax::res_t indented = syntax::parse(schema.grammar(), "axiom b:\n  let a\n  schema y:\n    b:\n");
+            FAILS(indented)
+            delete indented.cst;
+
+            // the keys below the declaration are read from the root indent, not from the
+            // deeper indent the axiom lines read before it
+            const std::string text = "axiom b:\n  let a\nset:\n  b:\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
+
+        qb_test("a declaration at the indent of an axiom line is no sibling of the block", {
+            // a declaration read after an axiom line starts at the indent of the axiom, and
+            // not at the deeper indent of the line: the value a depth read is kept
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("set_decl") });
+            schema.rule("set_decl", { stack("iden"), lit("schema"), zero_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("set_val") });
+            schema.rule("set_val", { ref("nl"), zero_or_n(ref("set_prop")) });
+            schema.rule("set_prop", { alt({ ref("set_attr"), ref("axiom_decl"), ref("set_decl") }) });
+            schema.rule("axiom_decl", {
+                stack("iden"), lit("axiom"), zero_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("nl"), ref("axiom_val")
+            });
+            schema.rule("axiom_val", { one_or_n(group({ optional(ref("axiom_line")), ref("nl") })) });
+            schema.rule("axiom_line", { stack("iden"), lit("let"), zero_or_n(chr({ { ' ', ' ' } })), ref("name") });
+            schema.rule("set_attr", { stack("iden"), ref("name"), lit(":"), ref("nl") });
+            schema.rule("name", { one_or_n(chr({ { 'a', 'z' } })) });
+            schema.rule("nl", { lit("\n") });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            const syntax::res_t line = syntax::parse(schema.grammar(), "schema q:\n  axiom b:\n    let a\n    schema y:\n      b:\n");
+            FAILS(line)
+            delete line.cst;
+
+            const std::string text = "schema q:\n  axiom b:\n    let a\n  schema y:\n    b:\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
             delete read.cst;
         })
     })

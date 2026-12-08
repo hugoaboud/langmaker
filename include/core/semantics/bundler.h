@@ -97,12 +97,8 @@ namespace langmaker::semantics {
                 the node it names, as an editor does.
             */
             std::string value_json(const std::string& data, const Prop& prop) const {
-                // a reference says the path of the rule it names, which a reader of the json
-                // resolves it with
-                if (this->ref(prop)) {
-                    return "ss << AST::ref_json(" + data + ".value.string, " + data + ".start, " + data + ".end, " + data + ".text(file))";
-                }
-                return "ss << data_json(\"text\", " + data + ".start, " + data + ".end, " + data + ".text(file))";
+                // a value is written as what it is: a text, a number, a flag, or a reference
+                return "value_json(ss, " + data + ", file)";
             }
 
             /** The first transform of a prop, when it names the branch the cst node is of. */
@@ -175,6 +171,21 @@ namespace langmaker::semantics {
                 out << "            ss << \"{\\\"kind\\\":\\\"\" << kind << \"\\\",\\\"start\\\":\" << start;\n";
                 out << "            ss << \",\\\"end\\\":\" << end << \",\\\"text\\\":\\\"\" << json_escape(text) << \"\\\"}\";\n";
                 out << "            return ss.str();\n";
+                out << "        }\n";
+                out << "\n";
+                out << "        /** The json of a value a prop holds, as what it is. */\n";
+                out << "        inline void value_json(std::ostringstream& ss, const AST::Data& data, const std::string& file) {\n";
+                out << "            switch (data.kind) {\n";
+                out << "                case AST::Data::STRING:\n";
+                out << "                    if (data.value.string != nullptr && data.start == data.end) { ss << '\"' << json_escape(data.value.string) << '\"'; break; }\n";
+                out << "                    ss << data_json(\"text\", data.start, data.end, data.text(file));\n";
+                out << "                    break;\n";
+                out << "                case AST::Data::REF:\n";
+                out << "                    ss << AST::ref_json(data.value.string, data.start, data.end, data.text(file));\n";
+                out << "                    break;\n";
+                out << "                case AST::Data::NUMBER: ss << data.value.number; break;\n";
+                out << "                case AST::Data::BOOLEAN: ss << (data.value.boolean ? \"true\" : \"false\"); break;\n";
+                out << "            }\n";
                 out << "        }\n";
                 out << "    }\n\n";
                 out << "    /** The base of every node of this ast. */\n";
@@ -892,6 +903,17 @@ namespace langmaker::semantics {
                 }
             }
 
+            /** The key of a map entry, as the selector of the prop reads it of a node. */
+            void map_key(const Prop& prop, const std::string& indent, const std::string& start) {
+                // a map without a key selector holds its entries under the empty key, as the
+                // parser of the tables reads it
+                if (prop.key_to <= prop.key_from) {
+                    out << indent << "Nodes key = {};\n";
+                    return;
+                }
+                this->selector(prop.key_from, prop.key_to, indent, "key", start);
+            }
+
             /** What one transform of a prop reads, held in the member of the node. */
             void fill_prop(const std::string& rule, const Prop& prop, const Transform& transform, const std::string& indent, const char* filled) {
                 const std::string into = std::string("out->") + prop.key;
@@ -932,7 +954,12 @@ namespace langmaker::semantics {
                     out << indent << "    if (node == nullptr) continue;\n";
                     if (single) out << indent << "    " << into << " = node;\n";
                     else if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(node);\n";
-                    else out << indent << "    " << into << "[key_of({ one }, input)] = node;\n";
+                    else {
+                        out << indent << "    {\n";
+                        this->map_key(prop, indent + "        ", "one");
+                        out << indent << "        " << into << "[key_of(key, input)] = node;\n";
+                        out << indent << "    }\n";
+                    }
                     out << indent << "    " << filled << " = true;\n";
                     out << indent << "}\n";
                     return;
@@ -951,7 +978,12 @@ namespace langmaker::semantics {
 
                 out << indent << "for (const auto* one : found) {\n";
                 if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(" << value << ");\n";
-                else out << indent << "    " << into << "[key_of({ one }, input)] = " << value << ";\n";
+                else {
+                    out << indent << "    {\n";
+                    this->map_key(prop, indent + "        ", "one");
+                    out << indent << "        " << into << "[key_of(key, input)] = " << value << ";\n";
+                    out << indent << "    }\n";
+                }
                 out << indent << "    " << filled << " = true;\n";
                 out << indent << "}\n";
             }

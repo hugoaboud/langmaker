@@ -546,7 +546,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "ss << \"{\\\"kind\\\":\\\"\" << \"Word\" << '\"';"))
                 // the key of a prop is quoted on both of its sides, as json says one
                 qb_assert(holds(code, "ss << \"\" << \"\\\"\" << \"text\" << \"\\\":\";"))
-                qb_assert(holds(code, "ss << data_json(\"text\", this->text.start, this->text.end, this->text.text(file));"))
+                qb_assert(holds(code, "value_json(ss, this->text, file);"))
                 qb_assert(holds(code, "ss << (this->word == nullptr ? \"null\" : this->word->to_json(file));"))
                 qb_assert(holds(code, "ss << (this->words[i] == nullptr ? \"null\" : this->words[i]->to_json(file));"))
             })
@@ -604,6 +604,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "AST::Data as_number(const CST::Node& node, const std::string& input) {"))
                 qb_assert(holds(code, "AST::Data as_flag(const bool value) {"))
                 qb_assert(holds(code, "std::string key_of(const Nodes& found, const std::string& input) {"))
+                qb_assert(holds(code, "inline void value_json(std::ostringstream& ss, const AST::Data& data, const std::string& file) {"))
             })
 
             qb_test("a selector reads one step of it after another", {
@@ -641,14 +642,32 @@ namespace semantics_bundler_test {
                 const uint32_t first = (uint32_t) schema.props.size();
                 schema.prop("word", { schema.node("Word", 0) });
                 schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
-                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP);
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP, false, (uint32_t) schema.terms.size());
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "Word* node = build_Word(*one, input, out);"))
                 qb_assert(holds(code, "out->word = node;"))
                 qb_assert(holds(code, "out->words.push_back(node);"))
-                qb_assert(holds(code, "out->entries[key_of({ one }, input)] = node;"))
+                // a map without a key selector holds its entries under the empty key
+                qb_assert(holds(code, "Nodes key = {};"))
+                qb_assert(holds(code, "out->entries[key_of(key, input)] = node;"))
+            })
+
+            qb_test("a map reads the key of each entry with the selector of its prop", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t key = schema.selector({ step("name") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP, false, key);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                // the key of an entry is read of the node the transform read, and not of
+                // the node the rule was given
+                qb_assert(holds(code, "Nodes key = { one };"))
+                qb_assert(holds(code, "key = by_rule(key, \"name\", 0);"))
+                qb_assert(holds(code, "out->entries[key_of(key, input)] = node;"))
             })
 
             qb_test("a prop which was not written is an error", {

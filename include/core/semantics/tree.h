@@ -252,6 +252,12 @@ namespace langmaker::AST {
                         case Prop::DATA:
                             switch (prop.value.data.kind) {
                                 case Data::STRING:
+                                    // an enum names its branch, and holds no text of the
+                                    // document: the branch is what the reader is told of it
+                                    if (prop.value.data.value.string != nullptr && prop.value.data.start == prop.value.data.end) {
+                                        ss << '"' << json_escape(prop.value.data.value.string) << '"';
+                                        break;
+                                    }
                                     ss << data_json("text", prop.value.data.start, prop.value.data.end, prop.value.data.text(file));
                                     break;
                                 case Data::REF:

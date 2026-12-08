@@ -124,6 +124,27 @@ namespace langmaker::syntax {
         /* The values each stack read, innermost last, the depth of the rule being read, and
            how often a stack changed: a read made before a change is not reused after it. */
         std::unordered_map<std::string, std::vector<Capture>> stacks = {};
+
+        /* The value a stack read last at a depth, which it is read as again after the rule
+           which read it ends: an expander of a root-permanent stack is not read twice. */
+        std::unordered_map<std::string, std::unordered_map<uint32_t, std::string>> settled = {};
+
+        /** One value a settled stack had, which a rule puts back where it reads nothing. */
+        struct Settled {
+            std::string stack = {};
+            uint32_t depth = 0;
+            bool had = false;
+            std::string text = {};
+        };
+
+        std::vector<Settled> settled_log = {};
+
+        /** How many values each stack held, and how many settled values a rule started with. */
+        struct Captures {
+            std::unordered_map<std::string, size_t> sizes = {};
+            size_t settled = 0;
+        };
+
         uint32_t nesting = 0;
         uint32_t stack_version = 0;
 
@@ -197,9 +218,12 @@ namespace langmaker::syntax {
                     rule_reading = this->rule(at).name;
                     entry.in_rec_path = true;
                     while (true) {
+                        // the values a stack held before the rule are kept where it read none
+                        const Captures before = this->captured();
                         Match next = match_alternatives(this->rule(at).from, this->rule(at).to, pos, this->rule(at).from);
-                        // the values the rule read of a stack are dropped where it ends
-                        this->unnest(this->nesting, !next.ok);
+                        // the values the rule read of a stack are dropped where it ends, and
+                        // a rule which read nothing puts back the values it started with
+                        this->unnest(this->nesting, !next.ok, before);
                         if (entry.cached && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
                         entry.match = std::move(next);
                         entry.cached = true;
@@ -415,7 +439,11 @@ namespace langmaker::syntax {
                         break;
                     }
                     terms = read.terms;
-                    for (auto& node : read.nodes) nodes.push_back(std::move(node));
+                    // the node of the macro stays where the expansion is written, as the
+                    // node of a rule stays where the rule is named
+                    nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
+                    nodes.back().children = std::move(read.nodes);
+                    nodes.back().errors = std::move(read.errors);
                     it += read.len;
                     break;
                 }
@@ -435,7 +463,11 @@ namespace langmaker::syntax {
                         break;
                     }
                     terms = read.terms;
-                    for (auto& node : read.nodes) nodes.push_back(std::move(node));
+                    // the node of the stack stays where the stack is read, as the node of a
+                    // rule stays where the rule is named
+                    nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
+                    nodes.back().children = std::move(read.nodes);
+                    nodes.back().errors = std::move(read.errors);
                     it += read.len;
                     break;
                 }
@@ -485,6 +517,20 @@ namespace langmaker::syntax {
                     for (auto one = held->second.rbegin(); one != held->second.rend(); one++) {
                         if (one->depth != this->nesting) continue;
                         return this->as_literal(one->text, pos);
+                    }
+                }
+                const auto past = this->settled.find(term.text);
+                if (past != this->settled.end()) {
+                    const auto one = past->second.find(this->nesting);
+                    if (one != past->second.end()) {
+                        Match read = this->as_literal(one->second, pos);
+                        // the value is kept again at the depth, so the rules below this one
+                        // grow from it as they did from the rule which first read it
+                        if (read.ok) {
+                            this->stacks[term.text].push_back({ .text = one->second, .depth = this->nesting });
+                            this->stack_version++;
+                        }
+                        return read;
                     }
                 }
             }
@@ -566,18 +612,68 @@ namespace langmaker::syntax {
             return out;
         }
 
-        /** Drops the values a stack read inside the rule being read at `depth`: a stack
-            whose first value stays keeps the ones of every depth below the one it was first
-            read at, and a rule which read nothing drops all it read. */
-        void unnest(const uint32_t depth, const bool failed) {
-            if (this->stacks.empty()) return;
+        /** How many values each stack holds, before a rule reads the text of it. */
+        Captures captured() const {
+            Captures out = {};
+            for (const auto& held : this->stacks) out.sizes.emplace(held.first, held.second.size());
+            out.settled = this->settled_log.size();
+            return out;
+        }
+
+        /** Keeps the value a stack read at a depth, which a later rule reads as it is. */
+        void settle(const std::string& stack, const uint32_t depth, const std::string& text) {
+            auto& held = this->settled[stack];
+            const auto found = held.find(depth);
+            this->settled_log.push_back({
+                .stack = stack,
+                .depth = depth,
+                .had = found != held.end(),
+                .text = found == held.end() ? std::string() : found->second
+            });
+            held[depth] = text;
+        }
+
+        /** Puts back the values a rule which read nothing started with. */
+        void unsettle(const size_t before) {
+            while (this->settled_log.size() > before) {
+                const Settled& one = this->settled_log.back();
+                auto found = this->settled.find(one.stack);
+                if (found != this->settled.end()) {
+                    if (one.had) found->second[one.depth] = one.text;
+                    else found->second.erase(one.depth);
+                }
+                this->settled_log.pop_back();
+            }
+        }
+
+        /** Drops the values a stack read inside the rule being read at `depth`: the value a
+            root-permanent stack read is kept at its depth, so the rule after it reads the
+            same value, and a rule which read nothing puts back the values it started with. */
+        void unnest(const uint32_t depth, const bool failed, const Captures& before) {
+            // a rule which read nothing is no part of the text, so the stacks are as they
+            // were before it: a value a sibling kept is not dropped by a failed one
+            if (failed) {
+                for (auto& held : this->stacks) {
+                    const auto found = before.sizes.find(held.first);
+                    const size_t keep = found == before.sizes.end() ? 0 : found->second;
+                    if (held.second.size() > keep) {
+                        held.second.resize(keep);
+                        this->stack_version++;
+                    }
+                }
+                this->unsettle(before.settled);
+                return;
+            }
+
             for (auto& held : this->stacks) {
                 std::vector<Capture>& captures = held.second;
                 const auto found = this->index.find(held.first);
-                const bool permanent = !failed && found != this->index.end() && this->rule(found->second).root_permanent;
+                const bool permanent = found != this->index.end() && this->rule(found->second).root_permanent;
+
                 while (!captures.empty() && captures.back().depth >= depth) {
-                    // a stack whose first value stays holds it, and the ones read below it
-                    if (permanent && captures.front().depth < depth) break;
+                    // the value of a root-permanent stack is kept at its depth, so the rule
+                    // after it reads the same value instead of reading the expanders again
+                    if (permanent) this->settle(held.first, captures.back().depth, captures.back().text);
                     captures.pop_back();
                     this->stack_version++;
                 }
@@ -630,14 +726,25 @@ namespace langmaker::syntax {
 
         Match expand(const std::string& name, const size_t from, const size_t to, const size_t pos) {
             const auto found = context.macros.find(name);
-            if (found == context.macros.end()) return Match{};
-
-            // any of the macros that name kept may be the text this expansion was written for
-            for (const auto& macro : found->second) {
-                const Match match = replay(macro, from, to, pos);
-                if (match.ok) return match;
+            if (found != context.macros.end()) {
+                // any of the macros that name kept may be the text this expansion was written for
+                for (const auto& macro : found->second) {
+                    const Match match = replay(macro, from, to, pos);
+                    if (match.ok) return match;
+                }
+                return Match{};
             }
-            return Match{};
+
+            // a macro whose rule was not read before the expansion reads the rule itself, as
+            // a rule written by name does; a rule with parameters is read only by an
+            // expansion which fills them
+            const auto at = index.find(name);
+            if (at == index.end()) return Match{};
+            const Rule& rule = this->rule(at->second);
+            if (!rule.is_macro || holds_parameter(rule.from, rule.to)) return Match{};
+
+            // the rule keeps what it reads, for the expansions which follow this one
+            return match(name, pos);
         }
 
         Match replay(const Macro& macro, const size_t from, const size_t to, const size_t pos) {

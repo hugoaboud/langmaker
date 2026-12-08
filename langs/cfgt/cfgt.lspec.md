@@ -161,6 +161,14 @@ name: Langmaker // the name of the project
 name Langmaker
 ```
 
+- `syntax error` a key indented as no key above it is
+
+```
+a:
+  b: 1
+ c: 2
+```
+
 - `syntax error` a name which starts with a digit
 
 ```
