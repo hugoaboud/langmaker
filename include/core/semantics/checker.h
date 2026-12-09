@@ -198,18 +198,20 @@ namespace langmaker::semantics {
                     return;
 
                 case AST::Prop::VECTOR:
-                    for (const auto& it : prop.value.vector) {
-                        // a list of values holds a node for each of them, its value inside
-                        if (nodes) this->visit(it, grammar);
-                        else this->visit_value(kind, key, it);
-                    }
+                    // a list of nodes holds a node for each of them
+                    if (nodes) for (const auto& it : prop.value.vector) this->visit(it, grammar);
                     return;
 
                 case AST::Prop::MAP:
-                    for (const auto& it : prop.value.map) {
-                        if (nodes) this->visit(it.second, grammar);
-                        else this->visit_value(kind, key, it.second);
-                    }
+                    if (nodes) for (const auto& it : prop.value.map) this->visit(it.second, grammar);
+                    return;
+
+                case AST::Prop::VALUES:
+                    for (const auto& it : prop.value.values) this->value_of(kind, key, it);
+                    return;
+
+                case AST::Prop::DATA_MAP:
+                    for (const auto& it : prop.value.data_map) this->value_of(kind, key, it.second);
                     return;
             }
         }
@@ -234,9 +236,21 @@ namespace langmaker::semantics {
                 return;
             }
 
-            for (const auto& it : prop.value.map) {
-                const auto found = it.second.props.find(key);
-                if (found != it.second.props.end()) this->references_prop(key, found->second, resolved);
+            if (prop.kind == AST::Prop::MAP) {
+                for (const auto& it : prop.value.map) {
+                    const auto found = it.second.props.find(key);
+                    if (found != it.second.props.end()) this->references_prop(key, found->second, resolved);
+                }
+                return;
+            }
+
+            if (prop.kind == AST::Prop::VALUES) {
+                for (const auto& it : prop.value.values) this->reference(it, resolved);
+                return;
+            }
+
+            if (prop.kind == AST::Prop::DATA_MAP) {
+                for (const auto& it : prop.value.data_map) this->reference(it.second, resolved);
             }
         }
 
@@ -247,11 +261,6 @@ namespace langmaker::semantics {
             this->named(kind, key, this->text_of(data.start, data.end));
         }
 
-        /** The value a list of values holds, which is kept in a node of its own. */
-        void visit_value(const char* kind, const char* key, const AST::Node& node) {
-            const auto found = node.props.find(key);
-            if (found != node.props.end() && found->second.kind == AST::Prop::DATA) this->value_of(kind, key, found->second.value.data);
-        }
 #endif
 
         // Helpers

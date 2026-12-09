@@ -682,7 +682,8 @@ or only an AST Path. A path with no comparison holds when it reads anything at a
 ```
 Option1(cst.selector): ast_path
 Option2(cst.selector): ast_path == AstRule
-Option3(cst.selector): ast_path != 'text'
+Option3(cst.selector): ast_path == 'text'
+Option3(cst.selector): ast_path == $.cst.path
 ```
 
 An `AST Path` starts on the node assigned to the rule which contains the expression,

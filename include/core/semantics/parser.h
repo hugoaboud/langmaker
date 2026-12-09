@@ -108,6 +108,23 @@
         return __prop; \
     }()
 
+// A prop holding the values of a list, or those of a map by their key
+#define __SEMANTICS_VALUES_PROP() \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.values) AST::Prop::Values(); \
+        __prop.kind = AST::Prop::VALUES; \
+        return __prop; \
+    }()
+
+#define __SEMANTICS_DATA_MAP_PROP() \
+    [&] { \
+        AST::Prop __prop; \
+        new (&__prop.value.data_map) AST::Prop::DataEntries(); \
+        __prop.kind = AST::Prop::DATA_MAP; \
+        return __prop; \
+    }()
+
 #ifdef RUNTIME_MODE
 // On runtime mode, the parser walks the tables a gsf was compiled into. A generated
 // semantics embeds the macros above in the rules it was generated for, and holds its
@@ -194,15 +211,13 @@ namespace langmaker::semantics {
                 return true;
             }
 
-            // a list or a map of values holds a node for each of them, its value inside
-            AST::Prop items = prop.cardinality == Prop::LIST ? __SEMANTICS_VECTOR_PROP() : __SEMANTICS_MAP_PROP();
+            // a list or a map of values holds the value read of each of them
+            AST::Prop items = prop.cardinality == Prop::LIST ? __SEMANTICS_VALUES_PROP() : __SEMANTICS_DATA_MAP_PROP();
 
             for (const auto* one : found) {
-                AST::Node item = __SEMANTICS_NODE(0, one->start, one->end);
-                item.props[prop.key] = value(transform, *one);
-
-                if (items.kind == AST::Prop::VECTOR) items.value.vector.push_back(std::move(item));
-                else items.value.map[key_of(prop, *one)] = std::move(item);
+                AST::Prop item = value(transform, *one);
+                if (prop.cardinality == Prop::LIST) items.value.values.push_back(item.value.data);
+                else items.value.data_map[key_of(prop, *one)] = item.value.data;
             }
 
             out.props[prop.key] = std::move(items);

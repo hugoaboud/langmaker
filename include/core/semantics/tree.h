@@ -112,11 +112,17 @@ namespace langmaker::AST {
             NODE = 0x00,
             VECTOR,
             MAP,
-            DATA
+            DATA,
+            /* A list or a map of values, which the props of a prop of many values hold:
+               a text, a number, a flag, or a reference, as one value is held. */
+            VALUES,
+            DATA_MAP
         } kind = NODE;
 
         typedef std::vector<Node> Nodes;
         typedef std::unordered_map<std::string, Node> Entries;
+        typedef std::vector<Data> Values;
+        typedef std::unordered_map<std::string, Data> DataEntries;
 
         /** The props build and destroy the member their kind names, as a union cannot. */
         union Value {
@@ -124,6 +130,8 @@ namespace langmaker::AST {
             Nodes vector;
             Entries map;
             Data data;
+            Values values;
+            DataEntries data_map;
 
             Value(): node(nullptr) {}
             ~Value() {}
@@ -209,6 +217,20 @@ namespace langmaker::AST {
                             ss << it.first << ":\n" << it.second.to_str(file, depth + 1);
                         }
                         break;
+                    case Prop::VALUES:
+                        ss << prop.value.values.size() << " values\n";
+                        for (const auto& it : prop.value.values) {
+                            for (uint16_t i = 0; i < depth + 1; i++) ss << " ";
+                            ss << it.text(file) << "\n";
+                        }
+                        break;
+                    case Prop::DATA_MAP:
+                        ss << prop.value.data_map.size() << " entries\n";
+                        for (const auto& it : prop.value.data_map) {
+                            for (uint16_t i = 0; i < depth + 1; i++) ss << " ";
+                            ss << it.first << ": " << it.second.text(file) << "\n";
+                        }
+                        break;
                 }
             }
 
@@ -290,6 +312,51 @@ namespace langmaker::AST {
                             ss << '}';
                             break;
                         }
+                        case Prop::VALUES: {
+                            ss << '[';
+                            for (size_t i = 0; i < prop.value.values.size(); i++) {
+                                if (i > 0) ss << ',';
+                                const Data& data = prop.value.values[i];
+                                switch (data.kind) {
+                                    case Data::STRING:
+                                        if (data.value.string != nullptr && data.start == data.end) {
+                                            ss << '"' << json_escape(data.value.string) << '"';
+                                            break;
+                                        }
+                                        ss << data_json("text", data.start, data.end, data.text(file));
+                                        break;
+                                    case Data::REF: ss << ref_json(data.value.string, data.start, data.end, data.text(file)); break;
+                                    case Data::NUMBER: ss << data.value.number; break;
+                                    case Data::BOOLEAN: ss << (data.value.boolean ? "true" : "false"); break;
+                                }
+                            }
+                            ss << ']';
+                            break;
+                        }
+                        case Prop::DATA_MAP: {
+                            ss << '{';
+                            bool entry = true;
+                            for (const auto& it : prop.value.data_map) {
+                                if (!entry) ss << ',';
+                                entry = false;
+                                ss << '"' << json_escape(it.first) << "\":";
+                                const Data& data = it.second;
+                                switch (data.kind) {
+                                    case Data::STRING:
+                                        if (data.value.string != nullptr && data.start == data.end) {
+                                            ss << '"' << json_escape(data.value.string) << '"';
+                                            break;
+                                        }
+                                        ss << data_json("text", data.start, data.end, data.text(file));
+                                        break;
+                                    case Data::REF: ss << ref_json(data.value.string, data.start, data.end, data.text(file)); break;
+                                    case Data::NUMBER: ss << data.value.number; break;
+                                    case Data::BOOLEAN: ss << (data.value.boolean ? "true" : "false"); break;
+                                }
+                            }
+                            ss << '}';
+                            break;
+                        }
                     }
                 }
                 ss << '}';
@@ -334,7 +401,9 @@ namespace langmaker::AST {
             case Prop::MAP:
                 for (const auto& it : this->value.map) it.second.collect_errors(out);
                 break;
-            case Prop::DATA: break;
+            case Prop::DATA:
+            case Prop::VALUES:
+            case Prop::DATA_MAP: break;
         }
     }
 
@@ -344,6 +413,8 @@ namespace langmaker::AST {
             case Prop::VECTOR: this->value.vector.~Nodes(); break;
             case Prop::MAP: this->value.map.~Entries(); break;
             case Prop::DATA: this->value.data.~Data(); break;
+            case Prop::VALUES: this->value.values.~Values(); break;
+            case Prop::DATA_MAP: this->value.data_map.~DataEntries(); break;
         }
     }
 
@@ -356,6 +427,8 @@ namespace langmaker::AST {
             case Prop::VECTOR: new (&this->value.vector) Nodes(other.value.vector); break;
             case Prop::MAP: new (&this->value.map) Entries(other.value.map); break;
             case Prop::DATA: new (&this->value.data) Data(other.value.data); break;
+            case Prop::VALUES: new (&this->value.values) Values(other.value.values); break;
+            case Prop::DATA_MAP: new (&this->value.data_map) DataEntries(other.value.data_map); break;
         }
     }
 
@@ -369,6 +442,8 @@ namespace langmaker::AST {
             case Prop::VECTOR: new (&this->value.vector) Nodes(std::move(other.value.vector)); break;
             case Prop::MAP: new (&this->value.map) Entries(std::move(other.value.map)); break;
             case Prop::DATA: new (&this->value.data) Data(other.value.data); break;
+            case Prop::VALUES: new (&this->value.values) Values(std::move(other.value.values)); break;
+            case Prop::DATA_MAP: new (&this->value.data_map) DataEntries(std::move(other.value.data_map)); break;
         }
     }
 
@@ -383,7 +458,9 @@ namespace langmaker::AST {
             case Prop::MAP:
                 for (auto& it : this->value.map) it.second.link_parents(parent);
                 break;
-            case Prop::DATA: break;
+            case Prop::DATA:
+            case Prop::VALUES:
+            case Prop::DATA_MAP: break;
         }
     }
 

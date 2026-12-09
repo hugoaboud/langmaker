@@ -483,6 +483,44 @@ Item:
             qb_assert(says(read.generated.out, "\"text\":\"b\""))
         })
 
+        qb_test("a prop of a list of values holds the values, and not the rule of one", {
+            const std::string peg = R"PEG(grammar <- item+
+item <- name ','
+name <- [a-z]
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  names[] = text_of(item.name)
+)GSF";
+
+            const Asts read = asts("values", peg, gsf, "a,b,");
+            qb_assert_or(same_ast(read), std::cout << read.runtime.err << read.generated.err;)
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                qb_assert(says(out, "\"names\":[{"))
+                qb_assert(says(out, "\"text\":\"a\""))
+                qb_assert(says(out, "\"text\":\"b\""))
+            }
+        })
+
+        qb_test("a prop of a map of values holds the values by their keys", {
+            const std::string peg = R"PEG(grammar <- item+
+item <- name ','
+name <- [a-z]
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  names{$} = text_of(item.name)
+)GSF";
+
+            const Asts read = asts("value-map", peg, gsf, "a,b,");
+            qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)
+            qb_assert_or(read.generated.code == 0, std::cout << read.generated.err;)
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                qb_assert(says(out, "\"a\":{"))
+                qb_assert(says(out, "\"b\":{"))
+                qb_assert(says(out, "\"text\":\"a\""))
+                qb_assert(says(out, "\"text\":\"b\""))
+            }
+        })
+
         qb_test("a prop of a map of nodes keys each node by its selector", {
             // the key is `name` of each item, and not the whole item, which also holds `:`
             const std::string peg = R"PEG(grammar <- item+
