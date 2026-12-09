@@ -757,6 +757,10 @@ namespace smt_transform {
             out.cst_from = selector(tables, *cst, input);
             out.cst_to = (uint32_t) tables.terms.size();
         }
+        else if (const CST::Node* option = find(node, "enum_option")) {
+            out.right = semantics::AstCondition::ENUM;
+            out.value = tables.hold(name_of(*option, input));
+        }
 
         // the path the comparison reads, and where its terms start in the list of them
         out.from = (uint32_t) tables.ast_terms.size();

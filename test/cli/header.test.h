@@ -688,6 +688,32 @@ Thing:
             }
         })
 
+        qb_test("an enum option on the right of an expression is read by both parsers", {
+            const std::string peg = R"PEG(grammar <- object
+object <- a / b
+a <- 'a'
+b <- 'b'
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  object = #Object(object)
+
+Object:
+  type = enum({
+    A: a
+    B: b
+  })
+  target = ref<type == #A>($)
+)GSF";
+
+            const Asts read = asts("enum-ref", peg, gsf, "a");
+            qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)
+            qb_assert_or(read.generated.code == 0, std::cout << read.generated.err;)
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                qb_assert(says(out, "\"kind\":\"Object\""))
+                qb_assert(says(out, "\"target\":{\"kind\":\"ref\""))
+            }
+        })
+
         qb_test("a semantic case compares an ast path to a cst selector", {
             const std::string peg = R"PEG(grammar <- item
 item <- name

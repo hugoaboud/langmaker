@@ -319,7 +319,15 @@ namespace langmaker::semantics {
                 for (uint32_t at = rule.from; at < rule.to; at++) {
                     const Prop& prop = this->grammar.props[at];
                     if (!this->value(prop) || prop.cardinality != Prop::SINGLE) continue;
-                    if (this->enum_of(prop) != nullptr) continue;
+
+                    // an enum prop reads as the name of the branch it holds
+                    if (this->enum_of(prop) != nullptr) {
+                        out << "        if (std::string(key) == " << quoted(prop.key) << ") {\n";
+                        out << "            out = " << rule.name << "::" << prop.key << "_str(this->" << prop.key << ");\n";
+                        out << "            return true;\n";
+                        out << "        }\n";
+                        continue;
+                    }
 
                     out << "        if (std::string(key) == " << quoted(prop.key) << ") {\n";
                     out << "            if (this->" << prop.key << ".kind != AST::Data::STRING) return false;\n";
@@ -740,7 +748,7 @@ namespace langmaker::semantics {
                     out << "            { .kind = semantics::AstCondition::" << this->condition_kind(condition.kind);
                     if (condition.kind == AstCondition::TEST) {
                         out << ", .op = semantics::AstCondition::" << (condition.op == AstCondition::EQ ? "EQ" : "NEQ");
-                        out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : condition.right == AstCondition::CST ? "CST" : "TEXT");
+                        out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : condition.right == AstCondition::CST ? "CST" : condition.right == AstCondition::ENUM ? "ENUM" : "TEXT");
                         out << ", .value = " << quoted(condition.value);
                     }
                     if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
@@ -794,6 +802,9 @@ namespace langmaker::semantics {
                 out << "            if (condition.right == semantics::AstCondition::RULE) {\n";
                 out << "                if (value.node == nullptr) return false;\n";
                 out << "                return std::string(value.node->kind_str()) == condition.value;\n";
+                out << "            }\n";
+                out << "            if (condition.right == semantics::AstCondition::ENUM) {\n";
+                out << "                return value.is_text && ast_trimmed(value.text) == condition.value;\n";
                 out << "            }\n";
                 out << "            const std::string text = value.is_text ? value.text : value.node == nullptr ? std::string() : value.node->text(input);\n";
                 out << "            return ast_trimmed(text) == (condition.right == semantics::AstCondition::CST ? ast_trimmed(cst) : condition.value);\n";

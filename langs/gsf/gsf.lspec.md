@@ -447,12 +447,6 @@ Identifier{
 
 ```
 
-- a reference to the first identifier whose cst name matches the selected one
-
-```
-ref<^*.Identifier.name == $.name>(identifier)
-```
-
 - a semantic ruleset after the rules of a document
 
 ```

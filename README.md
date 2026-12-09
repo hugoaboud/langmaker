@@ -704,7 +704,9 @@ The `^` and `^*` terms may appear at any point in a path, not only at its start:
 If the path lands on a node, the right term must be an AST rule (ex: Animal). If it
 lands on a text, it must be a text (ex: 'hello'). A right value which starts with
 `$` is a cst selector read from the cst node the expression is read for: `$.name`
-reads the `name` of that node, and `$.cst.path` reads a path below it.
+reads the `name` of that node, and `$.cst.path` reads a path below it. A right value
+which starts with `#` is the option of an enum: `type == #A` holds when the `type`
+prop of the node is the option `A`.
 
 Multiple expressions can be combined with operators `and` and `or`:
 ```

@@ -206,6 +206,10 @@ namespace langmaker::semantics {
                 bool nested = false;
                 this->cst_of(*test.cst, out.cst_from, out.cst_to, nested);
             }
+            else if (this->given(test.option)) {
+                out.right = AstCondition::ENUM;
+                out.value = this->text_of(test.option);
+            }
             else {
                 out.right = AstCondition::TEXT;
                 out.value = hold(this->unquoted(this->given(test.text) ? test.text.text(this->input) : std::string()));

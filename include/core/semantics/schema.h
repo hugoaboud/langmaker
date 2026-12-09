@@ -158,7 +158,9 @@ namespace langmaker::semantics {
             /** A text, which the value the path lands on is compared to. */
             TEXT,
             /** A cst selector, which starts on the cst node the expression was read for. */
-            CST
+            CST,
+            /** The option of an enum, which the path lands on. */
+            ENUM
         } right = RULE;
 
         /** The rule, or the text, the comparison is made against. */

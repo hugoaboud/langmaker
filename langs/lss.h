@@ -285,17 +285,20 @@ namespace lss {
         }
 
         /** Whether a comparison holds for one value a path read. */
-        bool ast_holds(const semantics::AstCondition& condition, const AstValue& value, const std::string& input) {
+        bool ast_holds(const semantics::AstCondition& condition, const AstValue& value, const std::string& input, const std::string& cst) {
             if (condition.right == semantics::AstCondition::RULE) {
                 if (value.node == nullptr) return false;
                 return std::string(value.node->kind_str()) == condition.value;
             }
+            if (condition.right == semantics::AstCondition::ENUM) {
+                return value.is_text && ast_trimmed(value.text) == condition.value;
+            }
             const std::string text = value.is_text ? value.text : value.node == nullptr ? std::string() : value.node->text(input);
-            return ast_trimmed(text) == condition.value;
+            return ast_trimmed(text) == (condition.right == semantics::AstCondition::CST ? ast_trimmed(cst) : condition.value);
         }
 
         /** Whether one comparison of an ast expression holds for what its path read. */
-        bool ast_test(const semantics::AstCondition& condition, const Node* caller, const std::string& input) {
+        bool ast_test(const semantics::AstCondition& condition, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values, size_t& cst_at) {
             std::vector<AstValue> path = {};
             if (caller != nullptr) path.push_back({ .node = caller });
             for (uint32_t at = condition.from; at < condition.to && !path.empty(); at++) {
@@ -304,18 +307,24 @@ namespace lss {
                 path.swap(next);
             }
             if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();
+            std::string cst = {};
+            if (condition.right == semantics::AstCondition::CST) {
+                if (cst_values != nullptr && cst_at < cst_values->size()) cst = (*cst_values)[cst_at];
+                cst_at++;
+            }
             for (const auto& it : path) {
-                if (ast_holds(condition, it, input)) return condition.op == semantics::AstCondition::EQ;
+                if (ast_holds(condition, it, input, cst)) return condition.op == semantics::AstCondition::EQ;
             }
             return condition.op == semantics::AstCondition::NEQ;
         }
 
         /** Whether the ast expression of a case holds for the node which called it. */
-        bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input) {
+        bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values = nullptr) {
             std::vector<bool> held = {};
+            size_t cst_at = 0;
             for (uint32_t at = from; at < to; at++) {
                 const semantics::AstCondition& condition = AST_CONDITIONS[at];
-                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input)); continue; }
+                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input, cst_values, cst_at)); continue; }
                 if (held.size() < 2) return false;
                 const bool right = held.back(); held.pop_back();
                 const bool left = held.back(); held.pop_back();
@@ -930,10 +939,8 @@ namespace lss {
     inline void AssignParam::check(semantics::Checker& checker) const {
             checker.named("AssignParam", "", checker.text_of(this->start, this->end));
             if (this->key.kind == AST::Data::STRING) checker.named("AssignParam", "key", checker.text_of(this->key.start, this->key.end));
-            const bool resolved_12 = ast_expression(0, 1, this, checker.input);
-            checker.reference(this->type, resolved_12);
-            const bool resolved_13 = ast_expression(1, 2, this, checker.input);
-            for (const auto& it : this->modifiers) checker.reference(it, resolved_13);
+            checker.reference(this->type, ast_expression(0, 1, this, checker.input, &this->type.cst));
+            for (const auto& it : this->modifiers) checker.reference(it, ast_expression(1, 2, this, checker.input, &it.cst));
         }
     inline const Node* AssignParam::ast_prop(const char* key) const {
         return nullptr;
@@ -1315,6 +1322,8 @@ namespace lss {
                 found = by_index(found, 5);
                 if (!found.empty()) {
                     out->type = as_ref("TypeDecl.name", *found.front());
+                    std::vector<std::string> cst_values_0 = {};
+                    out->type.cst = std::move(cst_values_0);
                     filled = true;
                 }
             }
@@ -1326,7 +1335,10 @@ namespace lss {
                 found = by_rule(found, "modifier", 0);
                 found = by_index(found, 3);
                 for (const auto* one : found) {
-                    out->modifiers.push_back(as_ref("ModifierDecl.name", *one));
+                    AST::Data value = as_ref("ModifierDecl.name", *one);
+                    std::vector<std::string> cst_values_1 = {};
+                    value.cst = std::move(cst_values_1);
+                    out->modifiers.push_back(std::move(value));
                     filled = true;
                 }
             }

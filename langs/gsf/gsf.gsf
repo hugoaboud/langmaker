@@ -109,6 +109,7 @@ Test:
   rule? = text_of(ast_node.name)
   text? = text_of(text)
   cst? = #Cst(cst_value)
+  option? = text_of(enum_option.name)
   steps[]? = #AstStep(ast_path.ast_head / ast_path.ast_step)
 
 AstStep:

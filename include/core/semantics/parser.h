@@ -467,6 +467,14 @@ namespace langmaker::semantics {
                 return std::string(grammar.rules[value.node->kind].name) == condition.value;
             }
 
+            // an enum option is the name a prop holds, with no text of the document
+            if (condition.right == AstCondition::ENUM) {
+                return value.data != nullptr
+                    && value.data->kind == AST::Data::STRING
+                    && value.data->value.string != nullptr
+                    && trimmed(value.data->value.string) == condition.value;
+            }
+
             // a text is the value a prop holds, or the text of the node it holds
             const std::string text = value.data != nullptr ? value.data->text(input)
                 : value.node != nullptr ? value.node->text(input)

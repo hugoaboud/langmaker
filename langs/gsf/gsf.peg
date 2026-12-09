@@ -22,7 +22,7 @@ term <- group / conjunction / disjunction / comparison / ast_path
 group <- '(' ws* expression ws* ')'
 conjunction <- 'and'
 disjunction <- 'or'
-comparison <- ast_path ws* equality ws* (ast_node / text / cst_value)
+comparison <- ast_path ws* equality ws* (ast_node / text / cst_value / enum_option)
 equality <- eq / neq
 eq <- '=='
 neq <- '!='
@@ -35,6 +35,7 @@ ast_node <- name
 text <- ['] [\t !-&(-~]* [']
 // A cst selector on the right of a comparison starts on the cst node the expression is read for.
 cst_value <- '$' ws* ('.' ws* selector)?
+enum_option <- '#' ws* name
 
 prop <- name (ws* list / ws* map)? ws* optional? ws* '=' ws* variant ws* comment? eol
 list <- '[' ws* ']'
