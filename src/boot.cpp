@@ -752,6 +752,11 @@ namespace smt_transform {
             out.right = semantics::AstCondition::TEXT;
             out.value = tables.hold(unquoted(text->text(input)));
         }
+        else if (const CST::Node* cst = find(node, "cst")) {
+            out.right = semantics::AstCondition::CST;
+            out.cst_from = selector(tables, *cst, input);
+            out.cst_to = (uint32_t) tables.terms.size();
+        }
 
         // the path the comparison reads, and where its terms start in the list of them
         out.from = (uint32_t) tables.ast_terms.size();

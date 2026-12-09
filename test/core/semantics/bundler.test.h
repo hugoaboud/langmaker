@@ -759,8 +759,8 @@ namespace semantics_bundler_test {
                 // the case is read when the ast expression of it holds for the node which
                 // called the ruleset, and the node it builds is handed that one
                 qb_assert(holds(code, "// Shape -> Cat"))
-                qb_assert(holds(code, "if (ast_expression(0, 1, parent, input)) {"))
-                qb_assert(holds(code, "if (ast_expression(1, 2, parent, input)) {"))
+                qb_assert(holds(code, "if (ast_expression(0, 1, parent, input, &cst_values_0)) {"))
+                qb_assert(holds(code, "if (ast_expression(1, 2, parent, input, &cst_values_1)) {"))
                 qb_assert(holds(code, "Node* node = build_Cat(cst, input, parent);"))
                 qb_assert(holds(code, "Node* node = build_Dog(cst, input, parent);"))
                 qb_assert(holds(code, "if (node != nullptr) return node;"))
@@ -789,7 +789,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "{ .kind = semantics::AstCondition::AND },"))
 
                 // the code which reads them is written once for the parser
-                qb_assert(holds(code, "bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input) {"))
+                qb_assert(holds(code, "bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values = nullptr) {"))
                 qb_assert(holds(code, "void ast_step(const semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {"))
             })
 
@@ -814,8 +814,7 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Document", first);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "const bool resolved_0 = ast_expression(0, 1, this, checker.input);"))
-                qb_assert(holds(code, "checker.reference(this->buddy, resolved_0);"))
+                qb_assert(holds(code, "checker.reference(this->buddy, ast_expression(0, 1, this, checker.input, &this->buddy.cst));"))
             })
 
             qb_test("a node says what a prop of it holds, which an ast path reads", {

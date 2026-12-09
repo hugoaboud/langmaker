@@ -666,6 +666,49 @@ Fallback:
             }
         })
 
+        qb_test("a cst selector on the right of an expression is read by both parsers", {
+            const std::string peg = R"PEG(grammar <- item
+item <- name
+name <- [a-zA-Z_]+
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  node = #Thing(item)
+
+Thing:
+  name = text_of()
+  target = ref<name == $.name>($)
+)GSF";
+
+            const Asts read = asts("cst-ref", peg, gsf, "abc");
+            qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)
+            qb_assert_or(read.generated.code == 0, std::cout << read.generated.err;)
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                qb_assert(says(out, "\"kind\":\"Thing\""))
+                qb_assert(says(out, "\"target\":{\"kind\":\"ref\""))
+            }
+        })
+
+        qb_test("a semantic case compares an ast path to a cst selector", {
+            const std::string peg = R"PEG(grammar <- item
+item <- name
+name <- [a-zA-Z_]+
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  node = #Wrap(item)
+
+Wrap{
+  Match: $ == $.name
+}
+
+Match:
+)GSF";
+
+            const Asts read = asts("cst-case", peg, gsf, "abc");
+            qb_assert_or(same_ast(read), std::cout << read.runtime.err << read.generated.err;)
+            qb_assert(says(read.runtime.out, "\"kind\":\"Match\""))
+            qb_assert(says(read.generated.out, "\"kind\":\"Match\""))
+        })
+
         qb_test("a semantic ruleset picks the same case in both parsers", {
             const Asts read = asts("semantic-ruleset", SEMANTIC_PEG, SEMANTIC_GSF, "bird\nkitten\ncat\ndog\n");
             qb_assert_or(read.runtime.code == 0, std::cout << read.runtime.err;)

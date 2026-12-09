@@ -437,6 +437,22 @@ Identifier{
 
 ```
 
+- a comparison to a cst selector, read from the cst node the expression is for
+
+```
+Identifier{
+  Cat: name == $.name
+  Dog: ^*.Animal.name == $.name
+}
+
+```
+
+- a reference to the first identifier whose cst name matches the selected one
+
+```
+ref<^*.Identifier.name == $.name>(identifier)
+```
+
 - a semantic ruleset after the rules of a document
 
 ```

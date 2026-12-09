@@ -452,11 +452,15 @@ namespace langmaker::semantics {
                     // a reference names the node its ast expression reads, which starts on
                     // the node of the rule the reference is written in
                     if (transform->kind == Transform::REF) {
-                        const std::string resolved = "resolved_" + std::to_string(at);
-                        out << "            const bool " << resolved << " = ast_expression(" << transform->expr_from << ", " << transform->expr_to << ", this, checker.input);\n";
-                        if (prop.cardinality == Prop::SINGLE) out << "            checker.reference(" << member << ", " << resolved << ");\n";
-                        else if (prop.cardinality == Prop::LIST) out << "            for (const auto& it : " << member << ") checker.reference(it, " << resolved << ");\n";
-                        else out << "            for (const auto& it : " << member << ") checker.reference(it.second, " << resolved << ");\n";
+                        if (prop.cardinality == Prop::SINGLE) {
+                            out << "            checker.reference(" << member << ", ast_expression(" << transform->expr_from << ", " << transform->expr_to << ", this, checker.input, &" << member << ".cst));\n";
+                        }
+                        else if (prop.cardinality == Prop::LIST) {
+                            out << "            for (const auto& it : " << member << ") checker.reference(it, ast_expression(" << transform->expr_from << ", " << transform->expr_to << ", this, checker.input, &it.cst));\n";
+                        }
+                        else {
+                            out << "            for (const auto& it : " << member << ") checker.reference(it.second, ast_expression(" << transform->expr_from << ", " << transform->expr_to << ", this, checker.input, &it.second.cst));\n";
+                        }
                         continue;
                     }
 
@@ -736,7 +740,7 @@ namespace langmaker::semantics {
                     out << "            { .kind = semantics::AstCondition::" << this->condition_kind(condition.kind);
                     if (condition.kind == AstCondition::TEST) {
                         out << ", .op = semantics::AstCondition::" << (condition.op == AstCondition::EQ ? "EQ" : "NEQ");
-                        out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : "TEXT");
+                        out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : condition.right == AstCondition::CST ? "CST" : "TEXT");
                         out << ", .value = " << quoted(condition.value);
                     }
                     if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
@@ -786,17 +790,17 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
 
                 out << "        /** Whether a comparison holds for one value a path read. */\n";
-                out << "        bool ast_holds(const semantics::AstCondition& condition, const AstValue& value, const std::string& input) {\n";
+                out << "        bool ast_holds(const semantics::AstCondition& condition, const AstValue& value, const std::string& input, const std::string& cst) {\n";
                 out << "            if (condition.right == semantics::AstCondition::RULE) {\n";
                 out << "                if (value.node == nullptr) return false;\n";
                 out << "                return std::string(value.node->kind_str()) == condition.value;\n";
                 out << "            }\n";
                 out << "            const std::string text = value.is_text ? value.text : value.node == nullptr ? std::string() : value.node->text(input);\n";
-                out << "            return ast_trimmed(text) == condition.value;\n";
+                out << "            return ast_trimmed(text) == (condition.right == semantics::AstCondition::CST ? ast_trimmed(cst) : condition.value);\n";
                 out << "        }\n\n";
 
                 out << "        /** Whether one comparison of an ast expression holds for what its path read. */\n";
-                out << "        bool ast_test(const semantics::AstCondition& condition, const Node* caller, const std::string& input) {\n";
+                out << "        bool ast_test(const semantics::AstCondition& condition, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values, size_t& cst_at) {\n";
                 out << "            std::vector<AstValue> path = {};\n";
                 out << "            if (caller != nullptr) path.push_back({ .node = caller });\n";
                 out << "            for (uint32_t at = condition.from; at < condition.to && !path.empty(); at++) {\n";
@@ -805,18 +809,24 @@ namespace langmaker::semantics {
                 out << "                path.swap(next);\n";
                 out << "            }\n";
                 out << "            if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();\n";
+                out << "            std::string cst = {};\n";
+                out << "            if (condition.right == semantics::AstCondition::CST) {\n";
+                out << "                if (cst_values != nullptr && cst_at < cst_values->size()) cst = (*cst_values)[cst_at];\n";
+                out << "                cst_at++;\n";
+                out << "            }\n";
                 out << "            for (const auto& it : path) {\n";
-                out << "                if (ast_holds(condition, it, input)) return condition.op == semantics::AstCondition::EQ;\n";
+                out << "                if (ast_holds(condition, it, input, cst)) return condition.op == semantics::AstCondition::EQ;\n";
                 out << "            }\n";
                 out << "            return condition.op == semantics::AstCondition::NEQ;\n";
                 out << "        }\n\n";
 
                 out << "        /** Whether the ast expression of a case holds for the node which called it. */\n";
-                out << "        bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input) {\n";
+                out << "        bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values = nullptr) {\n";
                 out << "            std::vector<bool> held = {};\n";
+                out << "            size_t cst_at = 0;\n";
                 out << "            for (uint32_t at = from; at < to; at++) {\n";
                 out << "                const semantics::AstCondition& condition = AST_CONDITIONS[at];\n";
-                out << "                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input)); continue; }\n";
+                out << "                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input, cst_values, cst_at)); continue; }\n";
                 out << "                if (held.size() < 2) return false;\n";
                 out << "                const bool right = held.back(); held.pop_back();\n";
                 out << "                const bool left = held.back(); held.pop_back();\n";
@@ -936,6 +946,22 @@ namespace langmaker::semantics {
                 this->selector(prop.key_from, prop.key_to, indent, "key", start);
             }
 
+            /** The cst values of the cst selectors on the right of an expression, read from START. */
+            std::string cst_values(const uint32_t expr_from, const uint32_t expr_to, const std::string& indent, const std::string& start) {
+                const std::string into = "cst_values_" + std::to_string(expr_from);
+                out << indent << "std::vector<std::string> " << into << " = {};\n";
+                for (uint32_t at = expr_from; at < expr_to; at++) {
+                    const AstCondition& condition = this->grammar.conditions[at];
+                    if (condition.kind != AstCondition::TEST || condition.right != AstCondition::CST) continue;
+                    const std::string right = "cst_right_" + std::to_string(at);
+                    this->selector(condition.cst_from, condition.cst_to, indent, right, start);
+                    out << indent << "if (!" << right << ".empty()) { const auto* node = " << right << ".front(); " << into
+                        << ".push_back(input.substr(node->start, node->end - node->start)); }\n";
+                    out << indent << "else " << into << ".push_back(std::string());\n";
+                }
+                return into;
+            }
+
             /** What one transform of a prop reads, held in the member of the node. */
             void fill_prop(const std::string& rule, const Prop& prop, const Transform& transform, const std::string& indent, const char* filled) {
                 const std::string into = std::string("out->") + prop.key;
@@ -984,6 +1010,35 @@ namespace langmaker::semantics {
                     }
                     out << indent << "    " << filled << " = true;\n";
                     out << indent << "}\n";
+                    return;
+                }
+
+                // a reference keeps the cst values its expression reads of the node it names
+                if (transform.kind == Transform::REF) {
+                    const std::string path = quoted(this->path_of(transform).c_str());
+                    if (single) {
+                        out << indent << "if (!found.empty()) {\n";
+                        out << indent << "    " << into << " = as_ref(" << path << ", *found.front());\n";
+                        const std::string cst = this->cst_values(transform.expr_from, transform.expr_to, indent + "    ", "found.front()");
+                        out << indent << "    " << into << ".cst = std::move(" << cst << ");\n";
+                        out << indent << "    " << filled << " = true;\n";
+                        out << indent << "}\n";
+                    }
+                    else {
+                        out << indent << "for (const auto* one : found) {\n";
+                        out << indent << "    AST::Data value = as_ref(" << path << ", *one);\n";
+                        const std::string cst = this->cst_values(transform.expr_from, transform.expr_to, indent + "    ", "one");
+                        out << indent << "    value.cst = std::move(" << cst << ");\n";
+                        if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(std::move(value));\n";
+                        else {
+                            out << indent << "    {\n";
+                            this->map_key(prop, indent + "        ", "one");
+                            out << indent << "        " << into << "[key_of(key, input)] = std::move(value);\n";
+                            out << indent << "    }\n";
+                        }
+                        out << indent << "    " << filled << " = true;\n";
+                        out << indent << "}\n";
+                    }
                     return;
                 }
 
@@ -1075,19 +1130,22 @@ namespace langmaker::semantics {
                     // is read when the ast expression of it holds, and the node it builds is
                     // handed the node which called the ruleset, as the one which called it is
                     if (ruleset.semantic) {
-                        out << indent << "    if (ast_expression(" << item.expr_from << ", " << item.expr_to << ", parent, input)) {\n";
                         if (mapped) {
-                            this->selector(item.cst_from, item.cst_to, indent + "        ", "mapped");
-                            out << indent << "        for (const auto* one : mapped) {\n";
-                            out << indent << "            Node* node = build_" << item.name << "(*one, input, parent);\n";
-                            out << indent << "            if (node != nullptr) return node;\n";
-                            out << indent << "        }\n";
+                            this->selector(item.cst_from, item.cst_to, indent + "    ", "mapped");
+                            out << indent << "    for (const auto* one : mapped) {\n";
+                            const std::string cst = this->cst_values(item.expr_from, item.expr_to, indent + "        ", "one");
+                            out << indent << "        if (!ast_expression(" << item.expr_from << ", " << item.expr_to << ", parent, input, &" << cst << ")) continue;\n";
+                            out << indent << "        Node* node = build_" << item.name << "(*one, input, parent);\n";
+                            out << indent << "        if (node != nullptr) return node;\n";
+                            out << indent << "    }\n";
                         }
                         else {
+                            const std::string cst = this->cst_values(item.expr_from, item.expr_to, indent + "    ", "&cst");
+                            out << indent << "    if (ast_expression(" << item.expr_from << ", " << item.expr_to << ", parent, input, &" << cst << ")) {\n";
                             out << indent << "        Node* node = build_" << item.name << "(cst, input, parent);\n";
                             out << indent << "        if (node != nullptr) return node;\n";
+                            out << indent << "    }\n";
                         }
-                        out << indent << "    }\n";
                         out << indent << "}\n\n";
                         continue;
                     }

@@ -41,6 +41,10 @@ namespace langmaker::AST {
         uint32_t start = 0;
         uint32_t end = 0;
 
+        /** What each cst selector on the right of the ast expression read, in the order the
+            conditions are read: a reference keeps the cst node it was read of by them. */
+        std::vector<std::string> cst = {};
+
         std::string text(std::string file) const {
             if (this->end <= this->start) return "";
             return file.substr(this->start, this->end - this->start);

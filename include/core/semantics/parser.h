@@ -224,6 +224,19 @@ namespace langmaker::semantics {
             return true;
         }
 
+        /** What each cst selector on the right of an expression reads, in condition order. */
+        std::vector<std::string> cst_values(const uint32_t from, const uint32_t to, const CST::Node& node) {
+            std::vector<std::string> out = {};
+            for (uint32_t at = from; at < to; at++) {
+                const AstCondition& condition = grammar.conditions[at];
+                if (condition.kind != AstCondition::TEST || condition.right != AstCondition::CST) continue;
+                std::vector<const CST::Node*> found = {};
+                select(condition.cst_from, condition.cst_to, node, found);
+                out.push_back(found.empty() ? std::string() : found.front()->text(this->input));
+            }
+            return out;
+        }
+
         /** The value a node holds, read the way the transform reads it. */
         AST::Prop value(const Transform& transform, const CST::Node& node) {
             switch (transform.kind) {
@@ -233,7 +246,9 @@ namespace langmaker::semantics {
                 // none, and a reference of it names no rule
                 case Transform::REF: {
                     const bool named = this->grammar.names != nullptr && transform.name_from < transform.name_to;
-                    return __SEMANTICS_REF(named ? this->grammar.names[transform.name_from] : "", node.start, node.end);
+                    AST::Prop out = __SEMANTICS_REF(named ? this->grammar.names[transform.name_from] : "", node.start, node.end);
+                    out.value.data.cst = this->cst_values(transform.expr_from, transform.expr_to, node);
+                    return out;
                 }
                 default: return __SEMANTICS_TEXT(node.start, node.end);
             }
@@ -333,7 +348,6 @@ namespace langmaker::semantics {
         bool build_semantic(const Ruleset& ruleset, const CST::Node& node, AST::Node& out, const AST::Node* caller) {
             for (uint32_t at = ruleset.from; at < ruleset.to; at++) {
                 const Case& item = grammar.cases[at];
-                if (!evaluate(item.expr_from, item.expr_to, caller)) continue;
 
                 // the case builds the node it was handed, or the one its selector reads of it
                 std::vector<const CST::Node*> mapped = {};
@@ -341,6 +355,8 @@ namespace langmaker::semantics {
                 else mapped.push_back(&node);
 
                 for (const auto* one : mapped) {
+                    const std::vector<std::string> cst = this->cst_values(item.expr_from, item.expr_to, *one);
+                    if (!evaluate(item.expr_from, item.expr_to, caller, &cst)) continue;
                     if (build_case(item.name, *one, out, caller)) return true;
                 }
             }
@@ -354,13 +370,14 @@ namespace langmaker::semantics {
             were kept in: a comparison is put on a stack of values, and an operator takes the
             two above it and puts the one of the two, so a group is read where it stands.
         */
-        bool evaluate(const uint32_t from, const uint32_t to, const AST::Node* caller) {
+        bool evaluate(const uint32_t from, const uint32_t to, const AST::Node* caller, const std::vector<std::string>* cst_values = nullptr) {
             std::vector<bool> held = {};
+            size_t cst_at = 0;
 
             for (uint32_t at = from; at < to; at++) {
                 const AstCondition& condition = grammar.conditions[at];
                 if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
-                    held.push_back(this->test(condition, caller));
+                    held.push_back(this->test(condition, caller, cst_values, cst_at));
                     continue;
                 }
                 if (held.size() < 2) return false;
@@ -377,7 +394,7 @@ namespace langmaker::semantics {
 
         /** Whether a comparison holds for what the path of it read, which starts on the node
             which called the ruleset. */
-        bool test(const AstCondition& condition, const AST::Node* caller) {
+        bool test(const AstCondition& condition, const AST::Node* caller, const std::vector<std::string>* cst_values, size_t& cst_at) {
             std::vector<AstValue> path = {};
             if (caller != nullptr) path.push_back({ .node = caller });
 
@@ -390,10 +407,17 @@ namespace langmaker::semantics {
             // a path of an expression which has no comparison holds when it reads anything
             if (condition.kind == AstCondition::EXISTS) return !path.empty();
 
-            // `==` holds when something the path read is the rule, or the text, of it, and
-            // `!=` holds when nothing is
+            // a cst right value is read of the cst node the expression was read for
+            std::string cst = {};
+            if (condition.right == AstCondition::CST) {
+                if (cst_values != nullptr && cst_at < cst_values->size()) cst = (*cst_values)[cst_at];
+                cst_at++;
+            }
+
+            // `==` holds when something the path read is the rule, the text, or the cst text
+            // of it, and `!=` holds when nothing is
             for (const auto& it : path) {
-                if (this->holds(condition, it)) return condition.op == AstCondition::EQ;
+                if (this->holds(condition, it, cst)) return condition.op == AstCondition::EQ;
             }
             return condition.op == AstCondition::NEQ;
         }
@@ -436,7 +460,7 @@ namespace langmaker::semantics {
         }
 
         /** Whether a comparison holds for one value the path of it read. */
-        bool holds(const AstCondition& condition, const AstValue& value) {
+        bool holds(const AstCondition& condition, const AstValue& value, const std::string& cst) {
             // a rule is the kind of a node of the ast, which no value is
             if (condition.right == AstCondition::RULE) {
                 if (value.node == nullptr) return false;
@@ -447,7 +471,7 @@ namespace langmaker::semantics {
             const std::string text = value.data != nullptr ? value.data->text(input)
                 : value.node != nullptr ? value.node->text(input)
                 : std::string();
-            return trimmed(text) == condition.value;
+            return trimmed(text) == (condition.right == AstCondition::CST ? trimmed(cst) : condition.value);
         }
 
         /** A shaper: the nodes its props read, in the order it writes them. */

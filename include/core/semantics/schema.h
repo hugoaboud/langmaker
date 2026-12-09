@@ -156,11 +156,17 @@ namespace langmaker::semantics {
             /** A rule of the ast, which a node the path lands on is compared to. */
             RULE = 0x00,
             /** A text, which the value the path lands on is compared to. */
-            TEXT
+            TEXT,
+            /** A cst selector, which starts on the cst node the expression was read for. */
+            CST
         } right = RULE;
 
         /** The rule, or the text, the comparison is made against. */
         const char* value = "";
+
+        /** The selector of a CST right value, in the list of the terms of the syntax. */
+        uint32_t cst_from = 0;
+        uint32_t cst_to = 0;
 
         /** The terms of the path, in the list of them. */
         uint32_t from = 0;

@@ -201,6 +201,11 @@ namespace langmaker::semantics {
                 out.right = AstCondition::RULE;
                 out.value = this->text_of(test.rule);
             }
+            else if (test.cst != nullptr) {
+                out.right = AstCondition::CST;
+                bool nested = false;
+                this->cst_of(*test.cst, out.cst_from, out.cst_to, nested);
+            }
             else {
                 out.right = AstCondition::TEXT;
                 out.value = hold(this->unquoted(this->given(test.text) ? test.text.text(this->input) : std::string()));

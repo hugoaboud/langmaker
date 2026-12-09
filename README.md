@@ -530,6 +530,10 @@ names the `Identifier` ancestors of the node, and `ref<Type>(value)` names the n
 of the `Type` prop of it. A prop that holds a list holds as many references as the
 cst selector reads, in the order of the cst.
 
+A right value which starts with `$` is a cst selector read from the cst node the
+reference selects: `ref<^*.Identifier.name == $.name>(identifier)` names the first
+`Identifier` ancestor whose name is the name of the selected cst node.
+
 A reference whose expression reads no node stays unresolved, and the checks of the
 ast report it (`Unresolved reference 'zzz', no node matches '^* == Identifier'`), so
 a document whose references do not resolve is not silently wrong:
@@ -698,7 +702,9 @@ The `^` and `^*` terms may appear at any point in a path, not only at its start:
 `set_val.^*.name` reads the name of every parent of it.
 
 If the path lands on a node, the right term must be an AST rule (ex: Animal). If it
-lands on a text, it must be a text (ex: 'hello').
+lands on a text, it must be a text (ex: 'hello'). A right value which starts with
+`$` is a cst selector read from the cst node the expression is read for: `$.name`
+reads the `name` of that node, and `$.cst.path` reads a path below it.
 
 Multiple expressions can be combined with operators `and` and `or`:
 ```

@@ -176,9 +176,7 @@ namespace langmaker::semantics {
                 // a prop holds the nodes a transform of it built, or the values it read
                 const Transform* transform = prop.to > prop.from ? &grammar.transforms[prop.from] : nullptr;
                 if (transform != nullptr && transform->kind == Transform::REF) {
-                    Parser reader(grammar, this->input);
-                    const bool resolved = reader.evaluate(transform->expr_from, transform->expr_to, &node);
-                    this->references_prop(prop.key, found->second, resolved);
+                    this->references_prop(prop.key, found->second, *transform, node, grammar);
                     continue;
                 }
                 const bool nodes = transform != nullptr && transform->kind == Transform::RULE;
@@ -217,21 +215,21 @@ namespace langmaker::semantics {
         }
 
         /** The references a prop of a node holds, which the ast expression of them resolved. */
-        void references_prop(const char* key, const AST::Prop& prop, const bool resolved) {
+        void references_prop(const char* key, const AST::Prop& prop, const Transform& transform, const AST::Node& owner, const Grammar& grammar) {
             if (prop.kind == AST::Prop::DATA) {
-                this->reference(prop.value.data, resolved);
+                this->reference_prop(prop.value.data, transform, owner, grammar);
                 return;
             }
 
             if (prop.kind == AST::Prop::NODE) {
-                if (prop.value.node != nullptr) this->references_prop(key, prop.value.node->props.at(key), resolved);
+                if (prop.value.node != nullptr) this->references_prop(key, prop.value.node->props.at(key), transform, owner, grammar);
                 return;
             }
 
             if (prop.kind == AST::Prop::VECTOR) {
                 for (const auto& it : prop.value.vector) {
                     const auto found = it.props.find(key);
-                    if (found != it.props.end()) this->references_prop(key, found->second, resolved);
+                    if (found != it.props.end()) this->references_prop(key, found->second, transform, owner, grammar);
                 }
                 return;
             }
@@ -239,19 +237,26 @@ namespace langmaker::semantics {
             if (prop.kind == AST::Prop::MAP) {
                 for (const auto& it : prop.value.map) {
                     const auto found = it.second.props.find(key);
-                    if (found != it.second.props.end()) this->references_prop(key, found->second, resolved);
+                    if (found != it.second.props.end()) this->references_prop(key, found->second, transform, owner, grammar);
                 }
                 return;
             }
 
             if (prop.kind == AST::Prop::VALUES) {
-                for (const auto& it : prop.value.values) this->reference(it, resolved);
+                for (const auto& it : prop.value.values) this->reference_prop(it, transform, owner, grammar);
                 return;
             }
 
             if (prop.kind == AST::Prop::DATA_MAP) {
-                for (const auto& it : prop.value.data_map) this->reference(it.second, resolved);
+                for (const auto& it : prop.value.data_map) this->reference_prop(it.second, transform, owner, grammar);
             }
+        }
+
+        /** One reference value, resolved by its own cst context. */
+        void reference_prop(const AST::Data& data, const Transform& transform, const AST::Node& owner, const Grammar& grammar) {
+            Parser reader(grammar, this->input);
+            const bool resolved = reader.evaluate(transform.expr_from, transform.expr_to, &owner, &data.cst);
+            this->reference(data, resolved);
         }
 
         /** What a value a prop of a node holds says of it. */

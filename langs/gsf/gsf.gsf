@@ -105,9 +105,10 @@ Test:
     eq: equality.eq
     neq: equality.neq
   })
-  // what the path is compared to: a rule of the ast, or a text
+  // what the path is compared to: a rule of the ast, a text, or a cst selector
   rule? = text_of(ast_node.name)
   text? = text_of(text)
+  cst? = #Cst(cst_value)
   steps[]? = #AstStep(ast_path.ast_head / ast_path.ast_step)
 
 AstStep:
