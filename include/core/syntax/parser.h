@@ -3,6 +3,7 @@
 #include "schema.h"
 
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <iterator>
 #include <string>
@@ -373,10 +374,15 @@ namespace langmaker::syntax {
                     // a rule which reads no stack, and names no rule which does, leaves the
                     // stacks as they were: the values of them are kept where a rule reads one
                     const bool tracked = reads_stacks && this->rule_reads_stack[at];
+                    // a rule written as code is read by the function of it, which is what the
+                    // parser the bundler wrote reads a document with
+                    const Body body = this->grammar.bodies == nullptr ? nullptr : this->grammar.bodies[at];
                     while (true) {
                         // the values a stack held before the rule are kept where it read none
                         const size_t before = tracked ? this->captured() : 0;
-                        Reading next = match_alternatives(this->rule(at).from, this->rule(at).to, pos, this->rule(at).from);
+                        Reading next = body != nullptr
+                            ? body(*this, pos)
+                            : match_alternatives(this->rule(at).from, this->rule(at).to, pos, this->rule(at).from);
                         // the values the rule read of a stack are dropped where it ends, and
                         // a rule which read nothing puts back the values it started with
                         if (tracked) this->unnest(this->nesting, !next.ok, before);
@@ -569,15 +575,7 @@ namespace langmaker::syntax {
                 Reading one = match_term(i, index, at);
                 // a term which reads nothing stops the sequence, and says what it wanted: the
                 // terms it read before it are kept, so the tree of the text is its parts
-                if (!one.ok) {
-                    if (__SYNTAX_NEEDED(this->term(i).modifier)) want(at, i);
-                    out.ok = false;
-                    out.errors = std::move(one.errors);
-                    out.len += one.len;
-                    this->add_nodes(nodes, std::move(one.nodes));
-                    out.nodes = std::move(nodes);
-                    return out;
-                }
+                if (!one.ok) return this->stop(out, nodes, at, pos, i, one);
                 at += one.len;
                 index += one.terms;
                 out.len += one.len;
@@ -586,6 +584,74 @@ namespace langmaker::syntax {
 
             out.nodes = std::move(nodes);
             return out;
+        }
+
+        /** The reading of a sequence of terms which stops at one of them, which read nothing
+            where the text is: what the terms before it read is what the sequence read, and the
+            term is what the grammar wanted there, where the text is one being written. */
+        Reading stop(Reading& out, std::vector<CST::Node>& nodes, const size_t it, const size_t pos, const size_t at, Reading& one) {
+            if (__SYNTAX_NEEDED(this->term(at).modifier)) this->want(it, at);
+            out.ok = false;
+            out.errors = std::move(one.errors);
+            out.len = (uint32_t) (it - pos) + one.len;
+            this->add_nodes(nodes, std::move(one.nodes));
+            out.nodes = std::move(nodes);
+            return out;
+        }
+
+        /** The reading of a sequence of terms which stops at one of them, which is a term of
+            one kind: what a text being written could not read is said of it, and a text which
+            is read is not told what it does not hold. */
+        Reading stopped(Reading& out, std::vector<CST::Node>& nodes, const size_t it, const size_t pos, const size_t at) {
+            Reading one;
+            if (recovering) one.errors.push_back(unexpected(it, describe(this->term(at))));
+            return this->stop(out, nodes, it, pos, at, one);
+        }
+
+        /** One read of a term of a grammar, which is what a term of a kind is read by: a term
+            of a grammar written as code is read here where the code of it is the same for
+            every grammar, and as the code the bundler wrote for it where it is not. */
+        Reading step(const size_t at, const size_t index, const size_t pos) {
+            return this->match_once(this->term(at), index, pos);
+        }
+
+        /** The text a term read, as the node of it. */
+        static CST::Node text_node(const size_t index, const size_t start, const size_t end) {
+            return __SYNTAX_TEXT_NODE(index, start, end);
+        }
+
+        /** A rule which did not read the text where a term names it, and the code of the rule
+            read it: what a text being written read of the rule is kept as the node of it, and
+            a text which is read is not told what it does not hold. */
+        Reading rule_failed(const char* name, const size_t index, const size_t pos, Reading& one) {
+            Reading failed;
+            failed.ok = false;
+            failed.len = one.len;
+            failed.terms = one.terms;
+            if (!recovering) return failed;
+
+            std::vector<CST::Node> nodes = std::move(one.nodes);
+            std::vector<err::CST::Error> errors = std::move(one.errors);
+            this->keep_partial(name, index, pos, one.len, nodes, errors);
+            failed.errors = std::move(errors);
+            failed.nodes = std::move(nodes);
+            return failed;
+        }
+
+        /** The node a rule read at a place, which holds what the rule read of the text as it
+            is: a rule the code of which reads it where a term names it is no place of a
+            parse, so the node of it is made here. */
+        static CST::Node rule_node(const char* name, const size_t index, const size_t pos, Reading& one) {
+            CST::Node out = __SYNTAX_RULE_NODE(name, index, pos, pos + one.len);
+            out.children.set(std::move(one.nodes));
+            out.errors = std::move(one.errors);
+            return out;
+        }
+
+        /** Whether a set of characters of a grammar holds a byte, which the code a grammar is
+            written as holds as the bits of it: a byte is held where its bit is set. */
+        static bool held(const uint8_t* mask, const uint8_t ch) {
+            return (mask[ch >> 3] & (uint8_t) (1u << (ch & 7))) != 0;
         }
 
         /** Reads the nodes of a rule read at a place into a list of them: a node of the tree

@@ -16,6 +16,14 @@
 
 namespace langmaker::syntax {
 
+    struct Parser;
+    struct Reading;
+
+    /** What a rule of a grammar reads at a place, as the code the bundler wrote for it: a rule
+        of a grammar which was written as code is read by the function of it, and a rule of a
+        grammar compiled at run time is read by the terms of it. */
+    typedef Reading (*Body)(Parser&, size_t);
+
     /** A range of bytes (charmap) */
     struct Range {
         uint8_t from = 0;
@@ -93,6 +101,10 @@ namespace langmaker::syntax {
         const Term* terms = nullptr;
         const Rule* rules = nullptr;
         uint32_t rule_count = 0;
+        /* The body of each rule of the grammar, as the code the bundler wrote for it: a
+           grammar written as code is read by the functions of it, and one compiled at run
+           time has none, and is read by the terms of its rules. */
+        const Body* bodies = nullptr;
     };
 
     /*

@@ -375,10 +375,22 @@ namespace langmaker::semantics {
             const uint32_t from = (uint32_t) props.size();
             for (const gsf::Prop* one : rule.props) {
                 if (one == nullptr) continue;
-                props.push_back(this->prop(*one));
+                // a prop written twice is one prop of the name it is written with: what a node
+                // of the ast holds is read by the name of a prop, so it holds one of a name
+                const Prop prop = this->prop(*one);
+                if (this->prop_written(from, prop.key)) continue;
+                props.push_back(prop);
             }
             rules.push_back({ .name = this->text_of(rule.name), .from = from, .to = (uint32_t) props.size() });
             return (uint32_t) rules.size() - 1;
+        }
+
+        /** Whether the props of a rule hold the name this one is written with. */
+        bool prop_written(const uint32_t from, const char* key) const {
+            for (uint32_t at = from; at < props.size(); at++) {
+                if (std::string(props[at].key) == key) return true;
+            }
+            return false;
         }
 
         /** A ruleset, and where its cases start in the list of them. */

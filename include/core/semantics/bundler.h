@@ -69,7 +69,7 @@ namespace langmaker::semantics {
                 }
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
                     const Rule& rule = this->grammar.rules[at];
-                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                    for (const uint32_t prop_at : this->props_of(rule)) {
                         const Prop& prop = this->grammar.props[prop_at];
                         for (uint32_t one = prop.from; one < prop.to; one++) {
                             if (this->grammar.transforms[one].expr_to > this->grammar.transforms[one].expr_from) return true;
@@ -227,6 +227,20 @@ namespace langmaker::semantics {
 
             }
 
+            /** The props of a rule, once for each name written for it: what a node of the ast
+                holds is read by the name of a prop, so a node holds one value of a name. */
+            std::vector<uint32_t> props_of(const Rule& rule) const {
+                std::vector<uint32_t> out = {};
+                for (uint32_t at = rule.from; at < rule.to; at++) {
+                    bool written = false;
+                    for (uint32_t one = rule.from; one < at; one++) {
+                        if (std::string(this->grammar.props[one].key) == this->grammar.props[at].key) written = true;
+                    }
+                    if (!written) out.push_back(at);
+                }
+                return out;
+            }
+
             /** The structs of the rules, forward declared so one may hold another. */
             void forwards() {
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
@@ -244,7 +258,7 @@ namespace langmaker::semantics {
                     out << "    /** The rule `" << rule.name << "` of the gsf. */\n";
                     out << "    struct " << rule.name << " : Node {\n\n";
 
-                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                    for (const uint32_t prop_at : this->props_of(rule)) {
                         const Prop& prop = this->grammar.props[prop_at];
                         this->enumeration(prop);
                         out << "        " << this->type_of(prop) << ' ' << prop.key << " = {};\n";
@@ -307,7 +321,7 @@ namespace langmaker::semantics {
                 if (!this->has_expressions()) return;
 
                 out << "    inline const Node* " << rule.name << "::ast_prop(const char* key) const {\n";
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
                     if (this->value(prop) || prop.cardinality != Prop::SINGLE) continue;
                     out << "        if (std::string(key) == " << quoted(prop.key) << ") return this->" << prop.key << ";\n";
@@ -316,7 +330,7 @@ namespace langmaker::semantics {
                 out << "    }\n\n";
 
                 out << "    inline bool " << rule.name << "::ast_text(const char* key, const std::string& input, std::string& out) const {\n";
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
                     if (!this->value(prop) || prop.cardinality != Prop::SINGLE) continue;
 
@@ -351,7 +365,7 @@ namespace langmaker::semantics {
                     const Rule& rule = this->grammar.rules[at];
 
                     out << "    inline void " << rule.name << "::destroy() const {\n";
-                    for (uint32_t prop_at = rule.from; prop_at < rule.to; prop_at++) {
+                    for (const uint32_t prop_at : this->props_of(rule)) {
                         const Prop& prop = this->grammar.props[prop_at];
                         if (this->value(prop)) continue;
 
@@ -376,7 +390,7 @@ namespace langmaker::semantics {
 
                 out << "    inline void " << rule.name << "::collect_errors(std::vector<langmaker::err::AST::Error>& out) const {\n";
                 out << "            for (const auto& it : this->errors) out.push_back(it);\n";
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
                     if (this->value(prop)) continue;
                     if (prop.cardinality == Prop::SINGLE) {
@@ -395,7 +409,7 @@ namespace langmaker::semantics {
                 out << "            std::ostringstream ss;\n";
                 out << "            for (uint16_t i = 0; i < depth; i++) ss << \" \";\n";
                 out << "            ss << " << quoted(rule.name) << " << \" [\" << this->start << \":\" << this->end << \"]\\n\";\n";
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     this->print(rule.name, this->grammar.props[at]);
                 }
                 out << "            for (const auto& it : this->errors) ss << it.code_str() << \": \" << it.message() << \"\\n\";\n";
@@ -411,7 +425,7 @@ namespace langmaker::semantics {
                 // from the value of a prop, which holds a text or a reference and no props
                 out << "            ss << \",\\\"props\\\":{\";\n";
                 bool first = true;
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     this->json(rule.name, this->grammar.props[at], first);
                     first = false;
                 }
@@ -435,7 +449,7 @@ namespace langmaker::semantics {
                 out << "    inline void " << rule.name << "::check(langmaker::semantics::Checker& checker) const {\n";
                 out << "            checker.named(" << kind << ", \"\", checker.text_of(this->start, this->end));\n";
 
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
                     const Transform* transform = this->first(prop);
                     if (transform == nullptr) continue;
@@ -1120,7 +1134,7 @@ namespace langmaker::semantics {
                 // ast expression of a semantic ruleset reads the nodes above the one it builds
                 out << indent << "out->parent = parent;\n\n";
 
-                for (uint32_t at = rule.from; at < rule.to; at++) {
+                for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
 
                     out << indent << "// " << rule.name << '.' << prop.key << "\n";

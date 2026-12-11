@@ -165,7 +165,434 @@ namespace langmaker::syntax {
                 body << "        .terms = GRAMMAR_TERMS,\n";
                 body << "        .rules = GRAMMAR_RULES,\n";
                 body << "        .rule_count = " << grammar.rule_count << "u,\n";
+                body << "        .bodies = GRAMMAR_BODIES,\n";
                 body << "    };\n\n";
+            }
+
+            // The code the rules of the grammar are read by
+
+            /** The name the body of a range of terms is written with: a range of terms is what
+                a rule of a grammar reads, and a group of terms is read as one, so the name of a
+                body is the range it reads. */
+            static std::string alts_name(const uint32_t from, const uint32_t to) {
+                return "alts_" + std::to_string(from) + "_" + std::to_string(to);
+            }
+
+            /** The name the sequence of one alternative is written with. */
+            static std::string seq_name(const uint32_t from, const uint32_t to) {
+                return "seq_" + std::to_string(from) + "_" + std::to_string(to);
+            }
+
+            /** The text of a term, as a comment of the code which holds no line of its own. */
+            static std::string comment(const syntax::Term& term) {
+                std::string out = {};
+                switch (term.kind) {
+                    case syntax::Term::LITERAL: out = "literal "; break;
+                    case syntax::Term::CHARMAP: out = "set "; break;
+                    case syntax::Term::RULE: out = "rule "; break;
+                    case syntax::Term::GROUP: out = "group"; break;
+                    case syntax::Term::PARAMETER: out = "parameter"; break;
+                    case syntax::Term::MACRO: out = "expansion "; break;
+                    case syntax::Term::STACK: out = "stack "; break;
+                    case syntax::Term::END: out = "end of the text"; break;
+                    case syntax::Term::CHOICE: out = "choice"; break;
+                }
+                if (term.kind != syntax::Term::LITERAL && term.kind != syntax::Term::RULE
+                    && term.kind != syntax::Term::MACRO && term.kind != syntax::Term::STACK) {
+                    return out;
+                }
+
+                // the text of a term is quoted, so a byte of it which is a backslash ends no
+                // line of the code: a comment which ends with one is a line of its own and the
+                // line after it
+                out += '\'';
+                for (const char* at = term.text; *at != '\0' && out.size() < 40; at++) {
+                    const unsigned char ch = (unsigned char) *at;
+                    if (ch == '\\') out += "\\\\";
+                    else out += (ch < 0x20 || ch >= 0x7F) ? '.' : (char) ch;
+                }
+                out += '\'';
+                return out;
+            }
+
+            /** The alternatives a range of terms holds, which is what a rule of the grammar
+                reads: an alternative ends where a choice is written. */
+            std::vector<std::pair<uint32_t, uint32_t>> alternatives(const uint32_t from, const uint32_t to) const {
+                std::vector<std::pair<uint32_t, uint32_t>> out = {};
+                uint32_t start = from;
+                for (uint32_t at = from; at <= to; at++) {
+                    if (at < to && grammar.terms[at].kind != syntax::Term::CHOICE) continue;
+                    out.push_back({ start, at });
+                    start = at + 1;
+                }
+                return out;
+            }
+
+            /** Holds the range of terms a rule is read by, and the ones of the groups it
+                holds: a group of terms is read as a rule is, so it is written as one. */
+            void hold_readings(const uint32_t from, const uint32_t to, std::vector<std::pair<uint32_t, uint32_t>>& out) const {
+                for (uint32_t at = from; at < to; at++) {
+                    const syntax::Term& term = grammar.terms[at];
+                    if (term.kind != syntax::Term::GROUP && term.kind != syntax::Term::PARAMETER) continue;
+                    this->hold_readings(term.from, term.to, out);
+                }
+                for (const auto& one : out) {
+                    if (one.first == from && one.second == to) return;
+                }
+                out.push_back({ from, to });
+            }
+
+            /** The rules of the grammar by the names their terms are written with. */
+            std::unordered_map<std::string, uint32_t> rules_by_name = {};
+
+            /** Whether each rule of the grammar is read by the code of it where a term names
+                it: a rule which reads no stack, and no rule which does, reads the same text
+                wherever it stands, so the code of a term reads it where it is written. A rule
+                which reads itself, or an expansion which keeps what it read, is read by the
+                parser, which keeps what a rule read where it stands. */
+            std::vector<bool> direct = {};
+
+            void hold_direct() {
+                const uint32_t count = grammar.rule_count;
+                for (uint32_t at = 0; at < count; at++) this->rules_by_name[grammar.rules[at].name] = at;
+
+                std::vector<std::vector<uint32_t>> named = std::vector<std::vector<uint32_t>>(count);
+                for (uint32_t at = 0; at < count; at++) {
+                    this->named_rules(grammar.rules[at].from, grammar.rules[at].to, named[at]);
+                }
+
+                // a rule which reads a stack, and a rule which names one, is read where it
+                // stands: what it reads depends on the values of the stack
+                std::vector<bool> stacks = std::vector<bool>(count, false);
+                for (uint32_t at = 0; at < count; at++) {
+                    if (grammar.rules[at].is_stack || grammar.rules[at].is_macro) stacks[at] = true;
+                    else if (this->reads_stack(grammar.rules[at].from, grammar.rules[at].to)) stacks[at] = true;
+                }
+                for (bool changed = true; changed;) {
+                    changed = false;
+                    for (uint32_t at = 0; at < count; at++) {
+                        if (stacks[at]) continue;
+                        for (const uint32_t one : named[at]) {
+                            if (!stacks[one]) continue;
+                            stacks[at] = true;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+
+                this->direct.assign(count, false);
+                for (uint32_t at = 0; at < count; at++) {
+                    if (stacks[at]) continue;
+                    std::vector<bool> seen = std::vector<bool>(count, false);
+                    this->direct[at] = !this->reaches(named, at, at, seen);
+                }
+            }
+
+            /** Whether a rule reads the rule it is, which is what a rule which is written in
+                the terms of itself says: it is read by the parser, which grows what it read. */
+            bool reaches(const std::vector<std::vector<uint32_t>>& named, const uint32_t from, const uint32_t to, std::vector<bool>& seen) const {
+                for (const uint32_t one : named[from]) {
+                    if (one == to) return true;
+                    if (seen[one]) continue;
+                    seen[one] = true;
+                    if (this->reaches(named, one, to, seen)) return true;
+                }
+                return false;
+            }
+
+            /** The rules a range of terms names, which are the ones it reads. */
+            void named_rules(const uint32_t from, const uint32_t to, std::vector<uint32_t>& out) const {
+                for (uint32_t at = from; at < to; at++) {
+                    const syntax::Term& term = grammar.terms[at];
+                    if (term.kind == syntax::Term::GROUP || term.kind == syntax::Term::PARAMETER) {
+                        this->named_rules(term.from, term.to, out);
+                        continue;
+                    }
+                    if (term.kind != syntax::Term::RULE) continue;
+                    const auto found = this->rules_by_name.find(term.text);
+                    if (found != this->rules_by_name.end()) out.push_back(found->second);
+                }
+            }
+
+            /** Whether a range of terms reads a stack where it stands. */
+            bool reads_stack(const uint32_t from, const uint32_t to) const {
+                for (uint32_t at = from; at < to; at++) {
+                    const syntax::Term& term = grammar.terms[at];
+                    if (term.kind == syntax::Term::STACK) return true;
+                    if (term.kind == syntax::Term::GROUP && this->reads_stack(term.from, term.to)) return true;
+                }
+                return false;
+            }
+
+            /** Writes the sets of characters of the grammar as the bytes each of them holds: a
+                byte of a text is held by the set of a term, and a parser which reads a text
+                reads a byte of it and not a list of ranges for every byte. */
+            void charmaps() {
+                bool any = false;
+                for (uint32_t at = 0; at < this->terms_count(); at++) {
+                    const syntax::Term& term = grammar.terms[at];
+                    if (term.kind != syntax::Term::CHARMAP || term.range_count == 0) continue;
+
+                    uint8_t mask[32] = {};
+                    for (uint32_t one = 0; one < term.range_count; one++) {
+                        for (uint32_t ch = term.ranges[one].from; ch <= term.ranges[one].to; ch++) {
+                            mask[ch >> 3] |= (uint8_t) (1u << (ch & 7));
+                        }
+                    }
+
+                    if (!any) body << "    // The bytes each set of characters of the grammar holds, as the bits of them\n\n";
+                    any = true;
+                    body << "    const uint8_t GRAMMAR_CHARMAP_" << at << "[32] = {";
+                    for (uint32_t one = 0; one < 32; one++) body << (one == 0 ? " " : ", ") << (uint32_t) mask[one];
+                    body << " };\n";
+                }
+                if (any) body << "\n";
+            }
+
+            /** Writes the code the rules of the grammar are read by: an alternative reads the
+                terms of it one after another, and a rule reads the first alternative which
+                does. */
+            void readings() {
+                std::vector<std::pair<uint32_t, uint32_t>> ranges = {};
+                for (uint32_t at = 0; at < grammar.rule_count; at++) {
+                    this->hold_readings(grammar.rules[at].from, grammar.rules[at].to, ranges);
+                }
+
+                body << "    // The code the rules of the grammar are read by, written by the bundler\n\n";
+                for (const auto& range : ranges) {
+                    body << "    syntax::Reading " << alts_name(range.first, range.second) << "(syntax::Parser& p, size_t pos);\n";
+                    for (const auto& one : this->alternatives(range.first, range.second)) {
+                        body << "    syntax::Reading " << seq_name(one.first, one.second) << "(syntax::Parser& p, size_t pos);\n";
+                    }
+                }
+                body << "\n";
+
+                for (const auto& range : ranges) {
+                    this->write_alts(range.first, range.second);
+                    for (const auto& one : this->alternatives(range.first, range.second)) {
+                        this->write_seq(one.first, one.second, range.first);
+                    }
+                }
+
+                body << "    /** What each rule of the grammar reads at a place, as the code of it. */\n";
+                body << "    const syntax::Body GRAMMAR_BODIES[] = {\n";
+                for (uint32_t at = 0; at < grammar.rule_count; at++) {
+                    body << "        &" << alts_name(grammar.rules[at].from, grammar.rules[at].to)
+                         << ", // " << grammar.rules[at].name << "\n";
+                }
+                body << "    };\n\n";
+            }
+
+            /** Writes what a range of terms reads, which is the first alternative of it which
+                reads the text. */
+            void write_alts(const uint32_t from, const uint32_t to) {
+                const std::vector<std::pair<uint32_t, uint32_t>> alts = this->alternatives(from, to);
+
+                body << "    /** The terms " << from << ".." << to << " of the grammar, by the alternatives of them. */\n";
+                body << "    syntax::Reading " << alts_name(from, to) << "(syntax::Parser& p, size_t pos) {\n";
+                for (size_t at = 0; at < alts.size(); at++) {
+                    const std::string name = seq_name(alts[at].first, alts[at].second);
+                    if (at == 0) {
+                        body << "        syntax::Reading best = " << name << "(p, pos);\n";
+                        body << "        if (best.ok) return best;\n";
+                        continue;
+                    }
+                    // the alternative which got the furthest into the text is what a text being
+                    // written is told of, which is why a text is not read
+                    body << "        {\n";
+                    body << "            syntax::Reading one = " << name << "(p, pos);\n";
+                    body << "            if (one.ok) return one;\n";
+                    body << "            if (one.len > best.len) best = std::move(one);\n";
+                    body << "        }\n";
+                }
+                body << "        return best;\n";
+                body << "    }\n\n";
+            }
+
+            /** Writes one alternative of a range of terms, which reads the terms of it. */
+            void write_seq(const uint32_t from, const uint32_t to, const uint32_t base) {
+                body << "    /** The terms " << from << ".." << to << " of the grammar, as one alternative of it. */\n";
+                body << "    syntax::Reading " << seq_name(from, to) << "(syntax::Parser& p, size_t pos) {\n";
+                body << "        syntax::Reading out;\n";
+                body << "        out.ok = true;\n";
+                body << "        size_t it = pos;\n";
+                body << "        size_t index = " << (from - base) << ";\n";
+                body << "        std::vector<CST::Node> nodes = {};\n";
+
+                for (uint32_t at = from; at < to; at++) this->write_term(at);
+
+                body << "\n        out.len = (uint32_t) (it - pos);\n";
+                body << "        out.nodes = std::move(nodes);\n";
+                body << "        (void) index;\n";
+                body << "        return out;\n";
+                body << "    }\n\n";
+            }
+
+            /** Writes the code one term of the grammar is read by: a term of a kind the code
+                holds a reading of is read here, and a term of any other kind is read by the
+                parser, which is what a term of a grammar reads of a text. */
+            void write_term(const uint32_t at) {
+                const syntax::Term& term = grammar.terms[at];
+                const bool many = term.modifier == syntax::Term::ZERO_OR_N || term.modifier == syntax::Term::ONE_OR_N;
+                // a term the grammar requires, and one it does not: a term read as often as it
+                // can of zero times needs nothing
+                const bool needed = term.modifier == syntax::Term::ONCE || term.modifier == syntax::Term::ONE_OR_N;
+                const bool plain = term.predicate == syntax::Term::NONE;
+                const bool run = plain && many && (term.kind == syntax::Term::CHARMAP || term.kind == syntax::Term::LITERAL);
+
+                body << "\n        // term " << at << ", " << comment(term) << "\n";
+
+                if (run) return this->write_run(at, needed);
+                if (plain && term.kind == syntax::Term::LITERAL) return this->write_literal(at, needed);
+                if (plain && term.kind == syntax::Term::CHARMAP) return this->write_charmap(at, needed);
+
+                if (plain && term.kind == syntax::Term::END) {
+                    // the end of the text reads nothing, and a term which reads nothing ends a
+                    // repetition of itself, so what it reads is where the text ends
+                    if (needed) body << "        if (it < p.len) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                    body << "        index += 1;\n";
+                    return;
+                }
+
+                this->write_step(at, needed, many);
+            }
+
+            /** Writes a literal of the grammar, which a text is read by as the bytes of it. */
+            void write_literal(const uint32_t at, const bool needed) {
+                const size_t size = std::string(grammar.terms[at].text).size();
+                const std::string text = write(grammar.terms[at].text);
+                const std::string test = "p.len - it >= " + std::to_string(size)
+                    + " && std::memcmp(p.input.data() + it, " + text + ", " + std::to_string(size) + ") == 0";
+
+                if (!needed) {
+                    body << "        if (" << test << ") {\n";
+                    body << "            nodes.push_back(p.text_node(index, it, it + " << size << "));\n";
+                    body << "            it += " << size << ";\n";
+                    body << "        }\n";
+                    body << "        index += 1;\n";
+                    return;
+                }
+                body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                body << "        nodes.push_back(p.text_node(index, it, it + " << size << "));\n";
+                body << "        it += " << size << ";\n";
+                body << "        index += 1;\n";
+            }
+
+            /** Writes a set of characters of the grammar, which a text is read by as the bytes
+                of it. */
+            void write_charmap(const uint32_t at, const bool needed) {
+                const std::string test = "it < p.len && syntax::Parser::held(GRAMMAR_CHARMAP_" + std::to_string(at)
+                    + ", (uint8_t) p.input[it])";
+
+                if (!needed) {
+                    body << "        if (" << test << ") {\n";
+                    body << "            nodes.push_back(p.text_node(index, it, it + 1));\n";
+                    body << "            it++;\n";
+                    body << "        }\n";
+                    body << "        index += 1;\n";
+                    return;
+                }
+                body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                body << "        nodes.push_back(p.text_node(index, it, it + 1));\n";
+                body << "        it++;\n";
+                body << "        index += 1;\n";
+            }
+
+            /** Writes a run of text, which is what a term read `*` or `+` times reads: the text
+                of the run is one node of the tree, and not one node for each byte of it. */
+            void write_run(const uint32_t at, const bool needed) {
+                const syntax::Term& term = grammar.terms[at];
+                body << "        {\n";
+                body << "            const size_t start = it;\n";
+
+                if (term.kind == syntax::Term::LITERAL) {
+                    const size_t size = std::string(term.text).size();
+                    if (size > 0) {
+                        body << "            while (p.len - it >= " << size << " && std::memcmp(p.input.data() + it, "
+                             << write(term.text) << ", " << size << ") == 0) it += " << size << ";\n";
+                    }
+                }
+                else {
+                    body << "            while (it < p.len && syntax::Parser::held(GRAMMAR_CHARMAP_" << at << ", (uint8_t) p.input[it])) it++;\n";
+                }
+
+                body << "            if (it == start) {\n";
+                if (needed) body << "                return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                body << "            }\n";
+                body << "            else nodes.push_back(p.text_node(index, start, it));\n";
+                body << "        }\n";
+                body << "        index += 1;\n";
+            }
+
+            /** Writes a term any other kind of a grammar is read by, which the parser reads:
+                what a term of a grammar reads of a text is what the parser reads of it. */
+            void write_step(const uint32_t at, const bool needed, const bool many) {
+                // a term which names a rule the code of which reads it is read by that code,
+                // and every other term is read by the parser
+                const syntax::Term& term = grammar.terms[at];
+                const auto found = this->rules_by_name.find(term.text);
+                const bool named = term.kind == syntax::Term::RULE && found != this->rules_by_name.end();
+                const bool code = named && this->direct[found->second];
+
+                // what one read of the term is, and what it is where it reads nothing: a rule
+                // the code of which reads it keeps what it read as the node of the rule, and
+                // says so of the rule where the text being written is
+                std::string read = "p.step(" + std::to_string(at) + ", index, it)";
+                std::string keep = "syntax::Parser::add_nodes(nodes, std::move(one.nodes));";
+                std::string fail = "return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", one);";
+                std::string lost = needed ? "failed = std::move(one);" : "";
+                if (code) {
+                    const syntax::Rule& rule = grammar.rules[found->second];
+                    const std::string name = write(rule.name);
+                    read = alts_name(rule.from, rule.to) + "(p, it)";
+                    keep = "nodes.push_back(syntax::Parser::rule_node(" + name + ", index, it, one));";
+                    fail = "{ syntax::Reading said = p.rule_failed(" + name + ", index, it, one);"
+                        + " return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", said); }";
+                    lost = needed ? "failed = p.rule_failed(" + name + ", index, it, one);" : "";
+                }
+
+                if (!many) {
+                    body << "        {\n";
+                    body << "            syntax::Reading one = " << read << ";\n";
+                    if (needed) {
+                        body << "            if (!one.ok) " << fail << "\n";
+                        body << "            " << keep << "\n";
+                        body << "            it += one.len;\n";
+                        body << "            index += one.terms;\n";
+                    }
+                    else {
+                        body << "            if (one.ok) {\n";
+                        body << "                " << keep << "\n";
+                        body << "                it += one.len;\n";
+                        body << "                index += one.terms;\n";
+                        body << "            }\n";
+                        body << "            else index += 1;\n";
+                    }
+                    body << "        }\n";
+                    return;
+                }
+
+                // a term which reads as much of the text as it reads, which `*` and `+` write
+                body << "        {\n";
+                body << "            unsigned count = 0;\n";
+                body << "            size_t terms = 1;\n";
+                if (needed) body << "            syntax::Reading failed;\n";
+                body << "            while (true) {\n";
+                body << "                syntax::Reading one = " << read << ";\n";
+                body << "                if (!one.ok) {\n";
+                if (needed) body << "                    " << lost << "\n";
+                body << "                    break;\n";
+                body << "                }\n";
+                body << "                " << keep << "\n";
+                body << "                it += one.len;\n";
+                body << "                terms = one.terms;\n";
+                body << "                count++;\n";
+                body << "                if (one.len == 0) break;\n";
+                body << "            }\n";
+                if (needed) body << "            if (count == 0) return p.stop(out, nodes, it, pos, " << at << ", failed);\n";
+                body << "            index += count == 0 ? 1 : terms;\n";
+                body << "        }\n";
             }
         };
     }
@@ -194,9 +621,12 @@ namespace langmaker::syntax {
 
         Encoder encoder(grammar);
         encoder.hold();
+        encoder.hold_direct();
         encoder.ranges_table();
+        encoder.charmaps();
         encoder.terms();
         encoder.rules();
+        encoder.readings();
         encoder.grammar_table();
 
         std::ostringstream body;
@@ -209,8 +639,22 @@ namespace langmaker::syntax {
         body << "  }\n";
         body << "  /** The tables of the syntax of this parser, which a grammar of it is read with. */\n";
         body << "  inline const syntax::Grammar& grammar() { return GRAMMAR; }\n";
+        body << "  /** The tables of this parser, as a grammar which no code reads: what the terms\n";
+        body << "      of the rules of it read, which is what the parser itself reads a text by. */\n";
+        body << "  inline const syntax::Grammar& interpreted() {\n";
+        body << "      static const syntax::Grammar tables = {\n";
+        body << "          .terms = GRAMMAR.terms,\n";
+        body << "          .rules = GRAMMAR.rules,\n";
+        body << "          .rule_count = GRAMMAR.rule_count,\n";
+        body << "          .bodies = nullptr,\n";
+        body << "      };\n";
+        body << "      return tables;\n";
+        body << "  }\n";
         body << "  inline const syntax::res_t parse(std::string input, syntax::Context context = {}) {\n";
         body << "      return syntax::parse(GRAMMAR, std::move(input), std::move(context));\n";
+        body << "  }\n";
+        body << "  inline const syntax::res_t interpret(std::string input, syntax::Context context = {}) {\n";
+        body << "      return syntax::parse(interpreted(), std::move(input), std::move(context));\n";
         body << "  }\n";
         body << "}\n\n";
 

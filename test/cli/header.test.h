@@ -67,6 +67,84 @@ int main(int argc, char* argv[]) {
 }
 )ANIMAL";
 
+    /** The peg of a language of sums, which is left recursive: a sum is a sum and a number,
+        or a number, which is read as the sum which nests to the left. */
+    const char* const RECURSIVE_PEG = R"SUM(grammar <- sum eol
+sum <- sum ws '+' ws number / number
+number <- [0-9]+
+ws <- [ \t]*
+eol <- '\n' / '\0'
+)SUM";
+
+    /** The program which reads a sum with the code of its language and with the terms of it,
+        and says what both of them read, and how the sum of it nests. */
+    const char* const RECURSIVE_READER = R"SUM(#include <iostream>
+#include <string>
+#include <vector>
+
+#include "sum.h"
+
+static void collect(const CST::Node& node, std::vector<const CST::Node*>& out) {
+    if (node.rule == "sum") out.push_back(&node);
+    for (const auto& one : node.children) collect(one, out);
+}
+
+int main() {
+    const std::string text = "1 + 2 + 3\n";
+
+    const syntax::res_t codes = sum::parse(text);
+    const syntax::res_t terms = sum::interpret(text);
+    if (codes.cst == nullptr || terms.cst == nullptr) {
+        std::cout << "unread" << std::endl;
+        return 1;
+    }
+
+    std::cout << (codes.ok ? "codes ok" : "codes not ok") << std::endl;
+    std::cout << (codes.cst->to_json(text) == terms.cst->to_json(text) ? "same" : "different") << std::endl;
+
+    // the rule of a sum is read again where it is written, so the sum of three numbers is a
+    // sum of a sum and a number, and not a sum of a number and a sum
+    std::vector<const CST::Node*> sums = {};
+    collect(*codes.cst, sums);
+    std::cout << "sums " << sums.size() << std::endl;
+    for (const auto* one : sums) std::cout << "sum " << one->start << " " << one->end << std::endl;
+
+    delete codes.cst;
+    delete terms.cst;
+    return 0;
+}
+)SUM";
+
+    /** The header of a left recursive language, written where the cases keep it, and the
+        program which reads a sum with it, built once. */
+    inline const Program& recursive_reader() {
+        static Program held = {};
+        if (!held.path.empty() || !held.error.empty()) return held;
+
+        const std::string folder = folder_of("recursive");
+        const std::string peg = written("recursive/sum.peg", RECURSIVE_PEG);
+        const std::string header = folder + "/sum.h";
+
+        const Run run = checked(command() + " header " + quote(peg) + " -o " + quote(header));
+        if (run.code != 0) {
+            held.error = run.err;
+            return held;
+        }
+
+        const std::string source = (scratch() / "recursive_reader.cpp").string();
+        save(source, RECURSIVE_READER);
+
+        const std::string exe = (scratch() / "recursive_reader").string();
+        const Run built = build(source, exe, "-I " + quote(folder) + " -I " + quote((root() / "langs").string()));
+        if (built.code != 0) {
+            held.error = built.err;
+            return held;
+        }
+
+        held.path = exe;
+        return held;
+    }
+
     /** The header of the language, written where the cases keep it, and the program which
         reads a document with it, built once. */
     inline const Program& semantic_reader() {
@@ -771,6 +849,32 @@ Match:
                 qb_assert(says(read.runtime.out, std::string("\"kind\":\"") + kind + "\""))
                 qb_assert(says(read.generated.out, std::string("\"kind\":\"") + kind + "\""))
             }
+        })
+    })
+
+    qb_describe("A left recursive rule", {
+        qb_test("a rule read again where it is written is read the same by both parsers", {
+            const Program& reader = recursive_reader();
+            qb_assert_or(reader.error.empty(), { std::cout << reader.error << std::endl; })
+
+            const Run run = checked(quote(reader.path));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "codes ok"))
+            qb_assert(says(run.out, "same"))
+        })
+
+        qb_test("a sum of three numbers nests to the left, and not to the right", {
+            const Program& reader = recursive_reader();
+            qb_assert_or(reader.error.empty(), { std::cout << reader.error << std::endl; })
+
+            // the sums of `1 + 2 + 3` are the whole text, the sum of the two first numbers, and
+            // the first number: every one of them starts where the text does
+            const Run run = checked(quote(reader.path));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "sums 3"))
+            qb_assert(says(run.out, "sum 0 9"))
+            qb_assert(says(run.out, "sum 0 5"))
+            qb_assert(says(run.out, "sum 0 1"))
         })
     })
 
