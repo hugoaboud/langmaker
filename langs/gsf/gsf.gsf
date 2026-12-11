@@ -1,5 +1,3 @@
-// The ast of a GSF document: every node a compiler of one reads, out of the cst of it.
-
 [Grammar]:
   rules[]? = #Rule(rule)
   rulesets[]? = #Ruleset(ruleset / semantic_ruleset)
@@ -63,6 +61,7 @@ Shaper:
 
 Entry:
   key = text_of(name)
+  cst = #CST(cst)
   cst = #CST(cst)
 
 Ruleset:

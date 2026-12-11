@@ -398,9 +398,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::Grammar grammar = schema.grammar();
             const syntax::res_t read = syntax::parse(grammar, "aaa");
             READS(read, "aaa")
-            qb_assert(read.cst->children.size() == 3)
-            NODE(read.cst->children[0], LITERAL, 0, 0, 1)
-            NODE(read.cst->children[2], LITERAL, 0, 2, 3)
+            // a run of text is one node, which says where the run starts and where it ends
+            qb_assert(read.cst->children.size() == 1)
+            NODE(read.cst->children[0], LITERAL, 0, 0, 3)
             delete read.cst;
 
             // one or more needs the first reading
@@ -416,7 +416,10 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::Grammar grammar = schema.grammar();
             const syntax::res_t many = syntax::parse(grammar, "aab");
             READS(many, "aab")
-            qb_assert(many.cst->children.size() == 3)
+            // the run of the term, and the literal after it
+            qb_assert(many.cst->children.size() == 2)
+            NODE(many.cst->children[0], LITERAL, 0, 0, 2)
+            NODE(many.cst->children[1], LITERAL, 1, 2, 3)
             delete many.cst;
 
             const syntax::res_t none = syntax::parse(grammar, "b");
@@ -484,17 +487,20 @@ qb_suite(syntax_parser, "syntax > parser", {
             // the expansion read the text the macro kept, where the method wrote it
             const CST::Node& method = read.cst->children[2].children[0];
             qb_assert(method.text(text) == "post card\n")
-            qb_assert(method.children.size() == 7)
+            // the expansion, the space after it, the run of the text and the end of the line
+            qb_assert(method.children.size() == 4)
 
             // the node of the macro stays where the method expanded it, and the terms of
             // the macro are below it
             RULE_NODE(method.children[0], "@verb", 0, 21, 25)
             qb_assert(method.children[0].text(text) == "post")
-            qb_assert(method.children[0].children.size() == 4)
-            qb_assert(method.children[0].children[3].text(text) == "t")
+            // the run of the text the macro read is one node of it
+            qb_assert(method.children[0].children.size() == 1)
+            qb_assert(method.children[0].children[0].text(text) == "post")
 
-            // the method reads on after the expansion
-            NODE(method.children[1], LITERAL, 4, 25, 26)
+            // the method reads on after the expansion, at the term which follows it: the
+            // expansion stood for one step of the macro, which read the run of the text
+            NODE(method.children[1], LITERAL, 1, 25, 26)
             delete read.cst;
         })
 

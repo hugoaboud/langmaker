@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -9,6 +10,34 @@
 #include "util/json.h"
 
 namespace langmaker::CST {
+
+    struct Node;
+
+    /** The nodes a node holds. A rule read at a place reads one tree, and every node which
+        holds that rule at that place holds the tree it read: the tree of a document is held
+        once, and read by each of the nodes it is written under, instead of being copied into
+        every node which holds it, which is what a text of thousands of lines costs. */
+    struct Kids {
+        std::shared_ptr<std::vector<Node>> held = nullptr;
+
+        size_t size() const;
+        bool empty() const;
+        const Node& operator[](const size_t at) const;
+        Node& operator[](const size_t at);
+        const Node* begin() const;
+        const Node* end() const;
+
+        /** The nodes, and the list of them a node which builds a tree adds to. */
+        const std::vector<Node>& list() const;
+        std::vector<Node>& list();
+
+        /** Holds the nodes of a list, which are no longer the list of the caller. */
+        void set(std::vector<Node>&& nodes);
+
+        /** Holds the nodes of a list as it is, which is what a tree read at a place is held
+            by every node which reads it. */
+        void operator=(const Kids& other) { this->held = other.held; }
+    };
 
     struct Node {
 
@@ -37,8 +66,8 @@ namespace langmaker::CST {
         // Parent (filled after parsing full CST)
         const Node* parent = nullptr;
     
-        // Children node
-        std::vector<Node> children = {};
+        // Children node, which a rule reads once and every node which holds it holds
+        Kids children = {};
     
         // Errors
         // A node only stores it's own errors. It's parent only carries the "child_has_error" flag,
@@ -140,9 +169,35 @@ namespace langmaker::CST {
         }
     };
     
+    // The nodes a node holds
+
+    inline size_t Kids::size() const { return this->held == nullptr ? 0 : this->held->size(); }
+    inline bool Kids::empty() const { return this->held == nullptr || this->held->empty(); }
+    inline const Node& Kids::operator[](const size_t at) const { return (*this->held)[at]; }
+    inline Node& Kids::operator[](const size_t at) { return (*this->held)[at]; }
+    inline const Node* Kids::begin() const { return this->held == nullptr ? nullptr : this->held->data(); }
+    inline const Node* Kids::end() const { return this->held == nullptr ? nullptr : this->held->data() + this->held->size(); }
+    inline std::vector<Node>& Kids::list() { return *this->held; }
+
+    inline const std::vector<Node>& Kids::list() const {
+        static const std::vector<Node> none = {};
+        return this->held == nullptr ? none : *this->held;
+    }
+
+    inline void Kids::set(std::vector<Node>&& nodes) {
+        // a node which read no text holds no list of nodes, and one which read a text holds
+        // the list of it as it was read
+        if (nodes.empty()) {
+            this->held = nullptr;
+            return;
+        }
+        this->held = std::make_shared<std::vector<Node>>(std::move(nodes));
+    }
+
     /** Links every node to its parent; call it once, after parsing. */
     inline void link_parents(Node& node, const Node* parent = nullptr) {
         node.parent = parent;
-        for (auto& it : node.children) link_parents(it, &node);
+        if (node.children.held == nullptr) return;
+        for (auto& it : node.children.list()) link_parents(it, &node);
     }
 }

@@ -45,7 +45,10 @@ static CST::Node cst_group(const uint32_t term, const uint32_t start, const uint
 }
 
 static void add_child(CST::Node& parent, const CST::Node& child) {
-    parent.children.push_back(child);
+    // the nodes a node holds are held as one list, which a test adds to as a tree is built
+    std::vector<CST::Node> children = parent.children.held == nullptr ? std::vector<CST::Node>() : *parent.children.held;
+    children.push_back(child);
+    parent.children.set(std::move(children));
 }
 
 /**
