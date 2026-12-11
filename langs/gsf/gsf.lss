@@ -22,21 +22,19 @@
   color: #98c379
 }
 
-#number {
+#keyword {
   color: #4296b5
 }
 
-// The operators of an ast expression, and the terms of a path of one, are what the
-// semantics of GSF does not name: they are styled as the operators of the notation.
 regex {
   "//.*": comment
-  "[^:]+:": identifier
-  "#[a-zA-Z_][a-zA-Z0-9_]*": identifier
-  "text_of|value_of|exists|enum": operator
-  "\b(and|or)\b": operator
-  "==|!=": operator
-  "\^(\*)?": operator
-  "\$": operator
-  "'[^']*'": text
-  "[0-9]+": number
+  "[\[\]?=|]": operator
+}
+
+semantics {
+  Rule.name: identifier
+  Ruleset.name: identifier
+  Ruleset.name: identifier
+  Cst: text
+  Transform: keyword
 }
