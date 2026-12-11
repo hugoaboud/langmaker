@@ -389,7 +389,7 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "inline Word* build(const CST::Node& cst, const std::string& input = \"\") {"))
+                qb_assert(holds(code, "inline Word* build(const langmaker::CST::Node& cst, const std::string& input = \"\") {"))
                 qb_assert(holds(code, "return build_Word(cst, input);"))
             })
 
@@ -440,7 +440,7 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "AST::Data text = {};"))
+                qb_assert(holds(code, "langmaker::AST::Data text = {};"))
             })
 
             qb_test("a prop of a list holds many nodes", {
@@ -552,7 +552,7 @@ namespace semantics_bundler_test {
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "ss << \"Word\" << \" [\" << this->start << \":\" << this->end << \"]\\n\";"))
                 // a value prints as what it is
-                qb_assert(holds(code, "case AST::Data::NUMBER: ss << this->size.value.number; break;"))
+                qb_assert(holds(code, "case langmaker::AST::Data::NUMBER: ss << this->size.value.number; break;"))
                 qb_assert(holds(code, "default: ss << '\"' << this->text.text(file) << '\"'; break;"))
                 // a node prints below the one which holds it
                 qb_assert(holds(code, "ss << \"word\" << \":\\n\";"))
@@ -624,16 +624,16 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {"))
-                qb_assert(holds(code, "void by_rule_in(Nodes& out, const CST::Node& node, const char* rule, const uint16_t index) {"))
+                qb_assert(holds(code, "void by_rule_in(Nodes& out, const langmaker::CST::Node& node, const char* rule, const uint16_t index) {"))
                 qb_assert(holds(code, "Nodes by_group(Nodes from, const char* rule, const uint16_t term) {"))
                 qb_assert(holds(code, "Nodes by_index(Nodes from, const uint16_t term) {"))
                 qb_assert(holds(code, "Nodes by_parent(Nodes from) {"))
                 qb_assert(holds(code, "Nodes by_position(Nodes nodes) {"))
-                qb_assert(holds(code, "AST::Data as_text(const CST::Node& node) {"))
-                qb_assert(holds(code, "AST::Data as_number(const CST::Node& node, const std::string& input) {"))
-                qb_assert(holds(code, "AST::Data as_flag(const bool value) {"))
+                qb_assert(holds(code, "langmaker::AST::Data as_text(const langmaker::CST::Node& node) {"))
+                qb_assert(holds(code, "langmaker::AST::Data as_number(const langmaker::CST::Node& node, const std::string& input) {"))
+                qb_assert(holds(code, "langmaker::AST::Data as_flag(const bool value) {"))
                 qb_assert(holds(code, "std::string key_of(const Nodes& found, const std::string& input) {"))
-                qb_assert(holds(code, "inline void value_json(std::ostringstream& ss, const AST::Data& data, const std::string& file) {"))
+                qb_assert(holds(code, "inline void value_json(std::ostringstream& ss, const langmaker::AST::Data& data, const std::string& file) {"))
             })
 
             qb_test("a selector reads one step of it after another", {
@@ -709,7 +709,7 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 // a prop written as required says why it is not there
-                qb_assert(holds(code, "if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { \"Word\", \"text\" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });"))
+                qb_assert(holds(code, "if (!filled) out->errors.push_back({ .code = langmaker::err::AST::MISSING_PROP, .refs = { \"Word\", \"text\" }, .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });"))
                 // and one written as optional does not
                 qb_assert(holds(code, ".refs = { \"Word\", \"maybe\" }") == false)
             })
@@ -727,11 +727,11 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "struct Shape;"))
-                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input, Node* parent) {"))
+                qb_assert(holds(code, "Node* build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
                 qb_assert(holds(code, "// Shape -> Square"))
                 qb_assert(holds(code, "// Shape -> Circle"))
                 // the case reads the node the ruleset was handed
-                qb_assert(holds(code, "const CST::Node& cst_of_case = cst;"))
+                qb_assert(holds(code, "const langmaker::CST::Node& cst_of_case = cst;"))
                 qb_assert(holds(code, "Node* node = build_Square(cst_of_case, input, parent);"))
                 qb_assert(holds(code, "if (node != nullptr) return node;"))
             })
@@ -751,7 +751,7 @@ namespace semantics_bundler_test {
                 // the node the case was handed is the one its first selector read
                 qb_assert(holds(code, "mapped = by_rule(mapped, \"shape\", 0);"))
                 qb_assert(holds(code, "for (const auto* from : mapped) {"))
-                qb_assert(holds(code, "const CST::Node& cst_of_case = *from;"))
+                qb_assert(holds(code, "const langmaker::CST::Node& cst_of_case = *from;"))
                 // and the one it builds is the one its second selector reads of that node
                 qb_assert(holds(code, "Nodes read = { &cst_of_case };"))
                 qb_assert(holds(code, "read = by_rule(read, \"circle\", 0);"))
@@ -772,7 +772,7 @@ namespace semantics_bundler_test {
                 schema.ruleset("Shape", cases, true);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "Node* build_Shape(const CST::Node& cst, const std::string& input, Node* parent) {"))
+                qb_assert(holds(code, "Node* build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
                 // the case is read when the ast expression of it holds for the node which
                 // called the ruleset, and the node it builds is handed that one
                 qb_assert(holds(code, "// Shape -> Cat"))
@@ -795,19 +795,19 @@ namespace semantics_bundler_test {
                 schema.ruleset("Shape", cases, true);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "const semantics::AstTerm AST_TERMS[3] = {"))
-                qb_assert(holds(code, "{ .kind = semantics::AstTerm::ANCESTOR, .key = \"\" },"))
-                qb_assert(holds(code, "{ .kind = semantics::AstTerm::PROP, .key = \"kind\" },"))
-                qb_assert(holds(code, "{ .kind = semantics::AstTerm::SELF, .key = \"\" },"))
+                qb_assert(holds(code, "const langmaker::semantics::AstTerm AST_TERMS[3] = {"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstTerm::ANCESTOR, .key = \"\" },"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstTerm::PROP, .key = \"kind\" },"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstTerm::SELF, .key = \"\" },"))
 
-                qb_assert(holds(code, "const semantics::AstCondition AST_CONDITIONS[3] = {"))
-                qb_assert(holds(code, "{ .kind = semantics::AstCondition::TEST, .op = semantics::AstCondition::EQ, .right = semantics::AstCondition::RULE, .value = \"Document\", .from = 0, .to = 2 },"))
-                qb_assert(holds(code, "{ .kind = semantics::AstCondition::TEST, .op = semantics::AstCondition::NEQ, .right = semantics::AstCondition::TEXT, .value = \"cat\", .from = 2, .to = 3 },"))
-                qb_assert(holds(code, "{ .kind = semantics::AstCondition::AND },"))
+                qb_assert(holds(code, "const langmaker::semantics::AstCondition AST_CONDITIONS[3] = {"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstCondition::TEST, .op = langmaker::semantics::AstCondition::EQ, .right = langmaker::semantics::AstCondition::RULE, .value = \"Document\", .from = 0, .to = 2 },"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstCondition::TEST, .op = langmaker::semantics::AstCondition::NEQ, .right = langmaker::semantics::AstCondition::TEXT, .value = \"cat\", .from = 2, .to = 3 },"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstCondition::AND },"))
 
                 // the code which reads them is written once for the parser
                 qb_assert(holds(code, "bool ast_expression(const uint32_t from, const uint32_t to, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values = nullptr) {"))
-                qb_assert(holds(code, "void ast_step(const semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {"))
+                qb_assert(holds(code, "void ast_step(const langmaker::semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {"))
             })
 
             qb_test("a path of an ast expression is generated as an exists condition", {
@@ -818,8 +818,8 @@ namespace semantics_bundler_test {
                 schema.ruleset("Shape", cases, true);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "{ .kind = semantics::AstCondition::EXISTS, .from = 0, .to = 1 },"))
-                qb_assert(holds(code, "if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();"))
+                qb_assert(holds(code, "{ .kind = langmaker::semantics::AstCondition::EXISTS, .from = 0, .to = 1 },"))
+                qb_assert(holds(code, "if (condition.kind == langmaker::semantics::AstCondition::EXISTS) return !path.empty();"))
             })
 
             qb_test("a reference is checked by the ast expression of it", {
@@ -857,7 +857,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "if (std::string(key) == \"word\") return this->word;"))
                 qb_assert(holds(code, "inline bool Word::ast_text(const char* key, const std::string& input, std::string& out) const {"))
                 qb_assert(holds(code, "if (std::string(key) == \"text\") {"))
-                qb_assert(holds(code, "if (this->text.kind != AST::Data::STRING) return false;"))
+                qb_assert(holds(code, "if (this->text.kind != langmaker::AST::Data::STRING) return false;"))
                 qb_assert(holds(code, "out = this->text.text(input);"))
             })
 
@@ -869,7 +869,7 @@ namespace semantics_bundler_test {
                 schema.ruleset("Shape", cases);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "const semantics::AstCondition AST_CONDITIONS[] = {") == false)
+                qb_assert(holds(code, "const langmaker::semantics::AstCondition AST_CONDITIONS[] = {") == false)
                 qb_assert(holds(code, "bool ast_expression(") == false)
                 qb_assert(holds(code, "ast_prop(const char*) const") == false)
             })

@@ -99,31 +99,38 @@ namespace semantics_compiler_test {
         return out;
     }
 
+    /** A reference of the gsf: the text it names a node by, and what it reads of it. */
+    inline gsf::Reference* reference(const std::string& name) {
+        gsf::Reference* out = kept(new gsf::Reference());
+        out->rule = text(name);
+        return out;
+    }
+
     // The cst a transform or an entry reads
 
     /** A cst of the alternatives of a selector, which the first one to read something is. */
-    inline gsf::Cst* alternatives(const std::vector<gsf::Selector*>& held) {
-        gsf::Cst* out = kept(new gsf::Cst());
-        out->kind = gsf::Cst::Kind::SELECTOR;
+    inline gsf::CST* alternatives(const std::vector<gsf::Selector*>& held) {
+        gsf::CST* out = kept(new gsf::CST());
+        out->kind = gsf::CST::Kind::SELECTOR;
         out->selectors = held;
         return out;
     }
 
-    inline gsf::Cst* on(const gsf::Selector* selector) {
+    inline gsf::CST* on(const gsf::Selector* selector) {
         return alternatives({ const_cast<gsf::Selector*>(selector) });
     }
 
-    inline gsf::Cst* on(const gsf::Shaper* shaper) {
-        gsf::Cst* out = kept(new gsf::Cst());
-        out->kind = gsf::Cst::Kind::SHAPER;
+    inline gsf::CST* on(const gsf::Shaper* shaper) {
+        gsf::CST* out = kept(new gsf::CST());
+        out->kind = gsf::CST::Kind::SHAPER;
         out->shaper = const_cast<gsf::Shaper*>(shaper);
         return out;
     }
 
-    inline gsf::Entry* entry(const std::string& key, const gsf::Cst* cst) {
+    inline gsf::Entry* entry(const std::string& key, const gsf::CST* cst) {
         gsf::Entry* out = kept(new gsf::Entry());
         out->key = text(key);
-        out->cst = const_cast<gsf::Cst*>(cst);
+        out->cst = const_cast<gsf::CST*>(cst);
         return out;
     }
 
@@ -142,10 +149,10 @@ namespace semantics_compiler_test {
         return out;
     }
 
-    inline gsf::Transform* text_of(const gsf::Cst* cst) {
+    inline gsf::Transform* text_of(const gsf::CST* cst) {
         gsf::Transform* out = kept(new gsf::Transform());
         out->kind = gsf::Transform::Kind::TEXT_OF;
-        out->cst = const_cast<gsf::Cst*>(cst);
+        out->cst = const_cast<gsf::CST*>(cst);
         return out;
     }
 
@@ -170,11 +177,11 @@ namespace semantics_compiler_test {
         return out;
     }
 
-    inline gsf::Transform* node_of(const std::string& rule, const gsf::Cst* cst) {
+    inline gsf::Transform* node_of(const std::string& rule, const gsf::CST* cst) {
         gsf::Transform* out = kept(new gsf::Transform());
         out->kind = gsf::Transform::Kind::NODE;
-        out->rule = text(rule);
-        out->cst = const_cast<gsf::Cst*>(cst);
+        out->rule = reference(rule);
+        out->cst = const_cast<gsf::CST*>(cst);
         return out;
     }
 
@@ -210,11 +217,11 @@ namespace semantics_compiler_test {
         return out;
     }
 
-    inline gsf::Case* case_of(const std::string& name, const gsf::Cst* mapped = nullptr, const gsf::Cst* read = nullptr) {
+    inline gsf::Case* case_of(const std::string& name, const gsf::CST* mapped = nullptr, const gsf::CST* read = nullptr) {
         gsf::Case* out = kept(new gsf::Case());
-        out->name = text(name);
-        out->mapped = const_cast<gsf::Cst*>(mapped);
-        out->read = const_cast<gsf::Cst*>(read);
+        out->name = reference(name);
+        out->mapped = const_cast<gsf::CST*>(mapped);
+        out->read = const_cast<gsf::CST*>(read);
         return out;
     }
 
@@ -307,7 +314,7 @@ namespace semantics_compiler_test {
     }
 
     /** A case of a semantic ruleset: the rule it builds, and the expression which picks it. */
-    inline gsf::Case* semantic_case_of(const std::string& name, const gsf::Expression* expression, const gsf::Cst* mapped = nullptr) {
+    inline gsf::Case* semantic_case_of(const std::string& name, const gsf::Expression* expression, const gsf::CST* mapped = nullptr) {
         gsf::Case* out = case_of(name, mapped, nullptr);
         out->expression = const_cast<gsf::Expression*>(expression);
         return out;

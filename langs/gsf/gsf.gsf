@@ -33,12 +33,11 @@ Transform:
     node: transformer.node
     reference: transformer.reference
   })
-  rule? = text_of(transformer.node.name)
-  // the ast expression a reference is resolved by, from the node of the rule it is in
+  rule? = #Reference(transformer.node.name)
   expression? = #Expression(transformer.reference.expression)
-  cst? = #Cst(cst)
+  cst? = #CST(cst)
 
-Cst:
+CST:
   kind = enum({
     selector: selector
     shaper: shaper
@@ -64,27 +63,22 @@ Shaper:
 
 Entry:
   key = text_of(name)
-  cst = #Cst(cst)
+  cst = #CST(cst)
 
 Ruleset:
   name = text_of(name)
-  // a ruleset of ast expressions picks the case of a node by the ast of it, and not by
-  // a selector of its cst
   is_semantic = exists(semantic_case)
   cases[]? = #Case(case / semantic_case)
 
 Case:
-  name = text_of(name)
-  mapped? = #Cst(mapped.cst)
-  read? = #Cst(read.cst)
-  // the ast expression of a case of a semantic ruleset
+  name = #Reference(name)
+  mapped? = #CST(mapped.cst)
+  read? = #CST(read.cst)
   expression? = #Expression(expression)
 
 Expression:
   items[]? = #Item(term)
 
-// A term of an ast expression: a group, an operator, a comparison, or a path which is
-// true when it reads anything.
 Item:
   kind = enum({
     group: group
@@ -105,10 +99,9 @@ Test:
     eq: equality.eq
     neq: equality.neq
   })
-  // what the path is compared to: a rule of the ast, a text, or a cst selector
   rule? = text_of(ast_node.name)
   text? = text_of(text)
-  cst? = #Cst(cst_value)
+  cst? = #CST(cst_value)
   option? = text_of(enum_option.name)
   steps[]? = #AstStep(ast_path.ast_head / ast_path.ast_step)
 
@@ -120,3 +113,6 @@ AstStep:
     key: ast_key
   })
   key? = text_of(ast_key.name)
+
+Reference:
+  rule? = ref<Rule.name>()

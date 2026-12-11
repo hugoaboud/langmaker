@@ -1,9 +1,11 @@
 [Spec]:
   root = #Section(section)
 
+// A line of a section is a section of it, which is written as a title, or a test of it, which
+// is written with the code it expects something of
 Entry<
-  Section: 0.section
-  Test: 0.test
+  Section: section
+  Test: test
 >
 
 Section:

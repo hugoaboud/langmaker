@@ -132,7 +132,7 @@ interface Specced {
 
 /** What the language of the workspace said of a document, and what that document is drawn
     with: a document is read once for each version of it, and again when the language which
-    reads it is written again, which is what the generation of the language says. */
+    reads it is compiled again, which is what the generation of the language says. */
 interface Held {
     version: number;
     generation: number;
@@ -427,9 +427,14 @@ export class LiveServer implements vscode.Disposable {
     /** What the language which is selected said of each document, by the uri of it, and what
         each of them is drawn with. */
     private held_documents = new Map<string, Held>();
-    /** How often the language which is selected was compiled and styled: what a document says
-        of itself is what the language of it says now, and not what it said before. */
-    private generation = 0;
+    /** How often the language which is selected was compiled, and how often the sheet of it was
+        read: what a document says of itself is what the language says now, and what it is drawn
+        with is what the sheet of it says now. */
+    private compiled_at = 0;
+    private styled_at = 0;
+    /** How often the spec of the language was read, and the language it was tested of. */
+    private spec_at = 0;
+    private tested_at = "";
 
     constructor(folder: string) {
         this.folder = folder;
@@ -481,9 +486,26 @@ export class LiveServer implements vscode.Disposable {
         return this.held_errors;
     }
 
-    /** How many tests of the spec passed, and how many did not. */
+    /** How many tests of the spec passed, and how many did not, as the language is written now:
+        the tests of a spec are run when they are asked for, since reading every document of a
+        spec is no part of reading a document of the language. */
     get results(): { passed: number; failed: number } {
+        this.run_tests();
         return this.counts;
+    }
+
+    /** Runs the tests of the spec of the language which is selected, when they were not run of
+        the language as it is written now. */
+    run_tests(): void {
+        const now = this.compiled_at + ":" + this.styled_at + ":" + this.spec_at;
+        if (this.tested_at === now) return;
+
+        this.tested_at = now;
+        this.counts = { passed: 0, failed: 0 };
+        if (this.held_spec === null || !this.compiled.ok) return;
+
+        // a test of a spec is a document of the language, which the language reads as it is now
+        this.run(this.held_spec.entries);
     }
 
     /** The manifest of the workspace, which is what its languages are declared in. */
@@ -554,8 +576,10 @@ export class LiveServer implements vscode.Disposable {
         return await vscode.languages.setTextDocumentLanguage(document, this.id);
     }
 
-    /** A file changed: the language of it is compiled, styled and tested again when it is one
-        of the files of the language which is selected, and the manifest is read when it is. */
+    /** A file changed: the part of the language which it is written in is read again, and the
+        manifest is read again when it is the one which changed. A file of a language is read as
+        what it is, so a sheet which is written again is no reason to compile the language, and
+        a notation which is written again is no reason to read the sheet of it again. */
     refresh(document: vscode.TextDocument): void {
         const file = document.uri.fsPath;
 
@@ -569,9 +593,14 @@ export class LiveServer implements vscode.Disposable {
             return;
         }
 
-        if (!this.reads(document)) return;
+        const selected = this.held_selected;
+        if (selected === null) return;
 
-        this.reload();
+        if (file === selected.syntax || file === selected.semantics) this.reload_language(selected);
+        else if (file === selected.style) this.reload_style(selected);
+        else if (file === selected.spec) this.reload_spec(selected);
+        else return;
+
         this.changed.fire();
     }
 
@@ -604,9 +633,9 @@ export class LiveServer implements vscode.Disposable {
     }
 
     /** What a version of a document is drawn as: the version of it, read by the language which
-        is selected as it is written now, which is what the generation of the language says. */
+        is selected as it is written now, and drawn with the sheet of it as that is written now. */
     signature(document: vscode.TextDocument): string {
-        return this.generation + ":" + document.version;
+        return this.compiled_at + ":" + this.styled_at + ":" + document.version;
     }
 
     /** Forgets a document, which is one the live server does not read anymore. */
@@ -632,23 +661,37 @@ export class LiveServer implements vscode.Disposable {
         if (!this.ready) {
             if (held !== undefined) return held;
 
-            const empty: Held = { version: document.version, generation: this.generation, state: empty_state_of(document), rows: null, tokens: null };
+            const empty: Held = { version: document.version, generation: this.compiled_at, state: empty_state_of(document), rows: null, tokens: null };
             this.held_documents.set(key, empty);
             return empty;
         }
 
-        if (held !== undefined && held.version === document.version && held.generation === this.generation) return held;
+        if (held !== undefined && held.version === document.version && held.generation === this.compiled_at) return held;
 
         const one: Held = {
             version: document.version,
-            generation: this.generation,
-            state: this.parser === null ? empty_state_of(document) : this.parser.parse(document.version, document.getText()),
+            generation: this.compiled_at,
+            state: this.read(document),
             rows: null,
             tokens: null
         };
 
         this.held_documents.set(key, one);
         return one;
+    }
+
+    /** What the language which is selected says of a document: what a language of a workspace
+        reads is read at run time, so what it could not read of a document is an answer of the
+        document, and not a failure of the server. */
+    private read(document: vscode.TextDocument): State {
+        if (this.parser === null) return empty_state_of(document);
+
+        try {
+            return this.parser.parse(document.version, document.getText());
+        } catch (error) {
+            const errors = [{ code: "PARSE", message: String(error) }];
+            return new State(document.version, document.getText(), { ok: false, errors });
+        }
     }
 
     /** The types of the tokens of a document of the live language: the ones of the sheet of the
@@ -781,9 +824,14 @@ export class LiveServer implements vscode.Disposable {
         this.held_spec = null;
         this.held_errors = [];
         this.counts = { passed: 0, failed: 0 };
+        this.tested_at = "";
 
-        // the generation of the language says that what a document was drawn with is no more
-        this.generation++;
+        // what a document was read as, and drawn with, is what the language said before it was
+        // written again
+        this.compiled_at++;
+        this.styled_at++;
+        this.spec_at++;
+        // a language which is not selected reads nothing, and a document of it says so
         this.held_documents.clear();
 
         const selected = this.held_selected;
@@ -792,6 +840,56 @@ export class LiveServer implements vscode.Disposable {
         this.compile(selected);
         this.read_style(selected);
         this.read_spec(selected);
+    }
+
+    /** Compiles the notations of the language which is selected again, which is what a document
+        of it is read as: what every document of it said of itself is what the language said
+        before it was written, and none of them is drawn as it was. */
+    private reload_language(language: LiveLanguage): void {
+        this.compiled = { ok: false, ast: false, errors: [] };
+        this.forget_errors(language.syntax);
+        this.forget_errors(language.semantics);
+        this.tested_at = "";
+
+        this.compiled_at++;
+        this.styled_at++;
+        this.held_documents.clear();
+
+        this.compile(language);
+    }
+
+    /** Reads the style sheet of the language which is selected again, which is what a document
+        of it is drawn with: what a document says of itself is what the language read of it, so
+        only what it is drawn with is read again. */
+    private reload_style(language: LiveLanguage): void {
+        this.held_style = NO_STYLE;
+        this.forget_errors(language.style);
+        this.styled_at++;
+
+        for (const held of this.held_documents.values()) {
+            held.rows = null;
+            held.tokens = null;
+        }
+
+        this.read_style(language);
+    }
+
+    /** Reads the spec of the language which is selected again, which is which tests it holds:
+        the tests of it are run when a reader of them asks for them. */
+    private reload_spec(language: LiveLanguage): void {
+        this.held_spec = null;
+        this.counts = { passed: 0, failed: 0 };
+        this.forget_errors(language.spec);
+        this.tested_at = "";
+
+        this.spec_at++;
+        this.read_spec(language);
+    }
+
+    /** Forgets what a file of the language could not be read as, which is read again now. */
+    private forget_errors(file: string): void {
+        if (file === "") return;
+        this.held_errors = this.held_errors.filter((one) => one.file !== file);
     }
 
     /** Compiles the language which is selected, as it is written now. */
@@ -861,8 +959,8 @@ export class LiveServer implements vscode.Disposable {
         }
     }
 
-    /** Reads the spec of the language which is selected, and runs the tests of it with the
-        language as it is compiled now: a test of a spec is what the cli runs, which is a case. */
+    /** Reads the spec of the language which is selected as it is written now, which is the tree
+        of the tests of it: what the tests of it say of the language is read by `run_tests`. */
     private read_spec(language: LiveLanguage): void {
         if (language.spec === "" || this.parser === null) return;
 
@@ -879,11 +977,10 @@ export class LiveServer implements vscode.Disposable {
                 return;
             }
 
+            // the tests of the spec are run when a reader asks for them, which is when the
+            // panel of the server says them: a language which is written is compiled for every
+            // document of it, and the tests of it are no part of what a document says
             this.held_spec = read.spec;
-
-            // the tests of a language which is not compiled are not run: what the language
-            // could not be read as is said of the file it is written in
-            if (this.compiled.ok) this.run(this.held_spec.entries);
         } catch (error) {
             this.failed(language.spec, "the spec", [{ code: "SPEC", message: String(error) }]);
         }

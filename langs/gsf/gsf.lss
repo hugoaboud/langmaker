@@ -35,6 +35,6 @@ semantics {
   Rule.name: identifier
   Ruleset.name: identifier
   Ruleset.name: identifier
-  Cst: text
+  CST: text
   Transform: keyword
 }

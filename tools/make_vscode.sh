@@ -13,6 +13,7 @@ npm run compile
 
 mkdir docs
 cp ../../docs/*.png docs
+cp ../../README.md NOTATION.md
 
 # codium --extensionDevelopmentPath=/home/aboud/git/langmaker/tools/vscode/ ~/git/langmaker/langs
 

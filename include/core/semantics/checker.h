@@ -88,20 +88,35 @@ namespace langmaker::semantics {
         }
 
         /** Whether a reference written as the path of a rule and a prop, as they were before
-            ast expressions, names a node: a path of names which is no expression is read so. */
+            ast expressions, names a node: a path of names which is no expression is read so.
+
+            The kind the path is written with is the kind the reference was written for, and a
+            name which is no name of a node of that kind is one of another kind of the same ast:
+            a case of a ruleset names a rule or a ruleset, so a reference written for one of them
+            names either. */
         bool legacy_resolved(const std::string& expression, const std::string& name) const {
             if (expression.empty() || expression.find_first_of(" \t\r\n()=!*^$'\"") != std::string::npos) return false;
             const size_t dot = expression.find('.');
             const std::string kind = dot == std::string::npos ? expression : expression.substr(0, dot);
             const std::string key = dot == std::string::npos ? std::string() : expression.substr(dot + 1);
+            if (key.empty()) return false;
 
-            const auto found = this->names.find(kind);
-            if (found == this->names.end()) return false;
-            if (!key.empty()) {
-                const auto prop = found->second.find(key);
-                return prop != found->second.end() && prop->second.count(name) > 0;
+            if (this->declares(kind, key, name)) return true;
+            for (const auto& one : this->names) {
+                if (one.first == kind) continue;
+                const auto prop = one.second.find(key);
+                if (prop != one.second.end() && prop->second.count(name) > 0) return true;
             }
             return false;
+        }
+
+        /** Whether a node of a kind of the ast holds a name in a prop of it. */
+        bool declares(const std::string& kind, const std::string& key, const std::string& name) const {
+            const auto found = this->names.find(kind);
+            if (found == this->names.end()) return false;
+
+            const auto prop = found->second.find(key);
+            return prop != found->second.end() && prop->second.count(name) > 0;
         }
 
         // What a traversal of an ast says to the checks

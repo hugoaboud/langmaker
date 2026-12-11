@@ -787,9 +787,39 @@ qb_suite(syntax_parser, "syntax > parser", {
             delete read.cst;
         })
 
-        qb_test("a declaration at the indent of an axiom line is no sibling of the block", {
-            // a declaration read after an axiom line starts at the indent of the axiom, and
-            // not at the deeper indent of the line: the value a depth read is kept
+        qb_test("a level a rule read is no level of the rule after it", {
+            // a level is as indented as the rule which holds it, so two declarations of a
+            // document each grow their own: the level a declaration read is the one its rules
+            // read, and a declaration after it grows the levels it holds from its own indent
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("line")) });
+            schema.rule("line", { stack("iden"), ref("name"), lit(":"), ref("value") });
+            schema.rule("value", { alt({
+                one_or_n(group({ zero_or_n(ref("nl")), ref("line") })),
+                group({ zero_or_n(chr({ { ' ', ' ' } })), one_or_n(ref("text")), ref("nl") })
+            }) });
+            schema.rule("text", { one_or_n(chr({ { ' ', '~' } })) });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.rule("nl", { chr({ { '\n', '\n' } }) });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            // the level of the first declaration is indented by two, and the one of the
+            // declaration after it by one, and the level below each of them by four
+            const std::string text = "x:\n  y:\n    a:5\nz:\n y:\n    b:6\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            qb_assert(read.cst->children.size() == 2)
+            delete read.cst;
+        })
+
+        qb_test("a declaration is read at the indent of the rule which holds it", {
+            // a declaration read after a block is read at the indent of the block, and not at
+            // the indent the block read for the rules it holds: a level is the level a rule
+            // grew, and no level of a rule read after it
             SyntaxSchema schema;
             schema.rule("grammar", { ref("set_decl") });
             schema.rule("set_decl", { stack("iden"), lit("schema"), zero_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("set_val") });
@@ -809,18 +839,42 @@ qb_suite(syntax_parser, "syntax > parser", {
                 one_or_n(chr({ { ' ', ' ' } }))
             }, true);
 
-            const syntax::res_t line = syntax::parse(schema.grammar(), "schema q:\n  axiom b:\n    let a\n    schema y:\n      b:\n");
-            FAILS(line)
-            delete line.cst;
-
+            // a declaration at the indent of the axiom is a rule of the block it is written in
             const std::string text = "schema q:\n  axiom b:\n    let a\n  schema y:\n    b:\n";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
             delete read.cst;
+
+            // a declaration at the indent of the line of the axiom is indented deeper than the
+            // axiom which holds it, so it is a rule of the block as well: the level it is read
+            // at is the one it grew, and not the one the line above it read
+            const std::string deeper = "schema q:\n  axiom b:\n    let a\n    schema y:\n      b:\n";
+            const syntax::res_t below = syntax::parse(schema.grammar(), deeper);
+            READS(below, deeper)
+            delete below.cst;
         })
     })
 
     qb_describe("Recursion", {
+
+        qb_test("a rule which reads nothing stops growing where it reads no more", {
+            // a rule which reads nothing grows by reading itself again, and the recovery of a
+            // text it does not read reads it again where it read nothing: the rule grows to
+            // the longest text it reads, and it stops where it reads no more of it
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("expr"), lit(";") });
+            schema.rule("expr", { alt({
+                group({ ref("expr"), lit("+"), ref("num") }),
+                optional(ref("num"))
+            }) });
+            schema.rule("num", { one_or_n(chr({ { '0', '9' } })) });
+
+            // the text is read as `1`, and `+` is what the recovery of it reads: a rule which
+            // reads nothing grows to the seed it read, and not to a seed of its own
+            const syntax::res_t read = syntax::parse(schema.grammar(), "1+");
+            FAILS(read)
+            delete read.cst;
+        })
 
         qb_test("a left recursive rule grows to the longest text it reads", {
             SyntaxSchema schema;

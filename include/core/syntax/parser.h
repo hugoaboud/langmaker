@@ -113,6 +113,7 @@ namespace langmaker::syntax {
         bool recovering = false;
 
         std::unordered_map<std::string, size_t> index = {};
+
         std::vector<std::vector<Memo>> memo = {};
         std::vector<uint32_t> depth = {};
 
@@ -149,9 +150,12 @@ namespace langmaker::syntax {
         uint32_t nesting = 0;
         uint32_t stack_version = 0;
 
-        /* Whether a rule reads a stack: what such a rule reads depends on the values of the
-           stack, and on the depth it is read at, so a memo of it holds for one depth. */
+        /* Whether the grammar holds a stack at all, and which of its rules read one: what a
+           rule which reads a stack read depends on the values of it, and on the depth it is
+           read at, so a memo of that rule holds for one depth, and the memo of every other
+           rule holds wherever it is read. */
         bool reads_stacks = false;
+        std::vector<bool> rule_reads_stack = {};
 
         /** A term the grammar wanted at a place, and did not read: a text nothing reads is
             told as the place it stopped being read, and as what was wanted there. */
@@ -181,6 +185,67 @@ namespace langmaker::syntax {
                 memo.emplace_back(len + 1);
                 if (grammar.rules[at].is_stack) this->reads_stacks = true;
             }
+            this->find_stack_readers();
+        }
+
+        /** Says which rules read a stack, and which of them read one by reading a rule or a
+            macro which does: a rule of no stack reads the same text wherever it stands in the
+            document, so a match of it is the same wherever it is read, and a rule which reads
+            a stack is read at the depth it stands at. */
+        void find_stack_readers() {
+            const size_t count = this->grammar.rule_count;
+            this->rule_reads_stack.assign(count, false);
+            if (!this->reads_stacks) return;
+
+            // the rules which name each rule, so the rules which read a stack are walked up
+            // to the ones which read them, and no further
+            std::vector<std::vector<uint32_t>> namers = std::vector<std::vector<uint32_t>>(count);
+            std::vector<uint32_t> reading = {};
+
+            for (uint32_t at = 0; at < count; at++) {
+                const Rule& one = this->rule(at);
+                std::vector<uint32_t> named = {};
+
+                this->name_rules(one.from, one.to, named);
+                for (const uint32_t below : named) namers[below].push_back(at);
+
+                if (this->reads_stack_between(one.from, one.to)) reading.push_back(at);
+            }
+
+            while (!reading.empty()) {
+                const uint32_t at = reading.back();
+                reading.pop_back();
+                if (this->rule_reads_stack[at]) continue;
+
+                this->rule_reads_stack[at] = true;
+                for (const uint32_t above : namers[at]) {
+                    if (!this->rule_reads_stack[above]) reading.push_back(above);
+                }
+            }
+        }
+
+        /** The rules a range of terms names, which are the ones a rule is read by. */
+        void name_rules(const size_t from, const size_t to, std::vector<uint32_t>& out) const {
+            for (size_t at = from; at < to; at++) {
+                const Term& one = this->term(at);
+                if (one.kind == Term::GROUP) {
+                    this->name_rules(one.from, one.to, out);
+                    continue;
+                }
+                if (one.kind != Term::RULE && one.kind != Term::MACRO) continue;
+                const auto found = this->index.find(one.text);
+                if (found != this->index.end()) out.push_back(found->second);
+            }
+        }
+
+        /** Whether the terms of a range read a stack, which only a rule of it says directly. */
+        bool reads_stack_between(const size_t from, const size_t to) const {
+            for (size_t at = from; at < to; at++) {
+                const Term& one = this->term(at);
+                if (one.kind == Term::STACK) return true;
+                if (one.kind == Term::GROUP && this->reads_stack_between(one.from, one.to)) return true;
+            }
+            return false;
         }
 
         const Rule& rule(const size_t at) const {
@@ -203,7 +268,7 @@ namespace langmaker::syntax {
             // a match with errors is only worth reusing in the phase it was read in, and one
             // which read a stack only where the stack and the depth it read at are the same
             const bool clean = entry.match.ok && entry.match.errors.empty();
-            const bool same_stack = !reads_stacks || (entry.stack_version == stack_version && entry.nesting == nesting);
+            const bool same_stack = !this->rule_reads_stack[at] || (entry.stack_version == stack_version && entry.nesting == nesting);
             // a rule grows to the longest text it reads, which is a rule read again in the
             // phase it was read in: what recovery read of a text is a tree of its own, and a
             // match read before recovery says nothing of the tree recovery reads
@@ -228,12 +293,17 @@ namespace langmaker::syntax {
                         Match next = match_alternatives(this->rule(at).from, this->rule(at).to, pos, this->rule(at).from);
                         // the values the rule read of a stack are dropped where it ends, and
                         // a rule which read nothing puts back the values it started with
-                        this->unnest(this->nesting, !next.ok, before);
+                        if (reads_stacks) this->unnest(this->nesting, !next.ok, before);
                         // a rule grows to the longest text it reads within a phase: a match
-                        // read by another phase is no seed for the growth of this one
-                        if (entry.cached && same_phase && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
+                        // read by another phase is no seed for the growth of this one, and a
+                        // rule which reads no more of the text than the seed it grew from has
+                        // grown as far as it goes, which is where a rule which reads nothing
+                        // stops instead of growing in a loop of its own
+                        const bool same_read = entry.cached && entry.recovery == recovering;
+                        if (same_read && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
                         entry.match = std::move(next);
                         entry.cached = true;
+                        entry.recovery = recovering;
                         entry.stack_version = stack_version;
                         entry.nesting = nesting;
                         if (!entry.in_left_rec_cycle) break;
@@ -678,6 +748,31 @@ namespace langmaker::syntax {
             held[depth] = text;
         }
 
+        /**
+            Drops the values settled below a depth, which are the ones the rules a rule read
+            kept: a level of a text is read at the level of the rule which holds it, so the
+            value a depth grew to is the one the rules of a rule read, and a rule which is
+            read after it grows its own. A text read at the first depth keeps the value it
+            read for the whole of the document, which is what a text of one level is.
+        */
+        void drop_below(const uint32_t depth) {
+            if (!this->reads_stacks) return;
+
+            std::vector<uint32_t> below = {};
+            for (auto& held : this->settled) {
+                below.clear();
+                for (const auto& one : held.second) {
+                    if (one.first > depth) below.push_back(one.first);
+                }
+                for (const uint32_t at : below) {
+                    // the value is put back by the rule which read nothing, as it was there
+                    this->settled_log.push_back({ .stack = held.first, .depth = at, .had = true, .text = held.second[at] });
+                    held.second.erase(at);
+                    this->stack_version++;
+                }
+            }
+        }
+
         /** Puts back the values a rule which read nothing started with. */
         void unsettle(const size_t before) {
             while (this->settled_log.size() > before) {
@@ -723,6 +818,11 @@ namespace langmaker::syntax {
                     this->stack_version++;
                 }
             }
+
+            // the levels below the one which ends were grown by the rules this one read, so a
+            // rule read after it grows them from its own value: a level is as indented as the
+            // rule which holds it, and not as the rule which held it in another block
+            this->drop_below(depth);
         }
 
         // Macros

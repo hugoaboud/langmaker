@@ -116,7 +116,7 @@ namespace langmaker::semantics {
             start: a term separates one alternative from the next, and every one which reads
             something fills the prop, which a prop of one node is filled by the first of them.
         */
-        uint32_t selectors_of(const gsf::Cst& cst) {
+        uint32_t selectors_of(const gsf::CST& cst) {
             const uint32_t from = (uint32_t) terms.size();
 
             bool first = true;
@@ -131,7 +131,7 @@ namespace langmaker::semantics {
         }
 
         /** What a cst of the ast reads: the terms of the selectors of it, or the props of a shaper. */
-        void cst_of(const gsf::Cst& cst, uint32_t& from, uint32_t& to, bool& nested) {
+        void cst_of(const gsf::CST& cst, uint32_t& from, uint32_t& to, bool& nested) {
             if (cst.shaper != nullptr) {
                 from = this->shape(*cst.shaper);
                 to = (uint32_t) shapes.size();
@@ -320,7 +320,7 @@ namespace langmaker::semantics {
                 case gsf::Transform::Kind::NODE: {
                     // the rule it builds, and the cst node it builds the node of it from
                     out.kind = Transform::RULE;
-                    out.name_from = this->names_of({ transform.rule });
+                    if (transform.rule != nullptr) out.name_from = this->names_of({ transform.rule->rule });
                     out.name_to = (uint32_t) names.size();
                     if (transform.cst != nullptr) this->cst_of(*transform.cst, out.from, out.to, out.nested);
                     return out;
@@ -389,7 +389,7 @@ namespace langmaker::semantics {
                 if (one == nullptr) continue;
 
                 Case item = {};
-                item.name = this->text_of(one->name);
+                if (one->name != nullptr) item.name = this->text_of(one->name->rule);
                 if (one->mapped != nullptr && one->mapped->shaper == nullptr) {
                     item.cst_from = this->selectors_of(*one->mapped);
                     item.cst_to = (uint32_t) terms.size();

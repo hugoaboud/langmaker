@@ -1,8 +1,8 @@
 grammar <- section
 
-line <- (comment / section / test / text)? nl
+line <- section / (comment / test / !'#' text)? nl
 
-section <- '#'+ ws* text nl line+
+section <- %level !'#' ws* text nl line+
 test <- '-' ws* tag? ws* text nl+ code
 
 tag <- '`' ('syntax error' / 'semantics error') '`'
@@ -16,3 +16,8 @@ nl <- ws* comment? eol
 comment <- '//' [\t -~]*
 eol <- '\r'? '\n' / '\r' / '\0'
 ws <- [\t ]
+
+// A section is read at the level it is written at: the first one is a `#` title, and a section
+// of it is the level below it, which is its title and one more `#`, so a title of the level of
+// the one before it is a section of the one above both of them.
+%level <- '#' >> '#'

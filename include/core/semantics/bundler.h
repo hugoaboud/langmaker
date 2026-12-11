@@ -167,7 +167,7 @@ namespace langmaker::semantics {
 
                 const Transform* transform = this->first(prop);
                 const bool nodes = !this->value(prop);
-                const std::string held = nodes ? std::string(this->built(*transform)) + "*" : "AST::Data";
+                const std::string held = nodes ? std::string(this->built(*transform)) + "*" : "langmaker::AST::Data";
 
                 if (prop.cardinality == Prop::LIST) return "std::vector<" + held + ">";
                 if (prop.cardinality == Prop::MAP) return "std::unordered_map<std::string, " + held + ">";
@@ -190,29 +190,29 @@ namespace langmaker::semantics {
                 out << "        }\n";
                 out << "\n";
                 out << "        /** The json of a value a prop holds, as what it is. */\n";
-                out << "        inline void value_json(std::ostringstream& ss, const AST::Data& data, const std::string& file) {\n";
+                out << "        inline void value_json(std::ostringstream& ss, const langmaker::AST::Data& data, const std::string& file) {\n";
                 out << "            switch (data.kind) {\n";
-                out << "                case AST::Data::STRING:\n";
+                out << "                case langmaker::AST::Data::STRING:\n";
                 out << "                    if (data.value.string != nullptr && data.start == data.end) { ss << '\"' << json_escape(data.value.string) << '\"'; break; }\n";
                 out << "                    ss << data_json(\"text\", data.start, data.end, data.text(file));\n";
                 out << "                    break;\n";
-                out << "                case AST::Data::REF:\n";
-                out << "                    ss << AST::ref_json(data.value.string, data.start, data.end, data.text(file));\n";
+                out << "                case langmaker::AST::Data::REF:\n";
+                out << "                    ss << langmaker::AST::ref_json(data.value.string, data.start, data.end, data.text(file));\n";
                 out << "                    break;\n";
-                out << "                case AST::Data::NUMBER: ss << data.value.number; break;\n";
-                out << "                case AST::Data::BOOLEAN: ss << (data.value.boolean ? \"true\" : \"false\"); break;\n";
+                out << "                case langmaker::AST::Data::NUMBER: ss << data.value.number; break;\n";
+                out << "                case langmaker::AST::Data::BOOLEAN: ss << (data.value.boolean ? \"true\" : \"false\"); break;\n";
                 out << "            }\n";
                 out << "        }\n";
                 out << "    }\n\n";
                 out << "    /** The base of every node of this ast. */\n";
-                out << "    struct Node : AST::node_t {\n";
+                out << "    struct Node : langmaker::AST::node_t {\n";
                 out << "        virtual ~Node() = default;\n";
                 out << "        virtual const char* kind_str() const = 0;\n";
-                out << "        virtual void collect_errors(std::vector<err::AST::Error>& out) const = 0;\n";
+                out << "        virtual void collect_errors(std::vector<langmaker::err::AST::Error>& out) const = 0;\n";
                 out << "        virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;\n";
                 out << "        virtual std::string to_json(std::string file) const = 0;\n";
                 out << "        virtual void destroy() const = 0;\n";
-                out << "        virtual void check(semantics::Checker& checker) const = 0;\n";
+                out << "        virtual void check(langmaker::semantics::Checker& checker) const = 0;\n";
                 // an ast expression reads the props of the nodes above the one it builds, so
                 // a node says what a prop of it holds, whatever it holds
                 if (this->has_expressions()) {
@@ -285,11 +285,11 @@ namespace langmaker::semantics {
             /** What a node of the ast says of itself, and what it holds: written below it. */
             void methods(const Rule& rule) {
                 out << "        const char* kind_str() const override;\n\n";
-                out << "        void collect_errors(std::vector<err::AST::Error>& out) const override;\n\n";
+                out << "        void collect_errors(std::vector<langmaker::err::AST::Error>& out) const override;\n\n";
                 out << "        std::string to_str(std::string file, uint16_t depth = 0) const override;\n\n";
                 out << "        std::string to_json(std::string file) const override;\n\n";
                 out << "        void destroy() const override;\n\n";
-                out << "        void check(semantics::Checker& checker) const override;\n";
+                out << "        void check(langmaker::semantics::Checker& checker) const override;\n";
 
                 // a node says what a prop of it holds, when an ast expression reads one
                 if (!this->has_expressions()) return;
@@ -330,7 +330,7 @@ namespace langmaker::semantics {
                     }
 
                     out << "        if (std::string(key) == " << quoted(prop.key) << ") {\n";
-                    out << "            if (this->" << prop.key << ".kind != AST::Data::STRING) return false;\n";
+                    out << "            if (this->" << prop.key << ".kind != langmaker::AST::Data::STRING) return false;\n";
                     out << "            out = this->" << prop.key << ".text(input);\n";
                     out << "            return true;\n";
                     out << "        }\n";
@@ -374,7 +374,7 @@ namespace langmaker::semantics {
             void body(const Rule& rule) {
                 out << "    inline const char* " << rule.name << "::kind_str() const { return " << quoted(rule.name) << "; }\n\n";
 
-                out << "    inline void " << rule.name << "::collect_errors(std::vector<err::AST::Error>& out) const {\n";
+                out << "    inline void " << rule.name << "::collect_errors(std::vector<langmaker::err::AST::Error>& out) const {\n";
                 out << "            for (const auto& it : this->errors) out.push_back(it);\n";
                 for (uint32_t at = rule.from; at < rule.to; at++) {
                     const Prop& prop = this->grammar.props[at];
@@ -406,7 +406,7 @@ namespace langmaker::semantics {
                 out << "            std::ostringstream ss;\n";
                 out << "            ss << \"{\\\"kind\\\":\\\"\" << " << quoted(rule.name) << " << '\"';\n";
                 out << "            ss << \",\\\"start\\\":\" << this->start << \",\\\"end\\\":\" << this->end;\n";
-                out << "            ss << \",\\\"text\\\":\\\"\" << json_escape(AST::node_t::text(file)) << '\"';\n";
+                out << "            ss << \",\\\"text\\\":\\\"\" << json_escape(langmaker::AST::node_t::text(file)) << '\"';\n";
                 // a node always says the props it holds, so a reader of a tree tells a node
                 // from the value of a prop, which holds a text or a reference and no props
                 out << "            ss << \",\\\"props\\\":{\";\n";
@@ -432,7 +432,7 @@ namespace langmaker::semantics {
             void checker(const Rule& rule) {
                 const std::string kind = quoted(rule.name);
 
-                out << "    inline void " << rule.name << "::check(semantics::Checker& checker) const {\n";
+                out << "    inline void " << rule.name << "::check(langmaker::semantics::Checker& checker) const {\n";
                 out << "            checker.named(" << kind << ", \"\", checker.text_of(this->start, this->end));\n";
 
                 for (uint32_t at = rule.from; at < rule.to; at++) {
@@ -476,15 +476,15 @@ namespace langmaker::semantics {
                     if (transform->kind != Transform::TEXT_OF) continue;
 
                     if (prop.cardinality == Prop::SINGLE) {
-                        out << "            if (" << member << ".kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                        out << "            if (" << member << ".kind == langmaker::AST::Data::STRING) checker.named(" << kind << ", " << key
                             << ", checker.text_of(" << member << ".start, " << member << ".end));\n";
                     }
                     else if (prop.cardinality == Prop::LIST) {
-                        out << "            for (const auto& it : " << member << ") if (it.kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                        out << "            for (const auto& it : " << member << ") if (it.kind == langmaker::AST::Data::STRING) checker.named(" << kind << ", " << key
                             << ", checker.text_of(it.start, it.end));\n";
                     }
                     else {
-                        out << "            for (const auto& it : " << member << ") if (it.second.kind == AST::Data::STRING) checker.named(" << kind << ", " << key
+                        out << "            for (const auto& it : " << member << ") if (it.second.kind == langmaker::AST::Data::STRING) checker.named(" << kind << ", " << key
                             << ", checker.text_of(it.second.start, it.second.end));\n";
                     }
                 }
@@ -517,8 +517,8 @@ namespace langmaker::semantics {
                     // a value prints as what it is: a text, a number, or a flag
                     out << "            ss << " << quoted(prop.key) << " << \": \";\n";
                     out << "            switch (this->" << prop.key << ".kind) {\n";
-                    out << "                case AST::Data::NUMBER: ss << this->" << prop.key << ".value.number; break;\n";
-                    out << "                case AST::Data::BOOLEAN: ss << (this->" << prop.key << ".value.boolean ? \"true\" : \"false\"); break;\n";
+                    out << "                case langmaker::AST::Data::NUMBER: ss << this->" << prop.key << ".value.number; break;\n";
+                    out << "                case langmaker::AST::Data::BOOLEAN: ss << (this->" << prop.key << ".value.boolean ? \"true\" : \"false\"); break;\n";
                     out << "                default: ss << '\"' << this->" << prop.key << ".text(file) << '\"'; break;\n";
                     out << "            }\n";
                     out << "            ss << \"\\n\";\n";
@@ -603,15 +603,15 @@ namespace langmaker::semantics {
             /** The helpers a generated parser reads a cst with, written once for all rules. */
             void helpers() {
                 out << "    namespace {\n\n";
-                out << "        using Nodes = std::vector<const CST::Node*>;\n\n";
+                out << "        using Nodes = std::vector<const langmaker::CST::Node*>;\n\n";
 
                 out << "        /** The nodes which are the rule, the n-th of them when one is named. */\n";
                 // a repetition is written as a group, so the rules a selector reads are
                 // looked for inside the groups of a node as well
-                out << "        void by_rule_in(Nodes& out, const CST::Node& node, const char* rule, const uint16_t index) {\n";
+                out << "        void by_rule_in(Nodes& out, const langmaker::CST::Node& node, const char* rule, const uint16_t index) {\n";
                 out << "            uint16_t occurrence = index;\n";
                 out << "            for (const auto& it : node.children) {\n";
-                out << "                if (it.kind == CST::Node::Kind::GROUP && it.rule != rule) { by_rule_in(out, it, rule, index); continue; }\n";
+                out << "                if (it.kind == langmaker::CST::Node::Kind::GROUP && it.rule != rule) { by_rule_in(out, it, rule, index); continue; }\n";
                 out << "                if (it.rule != rule) continue;\n";
                 out << "                if (index == 0) { out.push_back(&it); continue; }\n";
                 out << "                if (occurrence-- > 0) continue;\n";
@@ -632,7 +632,7 @@ namespace langmaker::semantics {
                 out << "            for (const auto* node : from) {\n";
                 out << "                if (node->rule != rule) continue;\n";
                 out << "                for (const auto& it : node->children) {\n";
-                out << "                    if (it.kind == CST::Node::Kind::GROUP && it.term == term) out.push_back(&it);\n";
+                out << "                    if (it.kind == langmaker::CST::Node::Kind::GROUP && it.term == term) out.push_back(&it);\n";
                 out << "                }\n";
                 out << "            }\n";
                 out << "            return out;\n";
@@ -661,16 +661,16 @@ namespace langmaker::semantics {
                 out << "        /** The nodes in the order the cst holds them, which a list of what\n";
                 out << "            every alternative of a selector read is held in. */\n";
                 out << "        Nodes by_position(Nodes nodes) {\n";
-                out << "            std::stable_sort(nodes.begin(), nodes.end(), [](const CST::Node* one, const CST::Node* other) {\n";
+                out << "            std::stable_sort(nodes.begin(), nodes.end(), [](const langmaker::CST::Node* one, const langmaker::CST::Node* other) {\n";
                 out << "                return one->start < other->start;\n";
                 out << "            });\n";
                 out << "            return nodes;\n";
                 out << "        }\n\n";
 
                 out << "        /** What the text of a node reads as a value. */\n";
-                out << "        AST::Data as_text(const CST::Node& node) {\n";
-                out << "            AST::Data out = {};\n";
-                out << "            out.kind = AST::Data::STRING;\n";
+                out << "        langmaker::AST::Data as_text(const langmaker::CST::Node& node) {\n";
+                out << "            langmaker::AST::Data out = {};\n";
+                out << "            out.kind = langmaker::AST::Data::STRING;\n";
                 out << "            out.start = node.start;\n";
                 out << "            out.end = node.end;\n";
                 out << "            return out;\n";
@@ -678,16 +678,16 @@ namespace langmaker::semantics {
 
                 out << "        /** What the text of a node reads as a value, when it is a reference to\n";
                 out << "            a node of the rule the path names. */\n";
-                out << "        AST::Data as_ref(const char* path, const CST::Node& node) {\n";
-                out << "            AST::Data out = as_text(node);\n";
-                out << "            out.kind = AST::Data::REF;\n";
+                out << "        langmaker::AST::Data as_ref(const char* path, const langmaker::CST::Node& node) {\n";
+                out << "            langmaker::AST::Data out = as_text(node);\n";
+                out << "            out.kind = langmaker::AST::Data::REF;\n";
                 out << "            out.value.string = path;\n";
                 out << "            return out;\n";
                 out << "        }\n\n";
 
-                out << "        AST::Data as_number(const CST::Node& node, const std::string& input) {\n";
-                out << "            AST::Data out = as_text(node);\n";
-                out << "            out.kind = AST::Data::NUMBER;\n";
+                out << "        langmaker::AST::Data as_number(const langmaker::CST::Node& node, const std::string& input) {\n";
+                out << "            langmaker::AST::Data out = as_text(node);\n";
+                out << "            out.kind = langmaker::AST::Data::NUMBER;\n";
                 out << "            for (uint32_t at = node.start; at < node.end && at < input.size(); at++) {\n";
                 out << "                const char ch = input[at];\n";
                 out << "                if (ch < '0' || ch > '9') continue;\n";
@@ -696,16 +696,16 @@ namespace langmaker::semantics {
                 out << "            return out;\n";
                 out << "        }\n\n";
 
-                out << "        AST::Data as_flag(const bool value) {\n";
-                out << "            AST::Data out = {};\n";
-                out << "            out.kind = AST::Data::BOOLEAN;\n";
+                out << "        langmaker::AST::Data as_flag(const bool value) {\n";
+                out << "            langmaker::AST::Data out = {};\n";
+                out << "            out.kind = langmaker::AST::Data::BOOLEAN;\n";
                 out << "            out.value.boolean = value;\n";
                 out << "            return out;\n";
                 out << "        }\n\n";
 
-                out << "        AST::Data as_name(const char* name) {\n";
-                out << "            AST::Data out = {};\n";
-                out << "            out.kind = AST::Data::STRING;\n";
+                out << "        langmaker::AST::Data as_name(const char* name) {\n";
+                out << "            langmaker::AST::Data out = {};\n";
+                out << "            out.kind = langmaker::AST::Data::STRING;\n";
                 out << "            out.value.string = name;\n";
                 out << "            return out;\n";
                 out << "        }\n\n";
@@ -713,18 +713,18 @@ namespace langmaker::semantics {
                 out << "        /** The key of a map entry: the text the key selector of the prop reads. */\n";
                 out << "        std::string key_of(const Nodes& found, const std::string& input) {\n";
                 out << "            if (found.empty()) return \"\";\n";
-                out << "            const CST::Node& node = *found.front();\n";
+                out << "            const langmaker::CST::Node& node = *found.front();\n";
                 out << "            return node.end > node.start ? input.substr(node.start, node.end - node.start) : \"\";\n";
                 out << "        }\n\n";
 
                 out << "        // the rules of the gsf, built out of the cst of a document\n";
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
                     const Rule& rule = this->grammar.rules[at];
-                    out << "        " << rule.name << "* build_" << rule.name << "(const CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
+                    out << "        " << rule.name << "* build_" << rule.name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
                 }
                 for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
                     const char* name = this->grammar.rulesets[at].name;
-                    out << "        Node* build_" << name << "(const CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
+                    out << "        Node* build_" << name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
                 }
                 out << "\n";
             }
@@ -743,21 +743,21 @@ namespace langmaker::semantics {
                 const uint32_t condition_count = this->grammar.condition_count;
 
                 out << "        // the ast expressions of the gsf, read on the nodes above the one they build\n";
-                out << "        const semantics::AstTerm AST_TERMS[" << (term_count == 0 ? 1 : term_count) << "] = {\n";
+                out << "        const langmaker::semantics::AstTerm AST_TERMS[" << (term_count == 0 ? 1 : term_count) << "] = {\n";
                 for (uint32_t at = 0; at < term_count; at++) {
                     const AstTerm& term = this->grammar.ast_terms[at];
-                    out << "            { .kind = semantics::AstTerm::" << this->ast_term_kind(term.kind) << ", .key = " << quoted(term.key) << " },\n";
+                    out << "            { .kind = langmaker::semantics::AstTerm::" << this->ast_term_kind(term.kind) << ", .key = " << quoted(term.key) << " },\n";
                 }
-                if (term_count == 0) out << "            { .kind = semantics::AstTerm::SELF },\n";
+                if (term_count == 0) out << "            { .kind = langmaker::semantics::AstTerm::SELF },\n";
                 out << "        };\n\n";
 
-                out << "        const semantics::AstCondition AST_CONDITIONS[" << (condition_count == 0 ? 1 : condition_count) << "] = {\n";
+                out << "        const langmaker::semantics::AstCondition AST_CONDITIONS[" << (condition_count == 0 ? 1 : condition_count) << "] = {\n";
                 for (uint32_t at = 0; at < condition_count; at++) {
                     const AstCondition& condition = this->grammar.conditions[at];
-                    out << "            { .kind = semantics::AstCondition::" << this->condition_kind(condition.kind);
+                    out << "            { .kind = langmaker::semantics::AstCondition::" << this->condition_kind(condition.kind);
                     if (condition.kind == AstCondition::TEST) {
-                        out << ", .op = semantics::AstCondition::" << (condition.op == AstCondition::EQ ? "EQ" : "NEQ");
-                        out << ", .right = semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : condition.right == AstCondition::CST ? "CST" : condition.right == AstCondition::ENUM ? "ENUM" : "TEXT");
+                        out << ", .op = langmaker::semantics::AstCondition::" << (condition.op == AstCondition::EQ ? "EQ" : "NEQ");
+                        out << ", .right = langmaker::semantics::AstCondition::" << (condition.right == AstCondition::RULE ? "RULE" : condition.right == AstCondition::CST ? "CST" : condition.right == AstCondition::ENUM ? "ENUM" : "TEXT");
                         out << ", .value = " << quoted(condition.value);
                     }
                     if (condition.kind == AstCondition::TEST || condition.kind == AstCondition::EXISTS) {
@@ -765,7 +765,7 @@ namespace langmaker::semantics {
                     }
                     out << " },\n";
                 }
-                if (condition_count == 0) out << "            { .kind = semantics::AstCondition::TEST },\n";
+                if (condition_count == 0) out << "            { .kind = langmaker::semantics::AstCondition::TEST },\n";
                 out << "        };\n\n";
 
                 out << "        /** What a path of an ast expression read: a node of the ast, or a\n";
@@ -785,18 +785,18 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
 
                 out << "        /** What a term of an ast path reads, out of what the term before it read. */\n";
-                out << "        void ast_step(const semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {\n";
+                out << "        void ast_step(const langmaker::semantics::AstTerm& term, const AstValue& from, std::vector<AstValue>& out, const std::string& input) {\n";
                 out << "            switch (term.kind) {\n";
-                out << "                case semantics::AstTerm::PARENT:\n";
+                out << "                case langmaker::semantics::AstTerm::PARENT:\n";
                 out << "                    if (from.node != nullptr && from.node->parent != nullptr) out.push_back({ .node = static_cast<const Node*>(from.node->parent) });\n";
                 out << "                    return;\n";
-                out << "                case semantics::AstTerm::ANCESTOR:\n";
-                out << "                    for (const AST::node_t* at = from.node == nullptr ? nullptr : from.node->parent; at != nullptr; at = at->parent) {\n";
+                out << "                case langmaker::semantics::AstTerm::ANCESTOR:\n";
+                out << "                    for (const langmaker::AST::node_t* at = from.node == nullptr ? nullptr : from.node->parent; at != nullptr; at = at->parent) {\n";
                 out << "                        out.push_back({ .node = static_cast<const Node*>(at) });\n";
                 out << "                    }\n";
                 out << "                    return;\n";
-                out << "                case semantics::AstTerm::SELF: out.push_back(from); return;\n";
-                out << "                case semantics::AstTerm::PROP: {\n";
+                out << "                case langmaker::semantics::AstTerm::SELF: out.push_back(from); return;\n";
+                out << "                case langmaker::semantics::AstTerm::PROP: {\n";
                 out << "                    if (from.node == nullptr || from.is_text) return;\n";
                 out << "                    if (const Node* node = from.node->ast_prop(term.key)) { out.push_back({ .node = node }); return; }\n";
                 out << "                    std::string text = {};\n";
@@ -807,20 +807,20 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
 
                 out << "        /** Whether a comparison holds for one value a path read. */\n";
-                out << "        bool ast_holds(const semantics::AstCondition& condition, const AstValue& value, const std::string& input, const std::string& cst) {\n";
-                out << "            if (condition.right == semantics::AstCondition::RULE) {\n";
+                out << "        bool ast_holds(const langmaker::semantics::AstCondition& condition, const AstValue& value, const std::string& input, const std::string& cst) {\n";
+                out << "            if (condition.right == langmaker::semantics::AstCondition::RULE) {\n";
                 out << "                if (value.node == nullptr) return false;\n";
                 out << "                return std::string(value.node->kind_str()) == condition.value;\n";
                 out << "            }\n";
-                out << "            if (condition.right == semantics::AstCondition::ENUM) {\n";
+                out << "            if (condition.right == langmaker::semantics::AstCondition::ENUM) {\n";
                 out << "                return value.is_text && ast_trimmed(value.text) == condition.value;\n";
                 out << "            }\n";
                 out << "            const std::string text = value.is_text ? value.text : value.node == nullptr ? std::string() : value.node->text(input);\n";
-                out << "            return ast_trimmed(text) == (condition.right == semantics::AstCondition::CST ? ast_trimmed(cst) : condition.value);\n";
+                out << "            return ast_trimmed(text) == (condition.right == langmaker::semantics::AstCondition::CST ? ast_trimmed(cst) : condition.value);\n";
                 out << "        }\n\n";
 
                 out << "        /** Whether one comparison of an ast expression holds for what its path read. */\n";
-                out << "        bool ast_test(const semantics::AstCondition& condition, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values, size_t& cst_at) {\n";
+                out << "        bool ast_test(const langmaker::semantics::AstCondition& condition, const Node* caller, const std::string& input, const std::vector<std::string>* cst_values, size_t& cst_at) {\n";
                 out << "            std::vector<AstValue> path = {};\n";
                 out << "            if (caller != nullptr) path.push_back({ .node = caller });\n";
                 out << "            for (uint32_t at = condition.from; at < condition.to && !path.empty(); at++) {\n";
@@ -828,16 +828,16 @@ namespace langmaker::semantics {
                 out << "                for (const auto& it : path) ast_step(AST_TERMS[at], it, next, input);\n";
                 out << "                path.swap(next);\n";
                 out << "            }\n";
-                out << "            if (condition.kind == semantics::AstCondition::EXISTS) return !path.empty();\n";
+                out << "            if (condition.kind == langmaker::semantics::AstCondition::EXISTS) return !path.empty();\n";
                 out << "            std::string cst = {};\n";
-                out << "            if (condition.right == semantics::AstCondition::CST) {\n";
+                out << "            if (condition.right == langmaker::semantics::AstCondition::CST) {\n";
                 out << "                if (cst_values != nullptr && cst_at < cst_values->size()) cst = (*cst_values)[cst_at];\n";
                 out << "                cst_at++;\n";
                 out << "            }\n";
                 out << "            for (const auto& it : path) {\n";
-                out << "                if (ast_holds(condition, it, input, cst)) return condition.op == semantics::AstCondition::EQ;\n";
+                out << "                if (ast_holds(condition, it, input, cst)) return condition.op == langmaker::semantics::AstCondition::EQ;\n";
                 out << "            }\n";
-                out << "            return condition.op == semantics::AstCondition::NEQ;\n";
+                out << "            return condition.op == langmaker::semantics::AstCondition::NEQ;\n";
                 out << "        }\n\n";
 
                 out << "        /** Whether the ast expression of a case holds for the node which called it. */\n";
@@ -845,12 +845,12 @@ namespace langmaker::semantics {
                 out << "            std::vector<bool> held = {};\n";
                 out << "            size_t cst_at = 0;\n";
                 out << "            for (uint32_t at = from; at < to; at++) {\n";
-                out << "                const semantics::AstCondition& condition = AST_CONDITIONS[at];\n";
-                out << "                if (condition.kind == semantics::AstCondition::TEST || condition.kind == semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input, cst_values, cst_at)); continue; }\n";
+                out << "                const langmaker::semantics::AstCondition& condition = AST_CONDITIONS[at];\n";
+                out << "                if (condition.kind == langmaker::semantics::AstCondition::TEST || condition.kind == langmaker::semantics::AstCondition::EXISTS) { held.push_back(ast_test(condition, caller, input, cst_values, cst_at)); continue; }\n";
                 out << "                if (held.size() < 2) return false;\n";
                 out << "                const bool right = held.back(); held.pop_back();\n";
                 out << "                const bool left = held.back(); held.pop_back();\n";
-                out << "                held.push_back(condition.kind == semantics::AstCondition::AND ? left && right : left || right);\n";
+                out << "                held.push_back(condition.kind == langmaker::semantics::AstCondition::AND ? left && right : left || right);\n";
                 out << "            }\n";
                 out << "            return !held.empty() && held.back();\n";
                 out << "        }\n\n";
@@ -1069,7 +1069,7 @@ namespace langmaker::semantics {
                     }
                     else {
                         out << indent << "for (const auto* one : found) {\n";
-                        out << indent << "    AST::Data value = as_ref(" << path << ", *one);\n";
+                        out << indent << "    langmaker::AST::Data value = as_ref(" << path << ", *one);\n";
                         const std::string cst = this->cst_values(transform.expr_from, transform.expr_to, indent + "    ", "one");
                         out << indent << "    value.cst = std::move(" << cst << ");\n";
                         if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(std::move(value));\n";
@@ -1112,7 +1112,7 @@ namespace langmaker::semantics {
             void builder(const Rule& rule) {
                 const std::string indent = "            ";
 
-                out << "        " << rule.name << "* build_" << rule.name << "(const CST::Node& cst, const std::string& input, Node* parent) {\n";
+                out << "        " << rule.name << "* build_" << rule.name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {\n";
                 out << indent << rule.name << "* out = new " << rule.name << "();\n";
                 out << indent << "out->start = cst.start;\n";
                 out << indent << "out->end = cst.end;\n";
@@ -1142,7 +1142,7 @@ namespace langmaker::semantics {
                     }
 
                     if (!prop.optional) {
-                        out << indent << "    if (!filled) out->errors.push_back({ .code = err::AST::MISSING_PROP, .refs = { "
+                        out << indent << "    if (!filled) out->errors.push_back({ .code = langmaker::err::AST::MISSING_PROP, .refs = { "
                             << quoted(rule.name) << ", " << quoted(prop.key) << " }"
                             << ", .start = (uint32_t) cst.start, .end = (uint32_t) cst.start });\n";
                     }
@@ -1157,7 +1157,7 @@ namespace langmaker::semantics {
             void builder(const Ruleset& ruleset) {
                 const std::string indent = "            ";
 
-                out << "        Node* build_" << ruleset.name << "(const CST::Node& cst, const std::string& input, Node* parent) {\n";
+                out << "        Node* build_" << ruleset.name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {\n";
 
                 for (uint32_t at = ruleset.from; at < ruleset.to; at++) {
                     const Case& item = this->grammar.cases[at];
@@ -1196,11 +1196,11 @@ namespace langmaker::semantics {
                     if (mapped) {
                         this->selector(item.cst_from, item.cst_to, indent + "    ", "mapped");
                         out << indent << "    for (const auto* from : mapped) {\n";
-                        out << indent << "        const CST::Node& cst_of_case = *from;\n";
+                        out << indent << "        const langmaker::CST::Node& cst_of_case = *from;\n";
                     }
                     else {
                         out << indent << "    {\n";
-                        out << indent << "        const CST::Node& cst_of_case = cst;\n";
+                        out << indent << "        const langmaker::CST::Node& cst_of_case = cst;\n";
                     }
 
                     if (read) {
@@ -1279,7 +1279,7 @@ namespace langmaker::semantics {
         body << "namespace " << name << " {\n\n";
         body << writer.out.str();
         body << "    /** The ast of a document, built out of the cst of it. */\n";
-        body << "    inline " << grammar.root->name << "* build(const CST::Node& cst, const std::string& input = \"\") {\n";
+        body << "    inline " << grammar.root->name << "* build(const langmaker::CST::Node& cst, const std::string& input = \"\") {\n";
         body << "        return build_" << grammar.root->name << "(cst, input);\n";
         body << "    }\n";
         body << "}\n";

@@ -758,7 +758,7 @@ namespace langmaker::cli {
             std::string underline = std::string(display.size(), '=');
             std::string readme = assets::README_MD;
             const std::string live_commands = live
-                ? "| `" + display + ": Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `" + display + " Live`, so what the language says of them is what the editor says of them. The panel shows the tests of the spec of the language, which are run again whenever one of the files of it is written. |\n"
+                ? "| `" + display + ": Live Language Server` | Run a live Language Server controlled by the meta-grammars on the folder. Useful for developing and debugging languages. |\n"
                 : "";
             readme = substitute(readme, "DISPLAY", display);
             readme = substitute(readme, "UNDERLINE", underline);
