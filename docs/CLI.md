@@ -144,7 +144,7 @@ languages:
 >
 > Two languages cannot claim the same extension, and a `semantics` without a `syntax` fails the build with the reason.
 >
-> `spec` names the [lspec](#spec-langmaker-spec-lspec) of the tests of a language, which the live server of the generated extension reads as the language is written, and runs again whenever one of the files of the language changes. A `spec` which is not there fails the build with the reason.
+> `spec` names the [lspec](#spec-langmaker-spec-lspec) of the tests of a language, which the live server of an extension built with `--live` reads as the language is written, and runs again whenever one of the files of the language changes. A `spec` which is not there fails the build with the reason.
 >
 > The manifest itself is parsed by generated parsers, like every other notation: [`schema/lmnft.ebnf`](schema/lmnft.ebnf), [`schema/lmnft.gsf`](schema/lmnft.gsf) and [`schema/style/lmnft.lss`](schema/style/lmnft.lss), built by the `make-lmnft-syntax` and `make-lmnft-semantics` CMake targets into `src/manifest/`.
 
@@ -157,7 +157,7 @@ writes, or tests, or says what it was asked for.
 ```
 langmaker header <lang.peg> [lang.gsf] [-o <path>] [-e]
 langmaker wasm   <lang.peg> [lang.gsf] [-o <path>] [-e]
-langmaker vscode <path/.langmaker> [-o <path>]
+langmaker vscode <path/.langmaker> [-o <path>] [--live]
 langmaker test   <lang.peg> [lang.gsf] <lang.lspec>
 langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 ```
@@ -166,7 +166,7 @@ langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 | --- | --- |
 | `header` | Writes the parser of a language as one header, which holds its tables, and the ast of its gsf when one is given. |
 | `wasm` | Writes the parser of a language as the module a wasm host reads, `<lang>.wasm.cpp`, which includes `<lang>.h`, and the typings of the ast it says of a document, `<lang>.ts`. `-e` writes the header inside the module, so one file holds the language whole. |
-| `vscode` | Writes a VS Code extension for the languages a manifest lists, beside the manifest: the TextMate grammar of each notation, its style as semantic tokens, the modules which read them, and an inspector of their trees. |
+| `vscode` | Writes a VS Code extension for the languages a manifest lists, beside the manifest: the TextMate grammar of each notation, its style as semantic tokens, the modules which read them, an inspector of their trees, and an output channel which says what it loaded and what it could not read. `--live` adds the live language server, which is a tool for writing a language and is off by default. |
 | `test` | Runs the tests of an lspec with the tables of the language, and says what they found of it. |
 | `parse` | Reads a text, and says the tree of it: the ast of the gsf, or the cst of a language which holds none. A text which is not one of the language answers with `-1`. |
 
@@ -194,16 +194,22 @@ vscode/
     syntaxes/         the TextMate grammar of each language, and its configuration
     style/            the style sheet of each language, as json
     wasm/             the project which builds the module of each language
-    wasm/live/        the core of langmaker, and the parsers of the notations, which the live
-                      server of the extension compiles a language of the workspace with
+    wasm/live/        with `--live`: the core of langmaker, and the parsers of the notations,
+                      which the live server compiles a language of the workspace with
 ```
 
-The extension reads a document of a language of the project with the module of it, and a
-language which is being written with the live server of it: the server compiles the language
-out of the notations of the workspace, so a language is read as it is written, and the
-documents of it are read as `Langmaker Live` while it is selected. A document of a language
-the extension itself holds is read by the module of it, and the live language takes none of
-them.
+The extension reads a document of a language of the project with the module of it, and its
+`Show Output` command opens the channel which says what it activated, which module and style
+sheet it loaded for each language, how many tokens a document was drawn with, and what it
+could not read.
+
+An extension built with `--live` also reads a language which is being written with the live
+server of it: the server compiles the language out of the notations of the workspace, so a
+language is read as it is written, and the documents of it are read as `Langmaker Live` while
+it is selected. A document of a language the extension itself holds is read by the module of
+it, and the live language takes none of them. A generated extension holds no live server
+unless `--live` asks for it, since it is a tool for writing the language, not a feature of a
+language which is read by an extension.
 
 A document of a language is drawn in the colors of the style sheet of it, and not in the colors
 of the theme: a token of a document is a token of the language it is of, which the extension

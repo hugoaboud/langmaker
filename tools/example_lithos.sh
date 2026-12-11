@@ -6,12 +6,23 @@ set -e
 # make
 # cd ..
 
-# rm -rf ~/git/lithos/vscode
-# valgrind -s --leak-check=full ./build/langmaker vscode ~/git/lithos/.langmaker
+# valgrind -s --leak-check=full ./build/langmaker header ~/git/lithos/lang/lithos.peg ~/git/lithos/lang/lithos.gsf -e
 
-valgrind -s --leak-check=full ./build/langmaker header ~/git/lithos/lithos.peg ~/git/lithos/lithos.gsf -e
+~/git/langmaker/build/langmaker parse ~/git/lithos/lang/lithos.peg ~/git/lithos/lang/lithos.gsf "$(cat PATH_TO_FILE)"
 
-# cd ~/git/lithos/lang
-# sh build.sh 5
+# rm -rf ~/git/lithos/lang/vscode
+# valgrind -s --leak-check=full ./build/langmaker vscode ~/git/lithos/lang/.langmaker
 
-# codium --extensionDevelopmentPath=/home/aboud/git/lithos/lang /home/aboud/git/lithos
+# cd ~/git/lithos/lang/vscode
+# npm i
+# npm run compile            # the extension, into ./out
+# npm run wasm               # the modules, into ./dist
+
+# rm -rf src
+# rm -rf node_modules
+
+# cd ..
+# mv vscode extension
+# zip -r lithos.vsix extension
+# mv extension vscode
+# codium --install-extension lithos.vsix

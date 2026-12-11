@@ -44,6 +44,7 @@ namespace langmaker::cli {
         std::string output = {};
         bool embed = false;
         bool json = false;
+        bool live = false;
         bool help = false;
         std::string error = {};
     };

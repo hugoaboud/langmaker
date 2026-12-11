@@ -56,6 +56,7 @@ namespace {
             if (arg == "-h" || arg == "--help") { out.help = true; continue; }
             if (arg == "-e" || arg == "--embed") { out.embed = true; continue; }
             if (arg == "-j" || arg == "--json") { out.json = true; continue; }
+            if (arg == "-l" || arg == "--live") { out.live = true; continue; }
             if (arg == "-o" || arg == "--output") {
                 if (at + 1 == argc) out.error = "no path after " + arg;
                 else out.output = argv[++at];

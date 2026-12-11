@@ -178,6 +178,32 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "style" / "zoo.lss.json"))
         })
 
+        qb_test("a generated extension holds no live server", {
+            const std::string folder = (scratch() / "plain").string();
+
+            // the live server is a tool for writing a language, and no feature of a language
+            // which is read by an extension: none of its sources is written unless it is asked for
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "live.ts") == false)
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "wasm" / "live") == false)
+
+            const std::string package = file_of(folder, "package.json");
+            qb_assert(says(package, "\"command\": \"zoo.live\"") == false)
+
+            const std::string config = file_of(folder, "src/config.ts");
+            qb_assert(says(config, "live:") == false)
+
+            const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
+            qb_assert(says(cmake, "add_executable(compiler") == false)
+            qb_assert(says(cmake, "_langmaker_compile") == false)
+
+            // the source of the extension holds no code of a live server, and no directive of
+            // the build which writes one either
+            const std::string extension = file_of(folder, "src/extension.ts");
+            qb_assert(says(extension, "LiveServer") == false)
+            qb_assert(says(extension, "EXTENSION.live") == false)
+            qb_assert(says(extension, "#ifdef LIVE") == false)
+        })
+
         qb_test("the manifest of the extension is the one of its languages", {
             const std::string folder = folder_of("declared");
             const Run run = checked(command() + " vscode " + quote(manifest_of("declared.langmaker", MANIFEST)) + " -o " + quote(folder));
@@ -191,12 +217,17 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(says(package, "\"onLanguage:zoo\""))
             qb_assert(says(package, "\"scopeName\": \"source.zoo\""))
             qb_assert(says(package, "./syntaxes/zoo.tmLanguage.json"))
-            // the two commands of the extension, which the palette offers
+            // the commands of the extension, which the palette offers
             qb_assert(says(package, "\"command\": \"zoo.inspect\""))
+            qb_assert(says(package, "\"command\": \"zoo.logs\""))
+            qb_assert(says(package, "\"title\": \"Show Output\""))
             qb_assert(says(package, "\"command\": \"zoo.restart\""))
-            // the inspector shows the tree of a document the live server reads as well
-            qb_assert(says(package, "editorLangId =~ /^(zoo|zoo-live)$/"))
+            // the inspector shows the tree of a document of a language of the extension
+            qb_assert(says(package, "editorLangId =~ /^(zoo)$/"))
             qb_assert(says(package, "\"onCommand:zoo.inspect\""))
+            // a generated extension holds no live server unless it is asked for
+            qb_assert(says(package, "zoo-live") == false)
+            qb_assert(says(package, "\"onCommand:zoo.live\"") == false)
         })
 
         qb_test("the language of the extension is read by the module of it", {
@@ -348,13 +379,14 @@ qb_suite(cli_vscode, "cli > vscode", {
             const std::string package = file_of(folder, "package.json");
 
             // a type of a sheet is a type of the language it is written for, whatever it is
-            // named, and the live language holds the names of every language of the extension
+            // named
             qb_assert(says(package, "{\"id\": \"zoo.comment\", \"description\""))
             qb_assert(says(package, "{\"id\": \"zoo.identifier\", \"description\""))
             qb_assert(says(package, "{\"id\": \"zoo.definition\", \"description\""))
             qb_assert(says(package, "{\"id\": \"zoo.animal\", \"description\""))
             qb_assert(says(package, "{\"id\": \"zoo.beast\", \"description\""))
-            qb_assert(says(package, "{\"id\": \"zoo-live.animal\", \"description\""))
+            // a generated extension holds no live language, so it names no token of one
+            qb_assert(says(package, "zoo-live") == false)
             // no type of a sheet is a type of an editor, which the colors of a theme draw
             qb_assert(says(package, "superType") == false)
 
@@ -448,7 +480,7 @@ qb_suite(cli_vscode, "cli > vscode", {
 
         qb_test("the extension reads a language of the workspace with its compiler", {
             const std::string folder = folder_of("live");
-            const Run run = checked(command() + " vscode " + quote(manifest_of("live.langmaker", MANIFEST)) + " -o " + quote(folder));
+            const Run run = checked(command() + " vscode " + quote(manifest_of("live.langmaker", MANIFEST)) + " -o " + quote(folder) + " --live");
             qb_assert(run.code == 0)
 
             // the sources of the extension are the panel of every command, the live server, and
@@ -471,6 +503,12 @@ qb_suite(cli_vscode, "cli > vscode", {
             // language of the extension, which reads the documents of it with the module of it
             const std::string server = file_of(folder, "src/live.ts");
             qb_assert(says(server, "if (EXTENSION.languages.some((one) => one.id === document.languageId)) return null;"))
+
+            // the source which reads the live language holds its code, and no directive of the
+            // build which writes it: the directives are read by the cli, and none is written
+            const std::string extension = file_of(folder, "src/extension.ts");
+            qb_assert(says(extension, "new LiveServer(root)"))
+            qb_assert(says(extension, "#ifdef LIVE") == false)
 
             const std::string cmake = file_of(folder, "wasm/CMakeLists.txt");
             qb_assert(says(cmake, "add_executable(compiler live/compiler.wasm.cpp)"))

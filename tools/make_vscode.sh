@@ -4,7 +4,7 @@ rm -rf tools/vscode
 rm -rf tools/extension
 rm -rf tools/langmaker.vsix
 
-./build/langmaker vscode langs/.langmaker -o tools/vscode
+./build/langmaker vscode langs/.langmaker -o tools/vscode --live
 
 cd tools/vscode
 npm i

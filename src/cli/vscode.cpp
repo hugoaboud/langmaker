@@ -113,6 +113,51 @@ namespace langmaker::cli {
             return out;
         }
 
+        /**
+            The source of the extension as a build of it reads it: a block between `#ifdef LIVE`
+            and `#endif` is written only when the live server is part of the extension, and the
+            block after `#else` only when it is not. The directives are C++ ones so the asset
+            reads as the source it is, and no directive is written: a generated extension which
+            holds no live server holds none of its code either.
+        */
+        std::string preprocess(const std::string& text, const bool live) {
+            std::istringstream input(text);
+            std::ostringstream output;
+
+            bool active = true;
+            bool else_active = true;
+            std::string line = {};
+            while (std::getline(input, line)) {
+                const size_t first = line.find_first_not_of(" \t\r");
+                const size_t last = line.find_last_not_of(" \t\r");
+                const std::string trimmed = first == std::string::npos ? "" : line.substr(first, last - first + 1);
+
+                if (trimmed == "// #ifdef LIVE") {
+                    active = live;
+                    else_active = !live;
+                    continue;
+                }
+                if (trimmed == "// #ifndef LIVE") {
+                    active = !live;
+                    else_active = live;
+                    continue;
+                }
+                if (trimmed == "// #else") {
+                    active = else_active;
+                    continue;
+                }
+                if (trimmed == "// #endif") {
+                    active = true;
+                    else_active = true;
+                    continue;
+                }
+
+                if (active) output << line << '\n';
+            }
+
+            return output.str();
+        }
+
         // The manifest
 
         /** A style sheet of a language, as the `lss` notation says it. */
@@ -399,31 +444,35 @@ namespace langmaker::cli {
         }
 
         /** The types of the tokens which the languages of a manifest declare, and the ones of the
-            live language, which reads the sheet of any of them. */
-        std::string token_types_json(const Manifest& manifest) {
+            live language, when the extension holds one, which reads the sheet of any of them. */
+        std::string token_types_json(const Manifest& manifest, const bool live) {
             std::vector<std::string> lines = {};
             for (const auto& language : manifest.languages) {
                 for (const auto& type : language.style.types) {
                     lines.push_back(token_json(language.id, type.name, "token"));
                 }
             }
-            for (const auto& name : names_of(manifest, false)) {
-                lines.push_back(token_json(live_id(manifest.name), name, "token"));
+            if (live) {
+                for (const auto& name : names_of(manifest, false)) {
+                    lines.push_back(token_json(live_id(manifest.name), name, "token"));
+                }
             }
             return indented(lines, "      ");
         }
 
         /** The modifiers of the tokens which the languages of a manifest declare, and the ones of
-            the live language. */
-        std::string token_modifiers_json(const Manifest& manifest) {
+            the live language, when the extension holds one. */
+        std::string token_modifiers_json(const Manifest& manifest, const bool live) {
             std::vector<std::string> lines = {};
             for (const auto& language : manifest.languages) {
                 for (const auto& modifier : language.style.modifiers) {
                     lines.push_back(token_json(language.id, modifier.name, "modifier"));
                 }
             }
-            for (const auto& name : names_of(manifest, true)) {
-                lines.push_back(token_json(live_id(manifest.name), name, "modifier"));
+            if (live) {
+                for (const auto& name : names_of(manifest, true)) {
+                    lines.push_back(token_json(live_id(manifest.name), name, "modifier"));
+                }
             }
             return indented(lines, "      ");
         }
@@ -438,26 +487,27 @@ namespace langmaker::cli {
             itself: a color of a sheet is a color of the language it is of, and no color of a theme
             is one of them.
         */
-        std::string defaults_json(const Manifest& manifest) {
-            std::ostringstream ss;
+        std::string defaults_json(const Manifest& manifest, const bool live) {
+            std::vector<std::string> lines = {};
 
             // a language which holds an ast is highlighted by the parser of it, and one which
             // does not is drawn by the patterns of its sheet alone
             for (const auto& language : manifest.languages) {
                 if (language.gsf.empty()) continue;
-                ss << "      \"[" << json_escape(language.id) << "]\": { \"editor.semanticHighlighting.enabled\": true },\n";
+                lines.push_back("\"[" + json_escape(language.id) + "]\": { \"editor.semanticHighlighting.enabled\": true }");
             }
 
             // the live language is highlighted by the style sheet of the language it reads,
             // which is read as it is written, so it holds no grammar of its own
-            const std::string live = live_id(manifest.name);
-            ss << "      \"[" << json_escape(live) << "]\": { \"editor.semanticHighlighting.enabled\": true }\n";
+            if (live) {
+                lines.push_back("\"[" + json_escape(live_id(manifest.name)) + "]\": { \"editor.semanticHighlighting.enabled\": true }");
+            }
 
-            return ss.str();
+            return indented(lines, "      ");
         }
 
         /** The languages of the extension, as the sources of it read them. */
-        std::string config_json(const Manifest& manifest) {
+        std::string config_json(const Manifest& manifest, const bool live) {
             const std::vector<std::string> types = names_of(manifest, false);
             const std::vector<std::string> modifiers = names_of(manifest, true);
 
@@ -485,7 +535,7 @@ namespace langmaker::cli {
             ss << "{\n";
             ss << "    id: \"" << extension_id(manifest.name) << "\",\n";
             ss << "    name: \"" << json_escape(manifest.name) << "\",\n";
-            ss << "    live: \"" << live_id(manifest.name) << "\",\n";
+            if (live) ss << "    live: \"" << live_id(manifest.name) << "\",\n";
             ss << "    languages: [\n" << indented(languages, "        ") << "\n    ],\n";
             ss << "    types: [";
             for (size_t at = 0; at < types.size(); at++) ss << (at > 0 ? ", " : "") << '"' << json_escape(types[at]) << '"';
@@ -546,7 +596,7 @@ namespace langmaker::cli {
         }
 
         /** The features the README of the extension says it has, as the languages of it allow. */
-        std::string features_of(const Manifest& manifest) {
+        std::string features_of(const Manifest& manifest, const bool live) {
             bool ast = false;
             bool style = false;
             bool regex = false;
@@ -567,14 +617,19 @@ namespace langmaker::cli {
                                       "  extension draws on the document, whatever the theme of the editor is.\n";
             if (style) out += "- The nodes of a document are highlighted by the semantics of the language, as its\n"
                               "  style sheet assigns them, and a name goes to what it names.\n";
-            out += "- The trees of a document are shown by the inspector of the extension, node by node,\n"
-                   "  which shows the tree a language of the workspace reads as it does a generated one.\n";
+            out += "- The trees of a document are shown by the inspector of the extension, node by node.\n";
             out += "- A token of a document says what node of the ast it is of, what it holds, and what a\n"
                    "  reference of it names.\n";
-            out += "- A language which is being written is read by the live server of the extension, which\n"
-                   "  compiles it as it is written, so the editor says what the language says of a document.\n";
-            if (tests) out += "- The tests of the spec of a language are run by the live server as the language is\n"
-                              "  written, and each of them says whether it read what it expects.\n";
+            if (live) {
+                out += "- A language which is being written is read by the live server of the extension, which\n"
+                       "  compiles it as it is written, so the editor says what the language says of a document.\n";
+                out += "- The inspector shows the tree a language of the workspace reads as it does a generated\n"
+                       "  one.\n";
+                if (tests) out += "- The tests of the spec of a language are run by the live server as the language is\n"
+                                  "  written, and each of them says whether it read what it expects.\n";
+            }
+            out += "- The output channel of the extension says what it loaded, what it drew, and what it\n"
+                   "  could not read, and is shown by the `Show Output` command of it.\n";
             return out;
         }
 
@@ -595,7 +650,7 @@ namespace langmaker::cli {
         }
 
         /** The extension of a manifest, written where it is asked for. */
-        int write_extension(const Manifest& manifest, const std::string& folder) {
+        int write_extension(const Manifest& manifest, const std::string& folder, const bool live) {
             std::vector<Language> languages = manifest.languages;
 
             // the spec of a language is where the tests of it are written: the live server of
@@ -650,10 +705,9 @@ namespace langmaker::cli {
                 marker += (marker.empty() ? "" : ",\n") + std::string("    \"onLanguage:") + language.id + "\"";
             }
 
-            // the live server is opened by a command of its own, which activates the
-            // extension as well, and so is the inspector, which reads a document the live
-            // server reads as it reads one of a language of the extension
-            marker += (marker.empty() ? "" : ",\n") + std::string("    \"onCommand:") + id + ".live\"";
+            // the inspector is opened by a command of its own, which activates the extension as
+            // well, and so is the live server, when the extension holds one
+            if (live) marker += (marker.empty() ? "" : ",\n") + std::string("    \"onCommand:") + id + ".live\"";
             marker += (marker.empty() ? "" : ",\n") + std::string("    \"onCommand:") + id + ".inspect\"";
 
             // the inspector shows trees, so it is offered for the languages which read one,
@@ -665,8 +719,18 @@ namespace langmaker::cli {
                 when += (first_when ? "" : "|") + language.id;
                 first_when = false;
             }
-            when += (first_when ? "" : "|") + live_id(held.name);
+            if (live) when += (first_when ? "" : "|") + live_id(held.name);
             when += ")$/";
+
+            const std::string live_language = live
+                ? "      {\n        \"id\": \"" + live_id(held.name) + "\",\n        \"aliases\": [\"" + json_escape(display) + " Live\"]\n      },\n"
+                : "";
+            const std::string live_command = live
+                ? "      {\n        \"command\": \"" + id + ".live\",\n        \"title\": \"Live Language Server\",\n        \"category\": \"" + json_escape(display) + "\"\n      },\n"
+                : "";
+            const std::string live_palette = live
+                ? "        {\n          \"command\": \"" + id + ".live\"\n        },\n"
+                : "";
 
             std::string package = assets::PACKAGE_JSON;
             package = substitute(package, "ID", id);
@@ -676,11 +740,14 @@ namespace langmaker::cli {
             package = substitute(package, "PUBLISHER", json_escape(publisher));
             package = substitute(package, "ACTIVATION", marker);
             package = substitute(package, "WHEN", when);
+            package = substitute(package, "LIVE_LANGUAGE", live_language);
+            package = substitute(package, "LIVE_COMMAND", live_command);
+            package = substitute(package, "LIVE_PALETTE", live_palette);
             package = substitute(package, "LANGUAGES", languages_json(held));
             package = substitute(package, "GRAMMARS", grammars_json(held));
-            package = substitute(package, "TOKEN_TYPES", token_types_json(held));
-            package = substitute(package, "TOKEN_MODIFIERS", token_modifiers_json(held));
-            package = substitute(package, "DEFAULTS", defaults_json(held));
+            package = substitute(package, "TOKEN_TYPES", token_types_json(held, live));
+            package = substitute(package, "TOKEN_MODIFIERS", token_modifiers_json(held, live));
+            package = substitute(package, "DEFAULTS", defaults_json(held, live));
 
             if (!write((std::filesystem::path(folder) / "package.json").string(), package)) return fail("cannot write " + folder + "/package.json");
             if (!write((std::filesystem::path(folder) / "tsconfig.json").string(), assets::TSCONFIG_JSON)) return fail("cannot write " + folder + "/tsconfig.json");
@@ -688,29 +755,42 @@ namespace langmaker::cli {
 
             std::string underline = std::string(display.size(), '=');
             std::string readme = assets::README_MD;
+            const std::string live_commands = live
+                ? "| `" + display + ": Live Language Server` | Opens a panel which reads a language of the workspace as it is written: the language is compiled by the editor, and its documents are read as `" + display + " Live`, so what the language says of them is what the editor says of them. The panel shows the tests of the spec of the language, which are run again whenever one of the files of it is written. |\n"
+                : "";
             readme = substitute(readme, "DISPLAY", display);
             readme = substitute(readme, "UNDERLINE", underline);
-            readme = substitute(readme, "FEATURES", features_of(held));
+            readme = substitute(readme, "FEATURES", features_of(held, live));
             readme = substitute(readme, "LANGUAGES", readme_languages(held));
+            readme = substitute(readme, "LIVE_COMMANDS", live_commands);
             if (!write((std::filesystem::path(folder) / "README.md").string(), readme)) return fail("cannot write " + folder + "/README.md");
 
-            // the sources of the extension, which are the same for every language of it
-            const std::pair<const char* const*, std::string> sources[] = {
-                { &assets::EXTENSION_TS, "extension.ts" },
-                { &assets::LANGUAGE_TS, "language.ts" },
-                { &assets::INSPECTOR_TS, "inspector.ts" },
-                { &assets::HOVER_TS, "hover.ts" },
-                { &assets::WEBVIEW_TS, "webview.ts" },
-                { &assets::LIVE_TS, "live.ts" },
-                { &assets::STYLE_TS, "style.ts" },
-                { &assets::OFFSETS_TS, "offsets.ts" }
+            // the sources of the extension, which are the same for every language of it: the
+            // live server is written only when the extension holds one, and the source which
+            // reads it holds no code of it when it does not
+            const std::pair<std::string, std::string> sources[] = {
+                { preprocess(assets::EXTENSION_TS, live), "extension.ts" },
+                { assets::LANGUAGE_TS, "language.ts" },
+                { assets::INSPECTOR_TS, "inspector.ts" },
+                { assets::HOVER_TS, "hover.ts" },
+                { assets::WEBVIEW_TS, "webview.ts" },
+                { assets::STYLE_TS, "style.ts" },
+                { assets::OFFSETS_TS, "offsets.ts" }
             };
             for (const auto& [source, name] : sources) {
                 const std::string path = (std::filesystem::path(folder) / "src" / name).string();
-                if (!write(path, *source)) return fail("cannot write " + path);
+                if (!write(path, source)) return fail("cannot write " + path);
+            }
+            if (live) {
+                const std::string path = (std::filesystem::path(folder) / "src" / "live.ts").string();
+                if (!write(path, assets::LIVE_TS)) return fail("cannot write " + path);
             }
 
-            const std::string config = substitute(assets::CONFIG_TS, "CONFIG", config_json(held));
+            const std::string live_field = live
+                ? "    /** The id of the language of the live server, which the documents of a language of the\n        workspace are read as while the server reads it. */\n    live: string;\n"
+                : "";
+            std::string config = substitute(assets::CONFIG_TS, "LIVE_FIELD", live_field);
+            config = substitute(config, "CONFIG", config_json(held, live));
             if (!write((std::filesystem::path(folder) / "src" / "config.ts").string(), config)) return fail("cannot write " + folder + "/src/config.ts");
 
             // the build of the modules, which is a project of one file for each of them
@@ -719,7 +799,36 @@ namespace langmaker::cli {
                 if (language.peg.empty()) continue;
                 sources_of_wasm += (sources_of_wasm.empty() ? "" : "\n") + std::string("    ") + language.id;
             }
-            const std::string cmake = substitute(assets::WASM_CMAKE, "LANGUAGES", sources_of_wasm);
+            const std::string compiler = live
+                ? "# The compiler of the live server: it reads a language out of the notations of it at run time,\n"
+                  "# so a language which is being written is read by the editor without a module of it being\n"
+                  "# built. It says what it compiled, and reads a document with what it compiled last, and it\n"
+                  "# reads the style sheet of a language and the spec of its tests as well, so the editor styles\n"
+                  "# a document of a language as it is written and runs the tests of it.\n"
+                  "add_executable(compiler live/compiler.wasm.cpp)\n"
+                  "\n"
+                  "# the core of langmaker, and the parsers of the notations a language is written in, are the\n"
+                  "# ones of the build of the cli this extension was written by\n"
+                  "target_include_directories(compiler PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/live\")\n"
+                  "\n"
+                  "target_link_options(compiler PRIVATE\n"
+                  "    \"-sMODULARIZE=1\"\n"
+                  "    \"-sEXPORT_NAME=create_compiler\"\n"
+                  "    \"-sALLOW_MEMORY_GROWTH=1\"\n"
+                  "    \"-sENVIRONMENT=web,node\"\n"
+                  "    \"-sEXPORTED_FUNCTIONS=['_langmaker_syntax','_langmaker_semantics','_langmaker_lss','_langmaker_alloc','_langmaker_compile','_langmaker_style','_langmaker_parse','_langmaker_cst','_langmaker_spec','_langmaker_free','_malloc','_free']\"\n"
+                  "    \"-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','stringToUTF8','lengthBytesUTF8']\"\n"
+                  ")\n"
+                  "\n"
+                  "set_target_properties(compiler PROPERTIES\n"
+                  "    OUTPUT_NAME compiler\n"
+                  "    SUFFIX \".js\"\n"
+                  "    RUNTIME_OUTPUT_DIRECTORY \"${EXTENSION}/dist\"\n"
+                  ")\n"
+                : "# The extension holds no live server, so no compiler of one is built.\n";
+
+            std::string cmake = substitute(assets::WASM_CMAKE, "LANGUAGES", sources_of_wasm);
+            cmake = substitute(cmake, "COMPILER", compiler);
             if (!write((std::filesystem::path(folder) / "wasm" / "CMakeLists.txt").string(), cmake)) return fail("cannot write " + folder + "/wasm/CMakeLists.txt");
             if (!write((std::filesystem::path(folder) / "scripts" / "wasm.js").string(), assets::WASM_SCRIPT_JS)) return fail("cannot write " + folder + "/scripts/wasm.js");
 
@@ -727,29 +836,31 @@ namespace langmaker::cli {
             // is read with: a language is compiled as it is written, so it is read as it is
             // the compiler reads the core and the notations of it from a folder of its own, so
             // that a language of the project named after a notation does not shadow them
-            const std::filesystem::path wasm = std::filesystem::path(folder) / "wasm" / "live";
+            if (live) {
+                const std::filesystem::path wasm = std::filesystem::path(folder) / "wasm" / "live";
 
-            const std::string core_path = (wasm / "langmaker.h").string();
-            if (!write(core_path, LANGMAKER_HEADER)) return fail("cannot write " + core_path);
+                const std::string core_path = (wasm / "langmaker.h").string();
+                if (!write(core_path, LANGMAKER_HEADER)) return fail("cannot write " + core_path);
 
-            const std::pair<const char* const, const char*> notations[] = {
-                { LANGMAKER_PEG_PARSER, "peg.h" },
-                { LANGMAKER_GSF_PARSER, "gsf.h" },
-                { LANGMAKER_LSPEC_PARSER, "lspec.h" },
-                { LANGMAKER_LSS_PARSER, "lss.h" }
-            };
-            for (const auto& [path, name] : notations) {
-                const std::string text = load(path);
-                if (text.empty()) {
-                    return fail(std::string("cannot read ") + path + ", which is the parser the live server of the extension reads a language with");
+                const std::pair<const char* const, const char*> notations[] = {
+                    { LANGMAKER_PEG_PARSER, "peg.h" },
+                    { LANGMAKER_GSF_PARSER, "gsf.h" },
+                    { LANGMAKER_LSPEC_PARSER, "lspec.h" },
+                    { LANGMAKER_LSS_PARSER, "lss.h" }
+                };
+                for (const auto& [path, name] : notations) {
+                    const std::string text = load(path);
+                    if (text.empty()) {
+                        return fail(std::string("cannot read ") + path + ", which is the parser the live server of the extension reads a language with");
+                    }
+
+                    const std::string held = (wasm / name).string();
+                    if (!write(held, text)) return fail("cannot write " + held);
                 }
 
-                const std::string held = (wasm / name).string();
-                if (!write(held, text)) return fail("cannot write " + held);
+                const std::string compiler_path = (wasm / "compiler.wasm.cpp").string();
+                if (!write(compiler_path, assets::COMPILER_WASM_CPP)) return fail("cannot write " + compiler_path);
             }
-
-            const std::string compiler_path = (wasm / "compiler.wasm.cpp").string();
-            if (!write(compiler_path, assets::COMPILER_WASM_CPP)) return fail("cannot write " + compiler_path);
 
             // what each language is read by, and what it is styled with
             for (size_t at = 0; at < held.languages.size(); at++) {
@@ -832,7 +943,7 @@ namespace langmaker::cli {
             ? (std::filesystem::path(folder) / "vscode").string()
             : (names_file(args.output) ? std::filesystem::path(args.output).parent_path().string() : args.output);
 
-        const int code = write_extension(manifest, out);
+        const int code = write_extension(manifest, out, args.live);
         if (code != 0) return code;
 
         std::cout << out << std::endl;
