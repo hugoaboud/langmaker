@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -203,7 +204,11 @@ namespace langmaker::syntax {
             // which read a stack only where the stack and the depth it read at are the same
             const bool clean = entry.match.ok && entry.match.errors.empty();
             const bool same_stack = !reads_stacks || (entry.stack_version == stack_version && entry.nesting == nesting);
-            if (!entry.cached || entry.cycle_depth < depth[pos] || !same_stack || (!clean && entry.recovery != recovering)) {
+            // a rule grows to the longest text it reads, which is a rule read again in the
+            // phase it was read in: what recovery read of a text is a tree of its own, and a
+            // match read before recovery says nothing of the tree recovery reads
+            const bool same_phase = entry.recovery == recovering;
+            if (!entry.cached || entry.cycle_depth < depth[pos] || !same_stack || (!clean && !same_phase)) {
                 if (entry.in_rec_path) {
                     // the rule is already being read here: it stands for its own fixed point
                     if (!entry.cached) {
@@ -224,7 +229,9 @@ namespace langmaker::syntax {
                         // the values the rule read of a stack are dropped where it ends, and
                         // a rule which read nothing puts back the values it started with
                         this->unnest(this->nesting, !next.ok, before);
-                        if (entry.cached && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
+                        // a rule grows to the longest text it reads within a phase: a match
+                        // read by another phase is no seed for the growth of this one
+                        if (entry.cached && same_phase && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
                         entry.match = std::move(next);
                         entry.cached = true;
                         entry.stack_version = stack_version;
@@ -285,6 +292,14 @@ namespace langmaker::syntax {
             return out;
         }
 
+        /** What the start rule read of the text, which is the tree of it: the reading is given
+            away, since no other reading of the text says the tree of it. */
+        Match take(const std::string& name, const size_t pos) {
+            const auto found = index.find(name);
+            if (found == index.end()) return Match{};
+            return std::move(memo[found->second][pos].match);
+        }
+
         // Grammar
 
         Match match_alternatives(const size_t from, const size_t to, const size_t pos, const size_t base) {
@@ -315,21 +330,21 @@ namespace langmaker::syntax {
             size_t index = from - base;
 
             for (size_t i = from; i < to; i++) {
-                const Match one = match_term(i, index, at);
+                Match one = match_term(i, index, at);
                 // a term which reads nothing stops the sequence, and says what it wanted: the
                 // terms it read before it are kept, so the tree of the text is its parts
                 if (!one.ok) {
                     if (__SYNTAX_NEEDED(this->term(i).modifier)) want(at, described(i));
                     out.ok = false;
-                    out.errors = one.errors;
+                    out.errors = std::move(one.errors);
                     out.len += one.len;
-                    out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
+                    out.nodes.insert(out.nodes.end(), std::make_move_iterator(one.nodes.begin()), std::make_move_iterator(one.nodes.end()));
                     return out;
                 }
                 at += one.len;
                 index += one.terms;
                 out.len += one.len;
-                out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
+                out.nodes.insert(out.nodes.end(), std::make_move_iterator(one.nodes.begin()), std::make_move_iterator(one.nodes.end()));
             }
 
             return out;
@@ -352,7 +367,7 @@ namespace langmaker::syntax {
                 }
                 out.terms = one.terms;
                 out.len += one.len;
-                out.nodes.insert(out.nodes.end(), one.nodes.begin(), one.nodes.end());
+                out.nodes.insert(out.nodes.end(), std::make_move_iterator(one.nodes.begin()), std::make_move_iterator(one.nodes.end()));
                 it += one.len;
                 count++;
                 // a term that read nothing ends a repetition: it would read nothing again
@@ -403,6 +418,11 @@ namespace langmaker::syntax {
                         errors = std::move(read.errors);
                         nodes = std::move(read.nodes);
                         it += read.len;
+                        // a text which is recovered keeps the parts of it a rule read as
+                        // the node of that rule, so a rule is a node of the tree of a
+                        // document which is being written, and not a hole in it: what a
+                        // reader marks is the text the rule did not read
+                        this->keep_partial(term.text, index, pos, it - pos, nodes, errors);
                         // a text which stops being read stops at a term the grammar needs:
                         // the rule of it is what a reader is told the text is not
                         if (__SYNTAX_NEEDED(term.modifier)) want(pos, term.text);
@@ -500,6 +520,31 @@ namespace langmaker::syntax {
             return { .ok = true, .len = it - pos, .terms = terms, .errors = std::move(errors), .nodes = std::move(nodes) };
         }
 
+        /**
+            Keeps the parts of a text a rule read before it stopped as the node of that rule,
+            which is what a text being written is read as.
+
+            A text which is not one of a language yet is a text which is being written: what
+            recovery could read of it is the tree of it, so a document is a tree with a hole
+            where it is not read, and not a text with no tree at all. The node a rule read of
+            itself is the node a reader of the tree draws the parts of it with, and the error
+            which says what it wanted is where the parts stop.
+        */
+        void keep_partial(const char* name, const size_t index, const size_t pos, const size_t length, std::vector<CST::Node>& nodes, const std::vector<err::CST::Error>& errors) {
+            // what a rule read of itself out of recovery is the node of a rule which did not
+            // end, and a text which is not being recovered is a text whose tree is not drawn
+            if (!recovering || nodes.empty() || length == 0) return;
+
+            CST::Node one = __SYNTAX_RULE_NODE(name, index, pos, pos + length);
+            one.children = std::move(nodes);
+            // the error of the rule is said where the rule stopped, and it is said once: the
+            // errors of the match it read are the ones the caller keeps as well
+            one.errors = errors;
+
+            nodes.clear();
+            nodes.push_back(std::move(one));
+        }
+
         // Stacks
 
         /** The text a stack term reads here, and the value it keeps of it. */
@@ -585,7 +630,7 @@ namespace langmaker::syntax {
                     Match read = this->match_sequence(from, to, it, base);
                     if (!read.ok) return Match{};
                     terms += read.terms;
-                    nodes.insert(nodes.end(), read.nodes.begin(), read.nodes.end());
+                    nodes.insert(nodes.end(), std::make_move_iterator(read.nodes.begin()), std::make_move_iterator(read.nodes.end()));
                     it += read.len;
                     continue;
                 }
@@ -923,14 +968,16 @@ namespace langmaker::syntax {
         Parser reader(grammar, input, std::move(context));
 
         // the text as the grammar reads it, and the same again keeping what it cannot read
-        Match match = reader.match("grammar", 0);
-        const bool whole = match.ok && match.len >= input.size();
+        const Match& read = reader.match("grammar", 0);
+        const bool whole = read.ok && read.len >= input.size();
 
         // what the grammar wanted where it stopped, which is the error of a text it does not
         // read, and not what the recovery of it says: a text is not of a language because
         // recovery read the whole of it
-        const err::CST::Error stopped = whole ? err::CST::Error{} : reader.wanted_error(match.len);
-        if (!whole) match = reader.recover();
+        const err::CST::Error stopped = whole ? err::CST::Error{} : reader.wanted_error(read.len);
+
+        // the nodes of the text are the tree of it, so the reading which read them is taken
+        Match match = whole ? reader.take("grammar", 0) : reader.recover();
 
         // the text the start rule read, and the nodes of the terms it read it with
         CST::Node* cst = new CST::Node(__SYNTAX_NODE(GRAMMAR, "grammar", 0, 0, match.len));

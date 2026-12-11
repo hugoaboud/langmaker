@@ -75,6 +75,18 @@ interface Answer {
     errors?: ParseError[];
 }
 
+/** The rows a document is drawn with, and the version of the document they are the rows of. */
+interface Rows {
+    version: number;
+    rows: number[][];
+}
+
+/** The spans of the tree of a document, and the version of the document they were read of. */
+interface Spans {
+    version: number;
+    spans: number[][];
+}
+
 /** A type of the editor, as the style sheet of a language declares it. */
 export interface StyleType {
     name: string;
@@ -131,6 +143,8 @@ export class State {
     readonly cst: CstNode | null;
     readonly nodes: Node[] = [];
     readonly errors: ParseError[] = [];
+    /** The nodes of the tree by the kind they are of, which a style sheet names, read once. */
+    private readonly kinds = new Map<string, Node[]>();
 
     constructor(version: number, text: string, answer: Answer) {
         this.version = version;
@@ -141,6 +155,21 @@ export class State {
         this.errors = answer.errors ?? [];
 
         if (this.root !== null) this.collect(this.root, this.nodes);
+    }
+
+    /** The nodes of one kind, which is what a rule of a sheet names: a sheet is drawn by the
+        kinds it names, and not by every node of a document. */
+    nodes_of(kind: string): Node[] {
+        const held = this.kinds.get(kind);
+        if (held !== undefined) return held;
+
+        const out: Node[] = [];
+        for (const node of this.nodes) {
+            if (node.kind === kind) out.push(node);
+        }
+
+        this.kinds.set(kind, out);
+        return out;
     }
 
     /** The nodes of a tree, a node before the nodes it holds. */
@@ -345,8 +374,7 @@ export function tokens_of(state: State, style: Style, types: string[], modifiers
         const kind = dot < 0 ? selector : selector.substring(0, dot);
         const key = dot < 0 ? null : selector.substring(dot + 1);
 
-        for (const node of state.nodes) {
-            if (node.kind !== kind) continue;
+        for (const node of state.nodes_of(kind)) {
             if (key === null) {
                 push(node.start, node.end, assignment.type, assignment.modifiers);
                 continue;
@@ -361,35 +389,6 @@ export function tokens_of(state: State, style: Style, types: string[], modifiers
 }
 
 /**
- * What of a span the spans which are told cover not: a span which is told elsewhere leaves the
- * spans of a text it does not cover, and the span of a text it holds leaves nothing.
- *
- * The spans which are told are told from the last of the document to the first, and no one of
- * them covers another, so the first one which ends before this one begins ends the walk of them.
- */
-function uncovered(span: number[], told: number[][]): number[][] {
-    let pieces = [[span[0], span[1], span[2], span[3]]];
-
-    for (const other of told) {
-        if (other[1] <= span[0]) break;
-        if (other[0] >= span[1]) continue;
-
-        const left: number[][] = [];
-        for (const piece of pieces) {
-            if (other[1] <= piece[0] || other[0] >= piece[1]) {
-                left.push(piece);
-                continue;
-            }
-            if (other[0] > piece[0]) left.push([piece[0], other[0], piece[2], piece[3]]);
-            if (other[1] < piece[1]) left.push([other[1], piece[1], piece[2], piece[3]]);
-        }
-        pieces = left;
-    }
-
-    return pieces;
-}
-
-/**
  * The tokens of a document, as the editor reads them: the line a token is on, the column of it,
  * the length of it, the type it is drawn as, and the modifiers of it, which are the bits of the
  * legend of the language.
@@ -399,23 +398,44 @@ function uncovered(span: number[], told: number[][]): number[][] {
  * a node holds, which say more of a text than the node says, and the span of the node itself is
  * read of what of it they leave. The span of a node which holds spans is thus read line by line,
  * as the spans of the lines it is of.
+ *
+ * A byte is read by one token, which is what a byte read once says: the spans are read from the
+ * last of them to the first, and a span is read of the bytes of it which no span holds, so the
+ * spans of a document are read in one walk of the bytes of it for each span which holds them.
  */
 export function tokens_in_lines(spans: number[][], offsets: Offsets, text: string): number[][] {
     // the span of a node comes before the spans of the nodes it holds, and a span of a text
     // comes before a span of a text it holds, so a span comes after the ones it covers
     const ordered = spans.slice().sort((one, other) => one[0] - other[0] || other[1] - one[1]);
 
-    // a span is read around the ones it covers, which are read before it, so the spans which
-    // are read are read from the last of them to the first, and held in that order
-    const told: number[][] = [];
+    // what each byte of the document is read by, which is a token of one span, and the pieces
+    // of the spans which are read, in the order they are read
+    const taken = new Uint8Array(offsets.bytes + 1);
+    const pieces: number[][] = [];
+
     for (let at = ordered.length - 1; at >= 0; at--) {
-        for (const piece of uncovered(ordered[at], told).reverse()) told.push(piece);
+        const span = ordered[at];
+        const end = Math.min(span[1], offsets.bytes);
+
+        let from = Math.max(0, span[0]);
+        while (from < end) {
+            if (taken[from] !== 0) {
+                from++;
+                continue;
+            }
+
+            let to = from;
+            while (to < end && taken[to] === 0) to++;
+            pieces.push([from, to, span[2], span[3]]);
+            for (let mark = from; mark < to; mark++) taken[mark] = 1;
+            from = to;
+        }
     }
 
     // a span of more than one line is read as the spans of the lines it is of, as a token is a
     // span of one line
     const out: number[][] = [];
-    for (const piece of told) {
+    for (const piece of pieces) {
         let from = piece[0];
         while (from < piece[1]) {
             const end = Math.min(piece[1], Math.max(from, offsets.lineEnd(from)));
@@ -530,8 +550,12 @@ export function pattern_spans(style: Style, text: string, types: string[], modif
 
 /** The tokens of a document, as the editor reads them: relative, line by line. */
 export function encode_spans(spans: number[][], offsets: Offsets, text: string): Uint32Array {
-    const tokens = tokens_in_lines(spans, offsets, text);
+    return encode_rows(tokens_in_lines(spans, offsets, text));
+}
 
+/** The tokens of a document which is laid out line by line, as the editor reads them: relative
+    to the token before them, and to the line they are on. */
+export function encode_rows(tokens: number[][]): Uint32Array {
     const out: number[] = [];
     let line = 0;
     let column = 0;
@@ -553,8 +577,13 @@ export class Language {
     readonly style: Style;
 
     private module: any = null;
-    private held: State | null = null;
     private loading: Promise<void> | null = null;
+    /** What the language said of each document, and the rows of it, by the uri of it: a
+        document is read once for each version of it, and what one document says is never what
+        another one says, since two documents of a language hold two versions of their own. */
+    private readonly states = new Map<string, State>();
+    private readonly spans_held = new Map<string, Spans>();
+    private readonly rows_held = new Map<string, Rows>();
 
     constructor(config: LanguageConfig, style: Style) {
         this.config = config;
@@ -602,11 +631,34 @@ export class Language {
         return this.loading;
     }
 
-    /** What the language said of a document, reading it when it changed. */
+    /** What the language said of a document, reading it when it changed. A document is read
+        once for each version of it, since what a version says of a document is what every
+        provider of it is told. */
     state_of(document: vscode.TextDocument): State {
-        if (this.held !== null && this.held.version === document.version) return this.held;
-        this.held = this.parse(document.version, document.getText());
-        return this.held;
+        const key = document.uri.toString();
+        const held = this.states.get(key);
+        if (held !== undefined && held.version === document.version) return held;
+
+        const state = this.parse(document.version, document.getText());
+        this.states.set(key, state);
+        // the spans and the rows of a document are the ones of a version of it, and not of another
+        this.spans_held.delete(key);
+        this.rows_held.delete(key);
+        return state;
+    }
+
+    /** What a version of a document is drawn as: a document of a language is drawn from what
+        the language says of it, which is what the version of the document says. */
+    signature(document: vscode.TextDocument): string {
+        return document.version.toString();
+    }
+
+    /** Forgets a document, which is one the language does not read anymore. */
+    forget(document: vscode.TextDocument): void {
+        const key = document.uri.toString();
+        this.states.delete(key);
+        this.spans_held.delete(key);
+        this.rows_held.delete(key);
     }
 
     /** The tree a text is read as, as the module of the language reads it. */
@@ -679,20 +731,44 @@ export class Language {
     }
 
     /** The rows the extension draws a document with: the tokens of the tree of it, and the text
-        of it which the patterns of its sheet match, which is no token of a tree. */
+        of it which the patterns of its sheet match, which is no token of a tree. The rows of a
+        version of a document are read once, since what is drawn again is drawn of the same
+        version of it. */
     rows(document: vscode.TextDocument): number[][] {
-        const state = this.state_of(document);
-        const spans = tokens_of(state, this.style, this.types, this.modifiers)
-            .concat(pattern_spans(this.style, state.text, this.types, this.modifiers));
+        const key = document.uri.toString();
+        const held = this.rows_held.get(key);
+        if (held !== undefined && held.version === document.version) return held.rows;
 
-        return tokens_in_lines(spans, state.offsets, state.text);
+        const state = this.state_of(document);
+        const spans = this.spans_of(document)
+            .concat(pattern_spans(this.style, state.text, this.types, this.modifiers));
+        const rows = tokens_in_lines(spans, state.offsets, state.text);
+
+        this.rows_held.set(key, { version: document.version, rows });
+        return rows;
     }
 
     /** The tokens of a document: the nodes and references the style sheet assigns a type to. */
     tokens(document: vscode.TextDocument): vscode.SemanticTokens {
+        // the tokens of a document are the spans of the tree of it, which are read once for the
+        // version of the document, and the text of it a pattern of the sheet matches is drawn
+        // by the extension, and is no token of a tree
+        const state = this.state_of(document);
+        return new vscode.SemanticTokens(encode_spans(this.spans_of(document), state.offsets, state.text), this.types.length.toString());
+    }
+
+    /** The spans of the tree of a document, which its rows and its tokens are read of: the
+        nodes and the references its style sheet assigns a type to, which a version of it says. */
+    private spans_of(document: vscode.TextDocument): number[][] {
+        const key = document.uri.toString();
+        const held = this.spans_held.get(key);
+        if (held !== undefined && held.version === document.version) return held.spans;
+
         const state = this.state_of(document);
         const spans = tokens_of(state, this.style, this.types, this.modifiers);
-        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), this.types.length.toString());
+
+        this.spans_held.set(key, { version: document.version, spans });
+        return spans;
     }
 
     /** Where in a document the declaration is written which the text under a position names. */
@@ -702,8 +778,10 @@ export class Language {
 
     dispose(): void {
         this.module = null;
-        this.held = null;
         this.loading = null;
+        this.states.clear();
+        this.spans_held.clear();
+        this.rows_held.clear();
     }
 }
 

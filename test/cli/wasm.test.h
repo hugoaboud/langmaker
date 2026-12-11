@@ -135,6 +135,24 @@ qb_suite(cli_wasm, "cli > wasm", {
             qb_assert(says(run.out, "\"message\":"))
         })
 
+        qb_test("a text which is not one of the language is said with the tree it was read as", {
+            const Program& host = cli_case::host("plain");
+            qb_assert_or(host.path.empty() == false, std::cout << host.error;)
+
+            // the document holds two animals, and a text between them which is not one: what
+            // the parser read of it is the tree of it, so a host draws the animals it read and
+            // marks the text it did not
+            const Run run = checked(quote(host.path) + " " + quote(document("catxdog.txt", "catxdog")));
+            qb_assert(run.code == 0)
+            qb_assert(says(run.out, "\"ok\":false"))
+            qb_assert(says(run.out, "\"stage\":\"syntax\""))
+            qb_assert(says(run.out, "\"ast\":{"))
+            qb_assert(says(run.out, "\"kind\":\"Zoo\""))
+            qb_assert(says(run.out, "\"text\":\"cat\""))
+            qb_assert(says(run.out, "\"text\":\"dog\""))
+            qb_assert(says(run.out, "\"errors\":["))
+        })
+
         qb_test("a language with no gsf says the cst of a document", {
             const Run written = write_module("syntax", false, true);
             qb_assert(written.code == 0)

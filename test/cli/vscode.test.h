@@ -575,6 +575,10 @@ qb_suite(cli_vscode, "cli > vscode", {
             qb_assert(broken.code == 0)
             qb_assert(says(broken.out, "\"ok\":false"))
             qb_assert(says(broken.out, "\"stage\":\"syntax\""))
+            // what the parser read of a document which is being written is the tree of it, so a
+            // host draws the parts of it which are read, and marks the ones which are not
+            qb_assert(says(broken.out, "\"ast\":{"))
+            qb_assert(says(broken.out, "\"text\":\"cat\""))
 
             // a document whose ast is not built stops at the semantics of the language, which
             // is a step of its own: a test of a semantics error is a test of that step

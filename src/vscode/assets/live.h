@@ -130,6 +130,17 @@ interface Specced {
     errors: ParseError[];
 }
 
+/** What the language of the workspace said of a document, and what that document is drawn
+    with: a document is read once for each version of it, and again when the language which
+    reads it is written again, which is what the generation of the language says. */
+interface Held {
+    version: number;
+    generation: number;
+    state: State;
+    rows: number[][] | null;
+    tokens: Uint32Array | null;
+}
+
 /** What the module of the compiler says of a language, and how a host calls it. */
 interface Compiler {
     _langmaker_syntax(size: number): number;
@@ -145,6 +156,11 @@ interface Compiler {
     UTF8ToString(pointer: number): string;
     stringToUTF8(text: string, pointer: number, size: number): void;
     lengthBytesUTF8(text: string): number;
+}
+
+/** What a document nothing read says of itself: no tree, and no error of one. */
+function empty_state_of(document: vscode.TextDocument): State {
+    return new State(document.version, document.getText(), { ok: false, errors: [] });
 }
 
 /** The text of a file, or nothing when it cannot be read. */
@@ -408,6 +424,12 @@ export class LiveServer implements vscode.Disposable {
     private counts = { passed: 0, failed: 0 };
     /** The documents which the live server reads, and the language they are of. */
     private switched = new Map<string, string>();
+    /** What the language which is selected said of each document, by the uri of it, and what
+        each of them is drawn with. */
+    private held_documents = new Map<string, Held>();
+    /** How often the language which is selected was compiled and styled: what a document says
+        of itself is what the language of it says now, and not what it said before. */
+    private generation = 0;
 
     constructor(folder: string) {
         this.folder = folder;
@@ -568,15 +590,65 @@ export class LiveServer implements vscode.Disposable {
     /** The cst of a document, which the language which is selected read the ast of it out of. */
     cst_of(document: vscode.TextDocument): CstNode | null {
         if (this.parser === null || !this.compiled.ok) return null;
+
+        // a language of no semantics says the cst of a document as what it says of it
+        const state = this.state_of(document);
+        if (state.cst !== null) return state.cst;
+
         return this.parser.cst(document.getText());
     }
 
     /** The tree of a document, as the language which is selected reads it. */
     state_of(document: vscode.TextDocument): State {
-        if (this.parser === null || !this.compiled.ok) {
-            return new State(document.version, document.getText(), { ok: false, errors: [] });
+        return this.held_of(document).state;
+    }
+
+    /** What a version of a document is drawn as: the version of it, read by the language which
+        is selected as it is written now, which is what the generation of the language says. */
+    signature(document: vscode.TextDocument): string {
+        return this.generation + ":" + document.version;
+    }
+
+    /** Forgets a document, which is one the live server does not read anymore. */
+    forget(document: vscode.TextDocument): void {
+        this.held_documents.delete(document.uri.toString());
+    }
+
+    /** Whether the language which is selected is one which reads a document: a language which
+        is being written is not one yet, and what it read of a document before it was written is
+        what a document of it says. */
+    get ready(): boolean {
+        return this.parser !== null && this.compiled.ok;
+    }
+
+    /** What the language which is selected said of a document, which is read once for each
+        version of it, and read again when the language of it is written again. */
+    private held_of(document: vscode.TextDocument): Held {
+        const key = document.uri.toString();
+        const held = this.held_documents.get(key);
+
+        // a language which is being written reads nothing: a document of it is held as the
+        // language read it last, so a document is styled while the language of it is written
+        if (!this.ready) {
+            if (held !== undefined) return held;
+
+            const empty: Held = { version: document.version, generation: this.generation, state: empty_state_of(document), rows: null, tokens: null };
+            this.held_documents.set(key, empty);
+            return empty;
         }
-        return this.parser.parse(document.version, document.getText());
+
+        if (held !== undefined && held.version === document.version && held.generation === this.generation) return held;
+
+        const one: Held = {
+            version: document.version,
+            generation: this.generation,
+            state: this.parser === null ? empty_state_of(document) : this.parser.parse(document.version, document.getText()),
+            rows: null,
+            tokens: null
+        };
+
+        this.held_documents.set(key, one);
+        return one;
     }
 
     /** The types of the tokens of a document of the live language: the ones of the sheet of the
@@ -605,15 +677,18 @@ export class LiveServer implements vscode.Disposable {
     }
 
     /** The rows the extension draws a document of the live language with: the tokens of the tree
-        of it, and the text of it which the patterns of the sheet match. */
+        of it, and the text of it which the patterns of the sheet match. The rows of a version of
+        a document are read once, since what is drawn again is drawn of the same version of it. */
     rows(document: vscode.TextDocument): number[][] {
-        const state = this.state_of(document);
+        const held = this.held_of(document);
         if (this.held_selected === null || this.parser === null) return [];
+        if (held.rows !== null) return held.rows;
 
-        const spans = tokens_of(state, this.held_style, this.types, this.modifiers)
-            .concat(pattern_spans(this.held_style, state.text, this.types, this.modifiers));
+        const spans = tokens_of(held.state, this.held_style, this.types, this.modifiers)
+            .concat(pattern_spans(this.held_style, held.state.text, this.types, this.modifiers));
 
-        return tokens_in_lines(spans, state.offsets, state.text);
+        held.rows = tokens_in_lines(spans, held.state.offsets, held.state.text);
+        return held.rows;
     }
 
     /** The tokens of a document: the nodes its style sheet assigns a type to, as the sheet says
@@ -625,9 +700,13 @@ export class LiveServer implements vscode.Disposable {
         const none = new vscode.SemanticTokens(new Uint32Array(), types.length.toString());
         if (this.held_selected === null || this.parser === null) return none;
 
-        const state = this.state_of(document);
-        const spans = tokens_of(state, this.held_style, types, EXTENSION.modifiers);
-        return new vscode.SemanticTokens(encode_spans(spans, state.offsets, state.text), types.length.toString());
+        const held = this.held_of(document);
+        if (held.tokens === null) {
+            const spans = tokens_of(held.state, this.held_style, types, EXTENSION.modifiers);
+            held.tokens = encode_spans(spans, held.state.offsets, held.state.text);
+        }
+
+        return new vscode.SemanticTokens(held.tokens, types.length.toString());
     }
 
     /** Where in a document the declaration is written which the text under a position names, as
@@ -694,13 +773,18 @@ export class LiveServer implements vscode.Disposable {
     }
 
     /** Reads the language which is selected as it is written now: the notations of it, the
-        style sheet of it, and the spec of its tests. */
+        style sheet of it, and the spec of its tests. What a document of it said of itself is
+        what the language of it said before, so every document of it is read again. */
     private reload(): void {
         this.compiled = { ok: false, ast: false, errors: [] };
         this.held_style = NO_STYLE;
         this.held_spec = null;
         this.held_errors = [];
         this.counts = { passed: 0, failed: 0 };
+
+        // the generation of the language says that what a document was drawn with is no more
+        this.generation++;
+        this.held_documents.clear();
 
         const selected = this.held_selected;
         if (selected === null) return;

@@ -41,15 +41,22 @@ interface Drawn {
     ranges: vscode.Range[];
 }
 
+/** What is drawn on a document: what it was drawn of, and the tokens it is drawn with. */
+interface DrawnDocument {
+    signature: string;
+    tokens: Drawn[];
+}
+
 /** Draws the colors of the style sheets of the languages of the extension on their documents. */
 export class Styler implements vscode.Disposable {
     /** What is drawn on a document, by the uri of it. */
-    private readonly drawn = new Map<string, Drawn[]>();
+    private readonly drawn = new Map<string, DrawnDocument>();
     /** The decoration types of what is drawn, by the settings of it. */
     private readonly types = new Map<string, vscode.TextEditorDecorationType>();
 
-    /** Draws the rows of a document with what the sheet of its language says of them. */
-    draw(document: vscode.TextDocument, style: Style, rows: number[][], types: string[], modifiers: string[]): void {
+    /** Draws the rows of a document with what the sheet of its language says of them, as what
+        the signature of it says it is: a version of a document read by a language. */
+    draw(document: vscode.TextDocument, signature: string, style: Style, rows: number[][], types: string[], modifiers: string[]): void {
         const drawn: Drawn[] = [];
 
         for (const [line, column, length, type, bits] of rows) {
@@ -65,12 +72,12 @@ export class Styler implements vscode.Disposable {
             one.ranges.push(new vscode.Range(line, column, line, column + length));
         }
 
-        this.drawn.set(document.uri.toString(), drawn);
+        this.drawn.set(document.uri.toString(), { signature, tokens: drawn });
 
         // what a document is drawn with is what the sheet of it says now, so a drawing no document
         // holds anymore is drawn no more
         const keys = new Set<string>();
-        for (const held of this.drawn.values()) for (const one of held) keys.add(one.key);
+        for (const held of this.drawn.values()) for (const one of held.tokens) keys.add(one.key);
         for (const [key, type] of [...this.types]) {
             if (keys.has(key)) continue;
             type.dispose();
@@ -79,9 +86,18 @@ export class Styler implements vscode.Disposable {
         for (const one of drawn) this.type_of(one);
     }
 
+    /** Whether what is drawn on a document is what the signature of it says, which is what a
+        document is drawn again for: an editor which shows a document drawn of what it said
+        before it was written shows what it said before it was written. */
+    stale(document: vscode.TextDocument, signature: string): boolean {
+        const held = this.drawn.get(document.uri.toString());
+        return held === undefined || held.signature !== signature;
+    }
+
     /** Sets what is drawn on an editor, which is a document the extension draws. */
     apply(editor: vscode.TextEditor): void {
-        const drawn = this.drawn.get(editor.document.uri.toString()) ?? [];
+        const held = this.drawn.get(editor.document.uri.toString());
+        const drawn = held === undefined ? [] : held.tokens;
 
         // every color of a sheet is set, so that an editor which shows a document the sheet does
         // not draw anymore holds nothing of it

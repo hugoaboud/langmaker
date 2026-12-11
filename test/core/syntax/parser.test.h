@@ -952,5 +952,56 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors.size() == 1)
             delete read.cst;
         })
+
+        qb_test("a rule which is not read is a node of that rule, holding the parts of it which are", {
+            // `grammar <- decl+` and `decl <- name ' = ' value '\n'`: the declaration which
+            // does not end is a node of a declaration, and the ones around it are read as
+            // they are, so a document being written is a tree with a hole where it is not read
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("decl")) });
+            schema.rule("decl", { ref("name"), lit(" = "), ref("value"), lit("\n") });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.rule("value", { chr({ { 'a', 'z' } }) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a = b\nc =\nd = e\n");
+            FAILS(read)
+
+            // the declarations around the one which is not read are the nodes of the text
+            qb_assert(read.cst->children.size() == 4)
+            RULE_NODE(read.cst->children[0], "decl", 0, 0, 6)
+            RULE_NODE(read.cst->children[3], "decl", 0, 10, 16)
+
+            // the declaration which is not read is a node of a declaration as well, holding
+            // the part of it which is read, and saying where it stopped
+            RULE_NODE(read.cst->children[1], "decl", 0, 6, 7)
+            qb_assert(read.cst->children[1].children.size() == 1)
+            RULE_NODE(read.cst->children[1].children[0], "name", 0, 6, 7)
+            qb_assert(read.cst->children[1].errors.size() == 1)
+
+            // what no declaration read is the hole between them, and it is what a reader marks
+            NODE(read.cst->children[2], SYNTAX_ERROR, 0, 7, 10)
+            delete read.cst;
+        })
+
+        qb_test("a text which ends where a rule is read keeps the rule it stopped in", {
+            // a document which is being written ends where the writer is: the rule the text
+            // stops in is a node of that rule, and not a text with no tree at all
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("decl"), ref("decl") });
+            schema.rule("decl", { ref("name"), lit(" = "), ref("value"), lit("\n") });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.rule("value", { chr({ { 'a', 'z' } }) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a = b\nd =");
+            FAILS(read)
+
+            // the second declaration is where the text stops, and what it read of it is held
+            qb_assert(read.cst->children.size() == 3)
+            RULE_NODE(read.cst->children[0], "decl", 0, 0, 6)
+            RULE_NODE(read.cst->children[1], "decl", 1, 6, 7)
+            qb_assert(read.cst->children[1].children.size() == 1)
+            RULE_NODE(read.cst->children[1].children[0], "name", 0, 6, 7)
+            delete read.cst;
+        })
     })
 })

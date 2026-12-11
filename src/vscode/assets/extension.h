@@ -33,7 +33,17 @@ import { LivePanel, LiveServer } from "./live";
 // #endif
 import { Styler } from "./style";
 
-const DEBOUNCE_MS = 250;
+/** How long after a change a document is drawn: what the editor waits for is the colors of the
+    text it holds, so a document is drawn as soon as the editor is free to show it. */
+const DRAW_MS = 0;
+
+/** How long after a change a document says what it is: what it could not read, and what the
+    language of it says of the workspace, which is said once the writing stopped. */
+const SETTLE_MS = 150;
+
+/** A document of more lines than this is drawn once the writing stopped, since a document of a
+    language is read whole, and reading a large one is what the editor would wait for. */
+const LARGE_LINES = 5000;
 
 let channel: vscode.OutputChannel | null = null;
 let diagnostics: vscode.DiagnosticCollection | null = null;
@@ -43,7 +53,9 @@ let folder = "";
 
 const languages: Language[] = [];
 const registrations: vscode.Disposable[] = [];
-const timers = new Map<string, NodeJS.Timeout>();
+/** What is drawn again in this frame, and what says what it is once the writing stopped. */
+const drawing = new Map<string, NodeJS.Timeout>();
+const settling = new Map<string, NodeJS.Timeout>();
 // #ifdef LIVE
 /** The server of the language which is being written, when the extension could open one. */
 let live: LiveServer | null = null;
@@ -126,13 +138,19 @@ function refresh(document: vscode.TextDocument): void {
 /** Draws what the style sheet of a document says of it, as the sheet and the document are now:
     the tokens of the tree of it, and the text of it which the patterns of the sheet match. The
     colors of the sheet are drawn over the colors of the theme, which are never the colors of a
-    document of a language of the extension. */
-function draw_document(document: vscode.TextDocument): void {
+    document of a language of the extension.
+
+    What a document is drawn with is what a signature of it says: a version of it drawn by a
+    language, which is what a document drawn already is drawn no more of. */
+function draw_document(document: vscode.TextDocument, force = false): void {
     const language = language_of(document);
     if (language !== null) {
-        const rows = language.rows(document);
-        log("drew " + language.id + " " + path.basename(document.fileName) + " with " + rows.length + " token(s)");
-        styler.draw(document, language.style, rows, language.types, language.modifiers);
+        const signature = language.signature(document);
+        if (force || styler.stale(document, signature)) {
+            const rows = language.rows(document);
+            log("drew " + language.id + " " + path.basename(document.fileName) + " with " + rows.length + " token(s)");
+            styler.draw(document, signature, language.style, rows, language.types, language.modifiers);
+        }
         draw_editors(document);
         return;
     }
@@ -140,9 +158,19 @@ function draw_document(document: vscode.TextDocument): void {
 // #ifdef LIVE
     if (live === null || document.languageId !== EXTENSION.live) return;
 
-    const rows = live.rows(document);
-    log("drew " + live.id + " " + path.basename(document.fileName) + " with " + rows.length + " token(s)");
-    styler.draw(document, live.style, rows, live.types, live.modifiers);
+    // a language which is being written is not one which reads a document yet, so a document of
+    // it is drawn as the language read it last, and not as a language which reads nothing
+    if (!live.ready) {
+        draw_editors(document);
+        return;
+    }
+
+    const signature = live.signature(document);
+    if (force || styler.stale(document, signature)) {
+        const rows = live.rows(document);
+        log("drew " + live.id + " " + path.basename(document.fileName) + " with " + rows.length + " token(s)");
+        styler.draw(document, signature, live.style, rows, live.types, live.modifiers);
+    }
     draw_editors(document);
 // #endif
 }
@@ -157,7 +185,7 @@ function draw_editors(document: vscode.TextDocument | null): void {
 }
 
 /** Draws every document the extension reads, and forgets the ones it does not. */
-function draw_all(): void {
+function draw_all(force = false): void {
     for (const document of vscode.workspace.textDocuments) {
         // #ifdef LIVE
         const read = language_of(document) !== null || (live !== null && document.languageId === EXTENSION.live);
@@ -166,22 +194,47 @@ function draw_all(): void {
         // #endif
         if (!read) {
             styler.forget(document);
+            for (const language of languages) language.forget(document);
             continue;
         }
-        draw_document(document);
+        draw_document(document, force);
     }
 
     draw_editors(null);
 }
 
-/** A document is read again this long after its last change. */
-function schedule(document: vscode.TextDocument): void {
+/** Draws what the editors show, which is what a document of them says now: an editor which is
+    opened, shown or split shows a document which is drawn of the version it holds. */
+function draw_visible(): void {
+    for (const editor of vscode.window.visibleTextEditors) draw_document(editor.document);
+    draw_editors(null);
+}
+
+/** Draws a document as soon as the editor is free, which is what the colors of the text are:
+    a draw which waits is a draw of the text the document holds when it is read. */
+function draw_soon(document: vscode.TextDocument): void {
     const key = document.uri.toString();
-    const timer = timers.get(key);
+    if (drawing.has(key)) return;
+
+    // a document of a language is read whole, and reading a large one is what the editor would
+    // wait for: it is drawn once the writing stopped
+    if (document.lineCount > LARGE_LINES) return;
+
+    drawing.set(key, setTimeout(() => {
+        drawing.delete(key);
+        draw_document(document);
+    }, DRAW_MS));
+}
+
+/** Says what a document is once the writing stopped: what it could not read, what the live server
+    says of the language it is written in, and what the panels of the language say of it. */
+function settle_soon(document: vscode.TextDocument): void {
+    const key = document.uri.toString();
+    const timer = settling.get(key);
     if (timer !== undefined) clearTimeout(timer);
 
-    timers.set(key, setTimeout(() => {
-        timers.delete(key);
+    settling.set(key, setTimeout(() => {
+        settling.delete(key);
 
         // #ifdef LIVE
         // a document which is written again may be a language the live server reads, and a
@@ -190,12 +243,22 @@ function schedule(document: vscode.TextDocument): void {
         // #endif
 
         refresh(document);
+
+        // what a document is drawn with is drawn again once the language of it is read again,
+        // which is what a document of the live language says
         draw_document(document);
         if (Inspector.current !== null) Inspector.current.update(document);
         // #ifdef LIVE
         if (LivePanel.current !== null && document.languageId === EXTENSION.live) LivePanel.current.update();
         // #endif
-    }, DEBOUNCE_MS));
+    }, SETTLE_MS));
+}
+
+/** A document changed: it is drawn in this frame, and what it says of itself is said once the
+    writing stopped. */
+function schedule(document: vscode.TextDocument): void {
+    draw_soon(document);
+    settle_soon(document);
 }
 
 /** Registers what a language offers of a document: its tokens, its definitions, its tests. */
@@ -284,8 +347,10 @@ function stop(): void {
     for (const language of languages) language.dispose();
     languages.length = 0;
 
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
+    for (const timer of drawing.values()) clearTimeout(timer);
+    for (const timer of settling.values()) clearTimeout(timer);
+    drawing.clear();
+    settling.clear();
 
     // what a sheet which is not read anymore draws is drawn again when one is read
     styler.clear();
@@ -311,7 +376,10 @@ async function adopt(document: vscode.TextDocument): Promise<void> {
     the editor says of them, how it draws them, and what the tests of the spec of it say. */
 function read_live(): void {
     if (live !== null) log("live: " + live.display + ", " + live.results.passed + " test(s) passed, " + live.results.failed + " failed");
-    draw_all();
+
+    // the language which is selected was written again, so what a document of it is drawn with
+    // is drawn again, and the tokens of it are read again by the editor
+    draw_all(true);
     live_tokens.fire();
 
     // what the language says of a document it reads changed, and what it could not read of
@@ -434,9 +502,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.workspace.onDidCloseTextDocument((document) => {
             if (diagnostics !== null) diagnostics.delete(document.uri);
         }),
-        // a document which is shown again is drawn with what the sheet says now
-        vscode.window.onDidChangeVisibleTextEditors(() => draw_editors(null)),
-        vscode.window.onDidChangeActiveTextEditor((editor) => draw_editors(editor === undefined ? null : editor.document)),
+        // a document which is shown again is drawn with what the sheet says now, and the one an
+        // editor which is opened holds is drawn before it is shown
+        vscode.window.onDidChangeVisibleTextEditors(() => draw_visible()),
+        vscode.window.onDidChangeActiveTextEditor((editor) => {
+            if (editor !== undefined) draw_document(editor.document);
+            draw_editors(null);
+        }),
         vscode.commands.registerCommand(EXTENSION.id + ".inspect", () => inspect()),
         vscode.commands.registerCommand(EXTENSION.id + ".logs", () => show_output()),
 // #ifdef LIVE

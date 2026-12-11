@@ -80,57 +80,61 @@ namespace {
         return out + "]}";
     }
 
-    /** Says what the checks of an ast found, as a host reads it, or nothing when they found
-        nothing: an ast is said as it is, and what a check of it says is said with it. */
-    template <typename Errors>
-    std::string checked_of(const Errors& errors) {
-        if (errors.empty()) return "";
-
-        std::string out = ",\"errors\":[";
-        std::size_t at = 0;
-        for (const auto& one : errors) out += (at++ == 0 ? "" : ",") + one.to_json();
-        return out + "]";
-    }
-
-    /** The answer to the text of a document: the tree of it as json, or its errors. */
+    /** The answer to the text of a document: the tree of it as json, and what could not be
+        read of it. A document which is being written is not one of the language yet, so what
+        a parser could read of it is said as the tree of it: a host draws the parts of the
+        tree it is given, and marks the errors where they are. */
     std::string answer_of(const std::string& text) {
         clear_cst();
 
         const syntax::res_t read = )" << name << R"(::parse(text);
 
-        // a text which is not one of the language is said as far as it was read
-        if (!read.ok || read.cst == nullptr) {
-            std::string out = errors_of(read.errors);
-            delete read.cst;
-            return out;
-        }
+        // the cst a document was read as is held until another one is read, whether the whole
+        // of the document was read or a part of it
+        cst = read.cst;
+
+        // a text which is read nowhere at all holds no tree to say
+        if (read.cst == nullptr) return errors_of(read.errors);
 )";
 
             if (ast) {
                 out << "\n        // the ast of the document, as the semantics of the language builds it\n"
                     << "        const " << name << "::" << root << "* ast = " << name << "::build(*read.cst, text);\n"
-                    << "\n        // the cst a document was read as is held until another one is read\n"
-                    << "        cst = read.cst;\n"
                     << "        if (ast == nullptr) {\n"
                     << "            return \"{\\\"ok\\\":false,\\\"errors\\\":[\\\"the ast of the document was not built\\\"]}\";\n"
                     << "        }\n\n"
                     << "        std::vector<err::AST::Error> errors = {};\n"
                     << "        ast->collect_errors(errors);\n"
-                    << "        if (!errors.empty()) {\n"
-                    << "            const std::string out = errors_of(errors);\n"
-                    << "            ast->destroy();\n"
-                    << "            return out;\n"
-                    << "        }\n\n"
-                    << "        // what the checks of the ast say of it, which a reader of it is told\n"
+                    << "\n        // what the checks of the ast say of it, which a reader of it is told\n"
                     << "        const semantics::Checked checked = semantics::check(*ast, text);\n"
-                    << "        const std::string out = \"{\\\"ok\\\":true,\\\"ast\\\":\" + ast->to_json(text) + checked_of(checked.errors) + \"}\";\n"
-                    << "        // a tree of nodes is destroyed at its root, which owns the nodes below it\n"
+                    << "\n        // the parts of a document which are not read are said with the tree of it,\n"
+                    << "        // and what the ast of them could not read is said beside them\n"
+                    << "        std::string said = {};\n"
+                    << "        std::size_t count = 0;\n"
+                    << "        for (const auto& one : read.errors) said += (count++ == 0 ? \"\" : \",\") + one.to_json();\n"
+                    << "        for (const auto& one : errors) said += (count++ == 0 ? \"\" : \",\") + one.to_json();\n"
+                    << "        for (const auto& one : checked.errors) said += (count++ == 0 ? \"\" : \",\") + one.to_json();\n"
+                    << "\n        const bool ok = read.ok && errors.empty();\n"
+                    << "        std::string out = std::string(\"{\\\"ok\\\":\") + (ok ? \"true\" : \"false\");\n"
+                    << "        if (!read.ok) out += \",\\\"stage\\\":\\\"syntax\\\"\";\n"
+                    << "        else if (!ok) out += \",\\\"stage\\\":\\\"semantics\\\"\";\n"
+                    << "        out += \",\\\"ast\\\":\" + ast->to_json(text);\n"
+                    << "        if (count > 0) out += \",\\\"errors\\\":[\" + said + \"]\";\n"
+                    << "        out += '}';\n"
+                    << "\n        // a tree of nodes is destroyed at its root, which owns the nodes below it\n"
                     << "        ast->destroy();\n"
                     << "        return out;\n";
             } else {
-                out << "\n        // a language with no gsf holds no ast, so the cst of the document is said\n"
-                    << "        const std::string out = \"{\\\"ok\\\":true,\\\"cst\\\":\" + read.cst->to_json(text) + \"}\";\n"
-                    << "        cst = read.cst;\n"
+                out << "\n        // a language with no gsf holds no ast, so the cst of the document is said,\n"
+                    << "        // which is what the parts of the document it read are\n"
+                    << "        std::string said = {};\n"
+                    << "        std::size_t count = 0;\n"
+                    << "        for (const auto& one : read.errors) said += (count++ == 0 ? \"\" : \",\") + one.to_json();\n"
+                    << "\n        std::string out = std::string(\"{\\\"ok\\\":\") + (read.ok ? \"true\" : \"false\");\n"
+                    << "        if (!read.ok) out += \",\\\"stage\\\":\\\"syntax\\\"\";\n"
+                    << "        out += \",\\\"cst\\\":\" + read.cst->to_json(text);\n"
+                    << "        if (count > 0) out += \",\\\"errors\\\":[\" + said + \"]\";\n"
+                    << "        out += '}';\n"
                     << "        return out;\n";
             }
 

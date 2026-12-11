@@ -117,16 +117,12 @@ namespace {
         return out + "]}";
     }
 
-    /** Says what the checks of an ast found, as a host reads it, or nothing when they found
-        nothing: an ast is read as it is, and what a check of it says is said with it. */
+    /** Keeps the errors of a step of a reading, as a host reads them: the errors of the tree
+        of a document and the ones of what could not be read of it are said together, since
+        what a reader marks is one list of places. */
     template <typename Errors>
-    std::string checked_of(const Errors& errors) {
-        if (errors.empty()) return "";
-
-        std::string out = ",\"errors\":[";
-        size_t at = 0;
-        for (const auto& one : errors) out += (at++ == 0 ? "" : ",") + one.to_json();
-        return out + "]";
+    void append_errors(const Errors& errors, std::string& said, size_t& count) {
+        for (const auto& one : errors) said += (count++ == 0 ? "" : ",") + one.to_json();
     }
 
     /** The tables of a language, as the notations of it say them. */
@@ -188,7 +184,12 @@ namespace {
         return "{\"ok\":true,\"ast\":true}";
     }
 
-    /** The answer to the text of a document: the tree of it, or what it could not read. */
+    /** The answer to the text of a document: the tree of it, and what could not be read of it.
+
+        A document which is being written is not one of the language yet, so what the parser
+        could read of it is said as the tree of it: a host draws the parts of the tree it is
+        given, and marks the errors where they are. The step a reading stopped at is said when
+        it stopped, since a test of an lspec says what the error of its code must be. */
     std::string answer_of(const std::string& text) {
         if (syntax_tables == nullptr) {
             return error_of("NO_LANGUAGE", "no language is compiled to read the document with");
@@ -198,34 +199,48 @@ namespace {
 
         // the cst of the document which was read before is not a tree of this one
         clear_cst();
+        // what a document was read as is held, whether the whole of it was read or a part
+        cst = read.cst;
 
-        // a text which is not one of the language is said as far as it was read
-        if (!read.ok || read.cst == nullptr) {
-            std::string out = errors_of(read.errors, "syntax");
-            delete read.cst;
-            return out;
-        }
+        // a text which is read nowhere at all holds no tree to say
+        if (read.cst == nullptr) return errors_of(read.errors, "syntax");
 
         // a language which holds no semantics is read as the notation of it alone, and the
         // cst of a document is what it says of it
         if (semantics_tables == nullptr) {
-            const std::string out = "{\"ok\":true,\"cst\":" + read.cst->to_json(text) + "}";
-            cst = read.cst;
-            return out;
+            std::string said = {};
+            size_t count = 0;
+            append_errors(read.errors, said, count);
+
+            std::string out = std::string("{\"ok\":") + (read.ok ? "true" : "false");
+            if (!read.ok) out += ",\"stage\":\"syntax\"";
+            out += ",\"cst\":" + read.cst->to_json(text);
+            if (count > 0) out += ",\"errors\":[" + said + "]";
+            return out + "}";
         }
 
         const semantics::res_t built = semantics::parse(*semantics_tables, *read.cst, text);
-        cst = read.cst;
-
         if (built.ast == nullptr) return error_of("AST_ERROR", "the ast of the document was not built");
 
         // what the checks of the ast say of it, which is what the semantics of the language
         // cannot read of a document: a reference to a node no rule of the ast built
         const semantics::Checked checked = semantics::check(*built.ast, *semantics_tables, text);
 
-        const std::string out = built.ok
-            ? "{\"ok\":true,\"ast\":" + built.ast->to_json(text, rule_names.data(), rule_names.size()) + checked_of(checked.errors) + "}"
-            : errors_of(built.errors, "semantics");
+        // the parts of a document which are not read are said with the tree of it, and what
+        // the ast of them could not read is said beside them
+        std::string said = {};
+        size_t count = 0;
+        append_errors(read.errors, said, count);
+        append_errors(built.errors, said, count);
+        append_errors(checked.errors, said, count);
+
+        const bool ok = read.ok && built.ok;
+        std::string out = std::string("{\"ok\":") + (ok ? "true" : "false");
+        if (!read.ok) out += ",\"stage\":\"syntax\"";
+        else if (!built.ok) out += ",\"stage\":\"semantics\"";
+        out += ",\"ast\":" + built.ast->to_json(text, rule_names.data(), rule_names.size());
+        if (count > 0) out += ",\"errors\":[" + said + "]";
+        out += "}";
 
         // a tree of nodes is owned by its root, which frees the nodes below it
         delete built.ast;
