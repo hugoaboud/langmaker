@@ -113,8 +113,8 @@ namespace langmaker::semantics {
 
         /**
             The alternatives of a cst which are selectors, as the terms of them, and where they
-            start: a term separates one alternative from the next, and the first one which reads
-            something is the one a prop is filled with.
+            start: a term separates one alternative from the next, and every one which reads
+            something fills the prop, which a prop of one node is filled by the first of them.
         */
         uint32_t selectors_of(const gsf::Cst& cst) {
             const uint32_t from = (uint32_t) terms.size();

@@ -143,6 +143,14 @@ struct SemanticsSchema {
         return out;
     }
 
+    /** A transform which builds the node of a rule out of the alternatives written since `from`. */
+    semantics::Transform build_any(const std::string& name, const uint32_t from) {
+        semantics::Transform out = build(name, {});
+        out.from = from;
+        out.to = (uint32_t) terms.size();
+        return out;
+    }
+
     /** An enum: the branches are the props of a shaper, and the one which reads wins. */
     semantics::Transform enumerated(const std::vector<semantics::Shape>& branches) {
         semantics::Transform out;
@@ -1105,6 +1113,65 @@ qb_suite(semantics_parser, "semantics > parser", {
                 PROP_TEXT(prop, "ab", "ab")
             }
             delete only.ast;
+        })
+
+        qb_test("a list reads every alternative of its selector, in the order of the cst", {
+            SemanticsSchema schema;
+            // `premise_val / promise_block.premise_val`: the premise values of the node, and
+            // the ones the promise blocks of it hold
+            const uint32_t held = schema.alternatives({ { by_rule("premise_val") }, { by_rule("promise_block"), by_rule("premise_val") } });
+            schema.root = schema.rule("Root", {
+                schema.prop("values", { schema.read_any(semantics::Transform::TEXT_OF, held) }, semantics::Prop::LIST)
+            });
+
+            // the promise block holds a premise value which the first alternative does not
+            // read, and which is held between the ones of the node it is a child of
+            CST::Node tree = cst_node("Root", 0, 8);
+            add_child(tree, cst_node("premise_val", 0, 2));
+            CST::Node block = cst_node("promise_block", 2, 6);
+            add_child(block, cst_node("premise_val", 2, 4));
+            add_child(tree, block);
+            add_child(tree, cst_node("premise_val", 6, 8));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abcdefgh");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "values")
+            PROP_KIND(prop, VALUES)
+            qb_assert(prop->value.values.size() == 3)
+            qb_assert(prop->value.values[0].text("abcdefgh") == "ab")
+            qb_assert(prop->value.values[1].text("abcdefgh") == "cd")
+            qb_assert(prop->value.values[2].text("abcdefgh") == "gh")
+            delete res.ast;
+        })
+
+        qb_test("a list builds the nodes of every alternative of its selector", {
+            SemanticsSchema schema;
+            const uint32_t word = schema.rule("Word", {});
+            const uint32_t held = schema.alternatives({ { by_rule("word") }, { by_rule("block"), by_rule("word") } });
+            schema.root = schema.rule("Root", {
+                schema.prop("words", { schema.build_any("Word", held) }, semantics::Prop::LIST)
+            });
+
+            // the block holds a word of its own, which the first alternative does not read
+            CST::Node tree = cst_node("Root", 0, 6);
+            add_child(tree, cst_node("word", 0, 2));
+            CST::Node block = cst_node("block", 2, 6);
+            add_child(block, cst_node("word", 2, 4));
+            add_child(tree, block);
+            add_child(tree, cst_node("word", 4, 6));
+
+            const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abcdef");
+            qb_assert(res.ok == true)
+
+            AST_PROP(res.ast, "words")
+            PROP_KIND(prop, VECTOR)
+            qb_assert(prop->value.vector.size() == 3)
+            NODE_SPAN(&prop->value.vector[0], 0, 2)
+            NODE_SPAN(&prop->value.vector[1], 2, 4)
+            NODE_SPAN(&prop->value.vector[2], 4, 6)
+            qb_assert(prop->value.vector[1].kind == word)
+            delete res.ast;
         })
 
         qb_test("a selector reads the node it is read from, which is no child of it", {

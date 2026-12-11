@@ -501,6 +501,34 @@ name <- [a-z]
             }
         })
 
+        qb_test("a prop of a list reads every alternative of its selector", {
+            // the second term of the grammar holds a value of its own, which the first
+            // alternative of the selector of the list does not read
+            const std::string peg = R"PEG(grammar <- value+ block*
+block <- '(' value ')'
+value <- [a-z]
+)PEG";
+            const std::string gsf = R"GSF([Root]:
+  values[] = #Value(value / block.value)
+Value:
+  text = text_of()
+)GSF";
+
+            const Asts read = asts("alternatives", peg, gsf, "ab(c)");
+            qb_assert_or(same_ast(read), std::cout << read.runtime.err << read.generated.err;)
+
+            // both alternatives are read, and what they read is held in the order of the cst
+            for (const std::string& out : { read.runtime.out, read.generated.out }) {
+                const size_t a = out.find("\"text\":\"a\"");
+                const size_t b = out.find("\"text\":\"b\"");
+                const size_t c = out.find("\"text\":\"c\"");
+                qb_assert(a != std::string::npos)
+                qb_assert(b != std::string::npos)
+                qb_assert(c != std::string::npos)
+                qb_assert(a < b && b < c)
+            }
+        })
+
         qb_test("a prop of a map of values holds the values by their keys", {
             const std::string peg = R"PEG(grammar <- item+
 item <- name ','

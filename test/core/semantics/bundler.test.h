@@ -506,6 +506,22 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "if (found.empty()) { Nodes next = { &cst }; found = std::move(next); }"))
             })
 
+            qb_test("a list reads every alternative of its selector, in the order of the cst", {
+                Schema schema;
+                const uint32_t from = schema.selector({ step("premise_val"), alternative(), step("promise_block"), step("premise_val") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("values", { schema.node("Value", from) }, semantics::Prop::LIST);
+                const uint32_t root = schema.rule("Root", first);
+
+                const std::string code = squeezed(written(schema, root));
+                // every alternative is read, and not only the first one which reads something
+                qb_assert(holds(code, "Nodes found = {};"))
+                qb_assert(holds(code, "{ Nodes next = { &cst }; next = by_rule(next, \"premise_val\", 0); found.insert(found.end(), next.begin(), next.end()); }"))
+                qb_assert(holds(code, "{ Nodes next = { &cst }; next = by_rule(next, \"promise_block\", 0); next = by_rule(next, \"premise_val\", 0); found.insert(found.end(), next.begin(), next.end()); }"))
+                // what both of them read is held in the order the cst holds it
+                qb_assert(holds(code, "found = by_position(std::move(found));"))
+            })
+
             qb_test("the alternatives of an entry of a shaper are read in the order they are written", {
                 Schema schema;
                 const uint32_t name = schema.selector({ step("name"), alternative(), step("id") });
@@ -612,6 +628,7 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "Nodes by_group(Nodes from, const char* rule, const uint16_t term) {"))
                 qb_assert(holds(code, "Nodes by_index(Nodes from, const uint16_t term) {"))
                 qb_assert(holds(code, "Nodes by_parent(Nodes from) {"))
+                qb_assert(holds(code, "Nodes by_position(Nodes nodes) {"))
                 qb_assert(holds(code, "AST::Data as_text(const CST::Node& node) {"))
                 qb_assert(holds(code, "AST::Data as_number(const CST::Node& node, const std::string& input) {"))
                 qb_assert(holds(code, "AST::Data as_flag(const bool value) {"))

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 
 #include "langmaker.h"
 
@@ -1045,6 +1046,15 @@ namespace lss {
                 if (node->parent != nullptr) out.push_back(node->parent);
             }
             return out;
+        }
+
+        /** The nodes in the order the cst holds them, which a list of what
+            every alternative of a selector read is held in. */
+        Nodes by_position(Nodes nodes) {
+            std::stable_sort(nodes.begin(), nodes.end(), [](const CST::Node* one, const CST::Node* other) {
+                return one->start < other->start;
+            });
+            return nodes;
         }
 
         /** What the text of a node reads as a value. */

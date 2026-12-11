@@ -658,6 +658,15 @@ namespace langmaker::semantics {
                 out << "            return out;\n";
                 out << "        }\n\n";
 
+                out << "        /** The nodes in the order the cst holds them, which a list of what\n";
+                out << "            every alternative of a selector read is held in. */\n";
+                out << "        Nodes by_position(Nodes nodes) {\n";
+                out << "            std::stable_sort(nodes.begin(), nodes.end(), [](const CST::Node* one, const CST::Node* other) {\n";
+                out << "                return one->start < other->start;\n";
+                out << "            });\n";
+                out << "            return nodes;\n";
+                out << "        }\n\n";
+
                 out << "        /** What the text of a node reads as a value. */\n";
                 out << "        AST::Data as_text(const CST::Node& node) {\n";
                 out << "            AST::Data out = {};\n";
@@ -879,8 +888,16 @@ namespace langmaker::semantics {
 
             /** The nodes a selector reads, from the node a rule was given, or from the one the
                 case of a ruleset read before it: the first alternative which reads something is
-                the one the prop it fills is filled with. */
-            void selector(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into, const std::string& start = "&cst") {
+                the one the prop it fills is filled with, unless `all` is read, which a list or a
+                map is filled with. */
+            void selector(
+                const uint32_t from,
+                const uint32_t to,
+                const std::string& indent,
+                const std::string& into,
+                const std::string& start = "&cst",
+                const bool all = false
+            ) {
                 if (!this->alternatives(from, to)) {
                     this->steps(from, to, indent, into, start);
                     return;
@@ -895,14 +912,27 @@ namespace langmaker::semantics {
                     uint32_t end = at;
                     while (end < to && this->grammar.terms[end].kind != Term::ALTERNATIVE) end++;
 
-                    out << indent << "if (" << into << ".empty()) {\n";
-                    this->steps(at, end, indent + "    ", "next", start);
-                    out << indent << "    " << into << " = std::move(next);\n";
-                    out << indent << "}\n";
+                    if (all) {
+                        // every alternative is read, and what it reads is held by the prop
+                        out << indent << "{\n";
+                        this->steps(at, end, indent + "    ", "next", start);
+                        out << indent << "    " << into << ".insert(" << into << ".end(), next.begin(), next.end());\n";
+                        out << indent << "}\n";
+                    }
+                    else {
+                        out << indent << "if (" << into << ".empty()) {\n";
+                        this->steps(at, end, indent + "    ", "next", start);
+                        out << indent << "    " << into << " = std::move(next);\n";
+                        out << indent << "}\n";
+                    }
 
-                    if (end >= to) return;
+                    if (end >= to) break;
                     at = end + 1;
                 }
+
+                // each alternative reads the nodes of the rule it names wherever they are, so
+                // the ones a list holds are put back in the order of the cst
+                if (all) out << indent << into << " = by_position(std::move(" << into << "));\n";
             }
 
             /** The nodes the terms of one alternative of a selector read. */
@@ -928,19 +958,19 @@ namespace langmaker::semantics {
             }
 
             /** The nodes a shaper reads, in the order it writes them. */
-            void shaper(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into) {
+            void shaper(const uint32_t from, const uint32_t to, const std::string& indent, const std::string& into, const bool all = false) {
                 out << indent << "Nodes " << into << " = {};\n";
                 for (uint32_t at = from; at < to; at++) {
                     const Shape& shape = this->grammar.shapes[at];
                     if (shape.nested) {
                         out << indent << "{\n";
-                        this->shaper(shape.from, shape.to, indent + "    ", "one");
+                        this->shaper(shape.from, shape.to, indent + "    ", "one", all);
                         out << indent << "    " << into << ".insert(" << into << ".end(), one.begin(), one.end());\n";
                         out << indent << "}\n";
                         continue;
                     }
                     out << indent << "{\n";
-                    this->selector(shape.from, shape.to, indent + "    ", "one");
+                    this->selector(shape.from, shape.to, indent + "    ", "one", "&cst", all);
                     out << indent << "    " << into << ".insert(" << into << ".end(), one.begin(), one.end());\n";
                     out << indent << "}\n";
                 }
@@ -1001,8 +1031,10 @@ namespace langmaker::semantics {
                     return;
                 }
 
-                if (transform.nested) this->shaper(transform.from, transform.to, indent, "found");
-                else this->selector(transform.from, transform.to, indent, "found");
+                // a list or a map reads every alternative of the selector of a prop, and a
+                // prop of one node the first one which reads something
+                if (transform.nested) this->shaper(transform.from, transform.to, indent, "found", !single);
+                else this->selector(transform.from, transform.to, indent, "found", "&cst", !single);
 
                 // a node of the ast is built out of the node of the cst it reads
                 if (transform.kind == Transform::RULE) {
@@ -1241,6 +1273,7 @@ namespace langmaker::semantics {
 
         std::ostringstream body;
         body << "// The ast of a document, written by langmaker: do not edit.\n\n";
+        body << "#include <algorithm>\n";
         body << "#include \"langmaker.h\"\n\n";
         body << "using namespace langmaker;\n\n";
         body << "namespace " << name << " {\n\n";

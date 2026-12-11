@@ -32,8 +32,9 @@ namespace langmaker::bundler {
 
     namespace {
 
-        /** Whether a line includes a header, and the header it includes. */
-        bool included(const std::string& line, std::string& name) {
+        /** Whether a line includes a header, and the header it includes, and whether it is
+            written between the brackets of the standard library. */
+        bool included(const std::string& line, std::string& name, bool& angular) {
             const size_t at = line.find("#include");
             if (at == std::string::npos) return false;
 
@@ -42,15 +43,23 @@ namespace langmaker::bundler {
             if (from == std::string::npos || to == std::string::npos) return false;
 
             name = line.substr(from + 1, to - from - 1);
+            angular = line[from] == '<';
             return true;
         }
+
+        /** A header a bundled parser reads: the name of it, and whether it is one of the
+            standard library. */
+        struct Include {
+            std::string name = {};
+            bool angular = false;
+        };
 
         /**
             The parsers of a language as one header: the includes of them at the top, once
             each, `langmaker.h` first, and what they say below.
         */
         std::string merge(const std::vector<std::string>& bodies) {
-            std::vector<std::string> includes = { "langmaker.h" };
+            std::vector<Include> includes = { { .name = "langmaker.h" } };
             std::vector<std::string> lines = {};
 
             for (const auto& body : bodies) {
@@ -58,10 +67,11 @@ namespace langmaker::bundler {
                 std::string line = {};
                 while (std::getline(stream, line)) {
                     std::string name = {};
-                    if (included(line, name)) {
+                    bool angular = false;
+                    if (included(line, name, angular)) {
                         bool held = false;
-                        for (const auto& one : includes) held = held || one == name;
-                        if (!held) includes.push_back(name);
+                        for (const auto& one : includes) held = held || one.name == name;
+                        if (!held) includes.push_back({ .name = name, .angular = angular });
                         continue;
                     }
                     lines.push_back(line);
@@ -76,15 +86,15 @@ namespace langmaker::bundler {
 
             // the headers of the standard library first, then the one a parser needs
             for (const auto& include : includes) {
-                if (include == "langmaker.h") continue;
-                if (include.find_first_of("</") == std::string::npos) continue;
-                out << "#include <" << include << ">\n";
+                if (include.name == "langmaker.h") continue;
+                if (!include.angular) continue;
+                out << "#include <" << include.name << ">\n";
             }
             out << "\n#include \"langmaker.h\"\n";
             for (const auto& include : includes) {
-                if (include == "langmaker.h") continue;
-                if (include.find_first_of("</") != std::string::npos) continue;
-                out << "#include \"" << include << "\"\n";
+                if (include.name == "langmaker.h") continue;
+                if (include.angular) continue;
+                out << "#include \"" << include.name << "\"\n";
             }
             out << '\n';
 

@@ -7,6 +7,7 @@
     #include "core/syntax/tree.h"
 #endif
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -203,7 +204,7 @@ namespace langmaker::semantics {
         /** The text, the value, or the reference of every node a selector reads. */
         bool read(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
             std::vector<const CST::Node*> found;
-            select(transform.from, transform.to, node, found);
+            select(transform.from, transform.to, node, found, prop.cardinality != Prop::SINGLE);
             if (found.empty()) return false;
 
             if (prop.cardinality == Prop::SINGLE) {
@@ -283,8 +284,9 @@ namespace langmaker::semantics {
         /** The node a rule, or a case of a ruleset, builds out of what a selector reads. */
         bool build_prop(const Prop& prop, const Transform& transform, const CST::Node& node, AST::Node& out) {
             std::vector<const CST::Node*> found;
-            if (transform.nested) shape(transform.from, transform.to, node, found);
-            else select(transform.from, transform.to, node, found);
+            const bool all = prop.cardinality != Prop::SINGLE;
+            if (transform.nested) shape(transform.from, transform.to, node, found, all);
+            else select(transform.from, transform.to, node, found, all);
             if (found.empty()) return false;
 
             const char* name = grammar.names[transform.name_from];
@@ -483,11 +485,11 @@ namespace langmaker::semantics {
         }
 
         /** A shaper: the nodes its props read, in the order it writes them. */
-        void shape(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
+        void shape(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out, const bool all = false) {
             for (uint32_t at = from; at < to; at++) {
                 const Shape& prop = grammar.shapes[at];
-                if (prop.nested) { shape(prop.from, prop.to, node, out); continue; }
-                select(prop.from, prop.to, node, out);
+                if (prop.nested) { shape(prop.from, prop.to, node, out, all); continue; }
+                select(prop.from, prop.to, node, out, all);
             }
         }
 
@@ -496,11 +498,18 @@ namespace langmaker::semantics {
         /**
             Every cst node a path of terms reads, in the order they appear.
 
-            The alternatives of a selector are read in the order they are written, and the first
-            one which reads something is the one which is used: a selector of one alternative is
-            the selector it is.
+            The alternatives of a selector are read in the order they are written: a selector of
+            one alternative is the selector it is, and the first alternative which reads
+            something is the one a prop of one node is filled with. `all` reads every one of
+            them, which is what a list or a map does: they hold what each alternative reads,
+            in the order the cst holds the nodes of it.
         */
-        void select(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out) {
+        void select(const uint32_t from, const uint32_t to, const CST::Node& node, std::vector<const CST::Node*>& out, const bool all = false) {
+            // a selector of one alternative holds no alternative to read after the one it is
+            bool many = false;
+            for (uint32_t one = from; one < to && !many; one++) many = grammar.terms[one].kind == Term::ALTERNATIVE;
+
+            std::vector<const CST::Node*> held = {};
             uint32_t at = from;
 
             while (true) {
@@ -517,12 +526,21 @@ namespace langmaker::semantics {
                 }
 
                 if (!path.empty()) {
-                    out.insert(out.end(), path.begin(), path.end());
-                    return;
+                    held.insert(held.end(), path.begin(), path.end());
+                    if (!all) break;
                 }
-                if (end >= to) return;
+                if (end >= to) break;
                 at = end + 1;
             }
+
+            // each alternative reads the nodes of the rule it names wherever they are, so the
+            // ones a list holds are put back in the order of the cst
+            if (all && many) {
+                std::stable_sort(held.begin(), held.end(), [](const CST::Node* one, const CST::Node* other) {
+                    return one->start < other->start;
+                });
+            }
+            out.insert(out.end(), held.begin(), held.end());
         }
 
         /** The nodes a term of a selector reads out of the children of a node. */

@@ -441,6 +441,14 @@ Assign:
   type = text_of(1.name / ^.decl.name)
 ```
 
+A property of one node is filled with the first alternative which reads something, and a list or a map is filled with every alternative which does: each one reads the nodes of the rule it names wherever they are, so what they read is held in the order the cst holds it:
+
+```gsf
+PremiseType:
+  // the premise values of the node, and the ones the promise blocks of it hold
+  data[] = #PremiseValue(premise_val / promise_block.premise_val)
+```
+
 A property which no alternative of the selector reads is a property nothing filled: it is required unless the gsf says it is optional, as any property is.
 
 #### Comments

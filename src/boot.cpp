@@ -558,7 +558,8 @@ namespace smt_transform {
     }
 
     /** The alternatives of a cst which are selectors, as the terms of them, and where they
-        start: the first one which reads something is the one a prop is filled with. */
+        start: every one which reads something fills the prop, which a prop of one node is
+        filled by the first of them. */
     uint32_t selectors_of(Tables& tables, const CST::Node& node, const std::string& input) {
         const uint32_t from = (uint32_t) tables.terms.size();
 
