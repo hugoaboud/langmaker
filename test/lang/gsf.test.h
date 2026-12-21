@@ -27,7 +27,7 @@ qb_suite(lang_gsf, "lang > gsf", {
             qb_assert(read.errors.front().start == 7)
             qb_assert(read.errors.front().end == 8)
             qb_assert(read.errors.front().message() == "Unexpected text, ':' is required")
-            delete read.cst;
+            
         })
 
         qb_test("a document which stops inside a prop is one error where it stopped", {
@@ -38,14 +38,14 @@ qb_suite(lang_gsf, "lang > gsf", {
             qb_assert(read.errors.size() == 1)
             qb_assert(read.errors.front().start == 50)
             qb_assert(read.errors.front().message() == "Unexpected text, '(' is required")
-            delete read.cst;
+            
         })
 
         qb_test("a document which is read is no error at all", {
             const syntax::res_t read = gsf::parse("Grammar:\n  name = text_of()\n");
             qb_assert(read.ok == true)
             qb_assert(read.errors.size() == 0)
-            delete read.cst;
+            
         })
     })
 })

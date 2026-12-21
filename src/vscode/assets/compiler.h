@@ -70,8 +70,10 @@ namespace {
     std::string answer = {};
     std::string tree = {};
 
-    /** The cst of the document which was read last, which the ast of it was read out of. */
+    /** The cst of the document which was read last, which the ast of it was read out of, and
+        the store the nodes of it are a range of, which is held as long as the tree is. */
     const langmaker::CST::Node* cst = nullptr;
+    std::shared_ptr<langmaker::CST::Store> cst_store = {};
 
     /** The language which was compiled last: the tables a document is read by. */
     std::unique_ptr<syntax::Compiled> syntax_tables = nullptr;
@@ -87,10 +89,8 @@ namespace {
 
     /** The cst a host read is a tree of one document, which is held until another is read. */
     void clear_cst() {
-        if (cst != nullptr) {
-            delete cst;
-            cst = nullptr;
-        }
+        cst = nullptr;
+        cst_store.reset();
     }
 
     /** Says what went wrong, as a host reads it: the step of a reading which stopped says which
@@ -139,12 +139,10 @@ namespace {
         const syntax::res_t read = peg::parse(syntax_text);
         if (!read.ok || read.cst == nullptr) {
             std::string out = errors_of(read.errors, "syntax");
-            delete read.cst;
             return out;
         }
 
         const peg::Grammar* grammar = peg::build(*read.cst, syntax_text);
-        delete read.cst;
 
         syntax_tables.reset(new syntax::Compiled(syntax::compile(*grammar, syntax_text)));
         // a node of an ast owns the nodes it holds, so a tree is deleted at its root
@@ -163,13 +161,11 @@ namespace {
         const syntax::res_t read_gsf = gsf::parse(semantics_text);
         if (!read_gsf.ok || read_gsf.cst == nullptr) {
             std::string out = errors_of(read_gsf.errors, "semantics");
-            delete read_gsf.cst;
             syntax_tables.reset();
             return out;
         }
 
         const gsf::Grammar* semantics = gsf::build(*read_gsf.cst, semantics_text);
-        delete read_gsf.cst;
 
         semantics_tables.reset(new semantics::Compiled(*semantics, semantics_text));
         delete semantics;
@@ -201,6 +197,7 @@ namespace {
         clear_cst();
         // what a document was read as is held, whether the whole of it was read or a part
         cst = read.cst;
+        cst_store = read.store;
 
         // a text which is read nowhere at all holds no tree to say
         if (read.cst == nullptr) return errors_of(read.errors, "syntax");
@@ -294,12 +291,10 @@ namespace {
         const syntax::res_t read = lss::parse(text);
         if (!read.ok || read.cst == nullptr) {
             std::string out = errors_of(read.errors);
-            delete read.cst;
             return out;
         }
 
         const lss::Grammar* grammar = lss::build(*read.cst, text);
-        delete read.cst;
 
         if (grammar == nullptr) return error_of("STYLE_ERROR", "the ast of the style sheet was not built");
 
@@ -402,12 +397,10 @@ namespace {
         const syntax::res_t read = lspec::parse(text);
         if (!read.ok || read.cst == nullptr) {
             std::string out = errors_of(read.errors);
-            delete read.cst;
             return out;
         }
 
         const lspec::Spec* spec = lspec::build(*read.cst, text);
-        delete read.cst;
 
         if (spec == nullptr) return error_of("SPEC_ERROR", "the ast of the spec was not built");
 

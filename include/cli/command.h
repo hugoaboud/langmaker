@@ -173,12 +173,10 @@ namespace langmaker::cli {
             // caller's to free
             out.error = peg_path + " is not a peg a parser is written of";
             for (const auto& one : read_peg.errors) out.errors.push_back(one.message());
-            delete read_peg.cst;
             return out;
         }
 
         const peg::Grammar* peg_ast = peg::build(*read_peg.cst, peg_text);
-        delete read_peg.cst;
 
         // a node of an ast owns the nodes it holds, so a tree is deleted at its root
         out.syntax.reset(new syntax::Compiled(syntax::compile(*peg_ast, peg_text)));
@@ -202,12 +200,10 @@ namespace langmaker::cli {
         if (!read_gsf.ok || read_gsf.cst == nullptr) {
             out.error = gsf_path + " is not a gsf a parser is written of";
             for (const auto& one : read_gsf.errors) out.errors.push_back(one.message());
-            delete read_gsf.cst;
             return out;
         }
 
         const gsf::Grammar* gsf_ast = gsf::build(*read_gsf.cst, gsf_text);
-        delete read_gsf.cst;
 
         // the ast of the gsf is read as the tables of it, which hold nothing of it
         out.semantics.reset(new semantics::Compiled(*gsf_ast, gsf_text));

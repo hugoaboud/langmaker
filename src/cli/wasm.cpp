@@ -37,7 +37,8 @@ namespace langmaker::cli {
                 out << "// the parser of the language, as the header of it\n#include \"" << name << ".h\"\n\n";
             }
 
-            out << R"(#include <string>
+            out << R"(#include <memory>
+#include <string>
 #include <vector>
 
 #ifdef __EMSCRIPTEN__
@@ -55,8 +56,11 @@ namespace {
     std::string tree = {};
 
     /** The cst a host reads the notation of a document as, which the semantics of the language
-        read the ast of it out of: it is the last one which was read, and no older one is held. */
+        read the ast of it out of: it is the last one which was read, and no older one is held.
+        The nodes of a tree are a range of the store the parse read them into, so the store of
+        the tree is held with it, and it is the store which is freed where another is read. */
     const langmaker::CST::Node* cst = nullptr;
+    std::shared_ptr<langmaker::CST::Store> cst_store = {};
 
     /** The text a host wrote, which ends before the terminator of it, when one was written. */
     std::string text_of() {
@@ -65,10 +69,8 @@ namespace {
 
     /** The cst a host read is a tree of one document, which is held until another is read. */
     void clear_cst() {
-        if (cst != nullptr) {
-            delete cst;
-            cst = nullptr;
-        }
+        cst = nullptr;
+        cst_store.reset();
     }
 
     /** Says the errors of a document, as a host reads them. */
@@ -92,6 +94,7 @@ namespace {
         // the cst a document was read as is held until another one is read, whether the whole
         // of the document was read or a part of it
         cst = read.cst;
+        cst_store = read.store;
 
         // a text which is read nowhere at all holds no tree to say
         if (read.cst == nullptr) return errors_of(read.errors);

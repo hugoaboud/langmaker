@@ -585,9 +585,9 @@ namespace langmaker::semantics {
                     if (term.group) {
                         return child.kind == CST::Node::Kind::GROUP
                             && child.term == term.index
-                            && std::string(parent.rule) == term.rule;
+                            && parent.rule == term.rule;
                     }
-                    return std::string(child.rule) == term.rule;
+                    return child.rule == term.rule;
                 case Term::PARENT:
                 case Term::SELF:
                 case Term::ALTERNATIVE: return false;

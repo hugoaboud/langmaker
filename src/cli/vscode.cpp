@@ -220,12 +220,10 @@ namespace langmaker::cli {
             const syntax::res_t read = lss::parse(text);
             if (!read.ok || read.cst == nullptr) {
                 for (const auto& one : read.errors) errors.push_back(one.message());
-                delete read.cst;
                 return style;
             }
 
             const lss::Grammar* ast = lss::build(*read.cst, text);
-            delete read.cst;
 
             // a declaration is a type, a modifier of a type, or an assignment, which the
             // variant of the ruleset of it says at run time
@@ -334,12 +332,10 @@ namespace langmaker::cli {
             const syntax::res_t read = cfgt::parse(text);
             if (!read.ok || read.cst == nullptr) {
                 for (const auto& one : read.errors) errors.push_back(one.message());
-                delete read.cst;
                 return manifest;
             }
 
             const cfgt::Config* config = cfgt::build(*read.cst, text);
-            delete read.cst;
 
             for (const auto* entry : config->entries) {
                 const std::string key = text_of(entry->key, text);

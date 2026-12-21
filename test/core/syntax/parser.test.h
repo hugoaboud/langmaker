@@ -256,11 +256,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             READS(read, "abc")
             qb_assert(read.cst->children.size() == 1)
             NODE(read.cst->children[0], LITERAL, 0, 0, 3)
-            delete read.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "ab");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a charmap reads a byte of any of its ranges", {
@@ -271,15 +269,12 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(grammar, "a");
             READS(read, "a")
             NODE(read.cst->children[0], LITERAL, 0, 0, 1)
-            delete read.cst;
 
             const syntax::res_t digit = syntax::parse(grammar, "5");
             READS(digit, "5")
-            delete digit.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "-");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a rule reads the rule it names", {
@@ -295,11 +290,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             // what the rule read is below the node of the reference to it
             qb_assert(read.cst->children[0].children.size() == 1)
             NODE(read.cst->children[0].children[0], LITERAL, 0, 0, 1)
-            delete read.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "1");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a group reads its terms in order", {
@@ -314,11 +307,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.cst->children[0].children.size() == 2)
             NODE(read.cst->children[0].children[0], LITERAL, 0, 0, 1)
             NODE(read.cst->children[0].children[1], LITERAL, 1, 1, 2)
-            delete read.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "a");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a choice reads the first alternative which matches", {
@@ -330,17 +321,14 @@ qb_suite(syntax_parser, "syntax > parser", {
             READS(first, "ab")
             qb_assert(first.cst->children[0].children.size() == 1)
             NODE(first.cst->children[0].children[0], LITERAL, 0, 0, 2)
-            delete first.cst;
 
             // the second alternative is read when the first one does not match
             const syntax::res_t second = syntax::parse(grammar, "ac");
             READS(second, "ac")
             NODE(second.cst->children[0].children[0], LITERAL, 2, 0, 2)
-            delete second.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "zz");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a term of a rule says which term read it", {
@@ -353,7 +341,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             NODE(read.cst->children[0], LITERAL, 0, 0, 1)
             NODE(read.cst->children[1], LITERAL, 1, 1, 2)
             NODE(read.cst->children[2], LITERAL, 2, 2, 3)
-            delete read.cst;
         })
 
         qb_test("the end of the text is where a rule stops reading", {
@@ -362,12 +349,10 @@ qb_suite(syntax_parser, "syntax > parser", {
 
             const syntax::res_t read = syntax::parse(schema.grammar(), "a");
             READS(read, "a")
-            delete read.cst;
 
             // a text which reads on is not at the end of it
             const syntax::res_t more = syntax::parse(schema.grammar(), "ab");
             FAILS(more)
-            delete more.cst;
         })
     })
 
@@ -381,14 +366,12 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t both = syntax::parse(grammar, "ab");
             READS(both, "ab")
             qb_assert(both.cst->children.size() == 2)
-            delete both.cst;
 
             // a term which read nothing leaves no node
             const syntax::res_t only_b = syntax::parse(grammar, "b");
             READS(only_b, "b")
             qb_assert(only_b.cst->children.size() == 1)
             NODE(only_b.cst->children[0], LITERAL, 1, 0, 1)
-            delete only_b.cst;
         })
 
         qb_test("a term read one or more times", {
@@ -401,12 +384,10 @@ qb_suite(syntax_parser, "syntax > parser", {
             // a run of text is one node, which says where the run starts and where it ends
             qb_assert(read.cst->children.size() == 1)
             NODE(read.cst->children[0], LITERAL, 0, 0, 3)
-            delete read.cst;
 
             // one or more needs the first reading
             const syntax::res_t fails = syntax::parse(grammar, "b");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a term read zero or more times", {
@@ -420,12 +401,10 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(many.cst->children.size() == 2)
             NODE(many.cst->children[0], LITERAL, 0, 0, 2)
             NODE(many.cst->children[1], LITERAL, 1, 2, 3)
-            delete many.cst;
 
             const syntax::res_t none = syntax::parse(grammar, "b");
             READS(none, "b")
             qb_assert(none.cst->children.size() == 1)
-            delete none.cst;
         })
     })
 
@@ -441,11 +420,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             // no text and no node for the term which looked ahead
             qb_assert(read.cst->children.size() == 1)
             NODE(read.cst->children[0], LITERAL, 1, 0, 1)
-            delete read.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "b");
             FAILS(fails)
-            delete fails.cst;
         })
 
         qb_test("a negation reads when the term does not", {
@@ -457,11 +434,9 @@ qb_suite(syntax_parser, "syntax > parser", {
             READS(read, "a")
             qb_assert(read.cst->children.size() == 1)
             NODE(read.cst->children[0], LITERAL, 1, 0, 1)
-            delete read.cst;
 
             const syntax::res_t fails = syntax::parse(grammar, "b");
             FAILS(fails)
-            delete fails.cst;
         })
     })
 
@@ -501,7 +476,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             // the method reads on after the expansion, at the term which follows it: the
             // expansion stood for one step of the macro, which read the run of the text
             NODE(method.children[1], LITERAL, 1, 25, 26)
-            delete read.cst;
         })
 
         qb_test("an expansion keeps the node of the macro it reads", {
@@ -532,7 +506,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(output.children[0].children.size() == 2)
             qb_assert(output.children[0].children[0].text(text) == "a")
             qb_assert(output.children[0].children[1].text(text) == "b")
-            delete read.cst;
         })
 
         qb_test("an expansion fills the parameters of a macro", {
@@ -555,7 +528,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const CST::Node& expr = read.cst->children[2].children[0];
             qb_assert(expr.rule == "expr")
             qb_assert(expr.text(text) == "q+i\n")
-            delete read.cst;
         })
     })
 
@@ -572,7 +544,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
             qb_assert(read.cst->children.size() == 3)
-            delete read.cst;
         })
 
         qb_test("a stack keeps the node of the rule it reads", {
@@ -600,7 +571,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             RULE_NODE(rule.children[1], "stack", 1, 2, 4)
             qb_assert(rule.children[1].children.size() == 1)
             qb_assert(rule.children[1].children[0].text(text) == "ab")
-            delete read.cst;
         })
 
         qb_test("a stack read again grows by what the rule read of it", {
@@ -613,7 +583,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "a:ab:abc:";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("a stack read again refuses a text it does not grow", {
@@ -624,7 +593,6 @@ qb_suite(syntax_parser, "syntax > parser", {
 
             const syntax::res_t read = syntax::parse(schema.grammar(), "a:ab:bab:");
             FAILS(read)
-            delete read.cst;
         })
 
         qb_test("the terms after the sign of a stack read the value before them", {
@@ -637,7 +605,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "a(a0()a1())b(b0()b1())";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("the terms before the sign of a stack read before the value", {
@@ -650,7 +617,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "ab:#1ab:#2#1ab:";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays is read again as it is", {
@@ -663,7 +629,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "a(a0()a0())a(a0()a0())";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays refuses a root which differs from it", {
@@ -676,7 +641,6 @@ qb_suite(syntax_parser, "syntax > parser", {
 
             const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0())b(b0())");
             FAILS(read)
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays refuses a child which grew again", {
@@ -687,7 +651,6 @@ qb_suite(syntax_parser, "syntax > parser", {
 
             const syntax::res_t read = syntax::parse(schema.grammar(), "a(a0()a1())b(b0()b1())");
             FAILS(read)
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays reads a depth again after the ones below it", {
@@ -700,7 +663,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "a(a0()a0(a00())a0())a(a0()a0())";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays reads a line again where its level is read", {
@@ -723,7 +685,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.cst->children.size() == 2)
             qb_assert(read.cst->children[0].rule == "line")
             qb_assert(read.cst->children[0].text(text) == "x:(#y:(##a:5)#z:3)")
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays reads an indented level again", {
@@ -753,7 +714,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.cst->children.size() == 2)
             qb_assert(read.cst->children[0].text(text) == "x:\n y:\n  a:\n   b:5\n   b:6\n  u:2\n z:3\n")
             qb_assert(read.cst->children[1].text(text) == "l:9\n")
-            delete read.cst;
         })
 
         qb_test("a stack whose first value stays keeps it for the rules of a level", {
@@ -783,14 +743,12 @@ qb_suite(syntax_parser, "syntax > parser", {
             // indented as the axiom: the stack holds the indent of the level for both
             const syntax::res_t indented = syntax::parse(schema.grammar(), "axiom b:\n  let a\n  schema y:\n    b:\n");
             FAILS(indented)
-            delete indented.cst;
 
             // the keys below the declaration are read from the root indent, not from the
             // deeper indent the axiom lines read before it
             const std::string text = "axiom b:\n  let a\nset:\n  b:\n";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
 
         qb_test("a level a rule read is no level of the rule after it", {
@@ -819,7 +777,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
             qb_assert(read.cst->children.size() == 2)
-            delete read.cst;
         })
 
         qb_test("a declaration is read at the indent of the rule which holds it", {
@@ -849,7 +806,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "schema q:\n  axiom b:\n    let a\n  schema y:\n    b:\n";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
 
             // a declaration at the indent of the line of the axiom is indented deeper than the
             // axiom which holds it, so it is a rule of the block as well: the level it is read
@@ -857,7 +813,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string deeper = "schema q:\n  axiom b:\n    let a\n    schema y:\n      b:\n";
             const syntax::res_t below = syntax::parse(schema.grammar(), deeper);
             READS(below, deeper)
-            delete below.cst;
         })
 
         qb_test("a stack whose first value stays keeps it through the rules of a line", {
@@ -882,13 +837,11 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "axiom a:\n  let b\n  let d\n";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
 
             // a line indented deeper than the one before it reads no level of the block, which
             // is the one the block read, and not the one the line before it grew
             const syntax::res_t deeper = syntax::parse(schema.grammar(), "axiom a:\n  let b\n   let d\n");
             FAILS(deeper)
-            delete deeper.cst;
         })
 
         qb_test("a stack a rule read and did not keep leaves no value behind", {
@@ -915,7 +868,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const std::string text = "monad print: self";
             const syntax::res_t read = syntax::parse(schema.grammar(), text);
             READS(read, text)
-            delete read.cst;
         })
     })
 
@@ -937,7 +889,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             // reads nothing grows to the seed it read, and not to a seed of its own
             const syntax::res_t read = syntax::parse(schema.grammar(), "1+");
             FAILS(read)
-            delete read.cst;
         })
 
         qb_test("a left recursive rule grows to the longest text it reads", {
@@ -960,7 +911,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             RULE_NODE(outer, "expr", 0, 0, 5)
             qb_assert(outer.children.size() == 3)
             RULE_NODE(outer.children[0], "expr", 0, 0, 3)
-            delete read.cst;
         })
     })
 
@@ -973,7 +923,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), "ab");
             FAILS(read)
             qb_assert(read.cst->children.size() > 0)
-            delete read.cst;
         })
 
         qb_test("a text nothing reads is kept as the error it is", {
@@ -985,7 +934,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.cst->children.size() == 2)
             NODE(read.cst->children[0], LITERAL, 0, 0, 2)
             NODE(read.cst->children[1], SYNTAX_ERROR, 0, 2, 3)
-            delete read.cst;
         })
 
         qb_test("a rule which ends inside the text says where it stopped", {
@@ -999,7 +947,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             // what the text wanted is one error: the rule it stopped in and the terms of it
             // after the one it could not read say nothing more of it
             qb_assert(read.errors.size() == 1)
-            delete read.cst;
         })
 
         qb_test("one character nothing reads is one error, where it is", {
@@ -1014,7 +961,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors.front().code == err::CST::UNEXPECTED_TEXT)
             qb_assert(read.errors.front().start == 3)
             qb_assert(read.errors.front().end == 4)
-            delete read.cst;
         })
 
         qb_test("a text which ends too soon is one error at its end", {
@@ -1028,7 +974,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors.front().code == err::CST::UNEXPECTED_END)
             qb_assert(read.errors.front().start == 2)
             qb_assert(read.errors.front().end == 2)
-            delete read.cst;
         })
 
         qb_test("a text nothing reads is one error over it", {
@@ -1043,7 +988,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors.front().end == 1)
             qb_assert(read.cst->children.size() == 1)
             NODE(read.cst->children[0], SYNTAX_ERROR, 0, 0, 4)
-            delete read.cst;
         })
 
         qb_test("two characters nothing reads are two errors", {
@@ -1056,7 +1000,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors.size() == 2)
             qb_assert(read.errors[0].start == 3)
             qb_assert(read.errors[1].start == 10)
-            delete read.cst;
         })
 
         qb_test("a text which recovery reads is still a text which is not read", {
@@ -1068,7 +1011,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             const syntax::res_t read = syntax::parse(schema.grammar(), "abab");
             FAILS(read)
             qb_assert(read.errors.size() == 1)
-            delete read.cst;
         })
 
         qb_test("a rule which is not read is a node of that rule, holding the parts of it which are", {
@@ -1098,7 +1040,6 @@ qb_suite(syntax_parser, "syntax > parser", {
 
             // what no declaration read is the hole between them, and it is what a reader marks
             NODE(read.cst->children[2], SYNTAX_ERROR, 0, 7, 10)
-            delete read.cst;
         })
 
         qb_test("a text which ends where a rule is read keeps the rule it stopped in", {
@@ -1119,7 +1060,6 @@ qb_suite(syntax_parser, "syntax > parser", {
             RULE_NODE(read.cst->children[1], "decl", 1, 6, 7)
             qb_assert(read.cst->children[1].children.size() == 1)
             RULE_NODE(read.cst->children[1].children[0], "name", 0, 6, 7)
-            delete read.cst;
         })
     })
 })

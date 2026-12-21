@@ -46,7 +46,6 @@ namespace langmaker::cli {
 
             const bool ok = read.ok;
             if (!ok) fail("the text is not of the language of " + peg_path, read.errors);
-            delete read.cst;
             return ok ? 0 : -1;
         }
 
@@ -56,7 +55,6 @@ namespace langmaker::cli {
         // a text the syntax of the language does not read says nothing of the semantics of
         // it: what it could not read is the error of it, and not what follows from it
         const std::vector<err::CST::Error> syntax_errors = read.errors;
-        delete read.cst;
 
         if (built.ast == nullptr) {
             fail(args.gsf + " names no root rule, so no ast is built of the text");

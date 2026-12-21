@@ -77,12 +77,10 @@ namespace langmaker::cli {
 
         const syntax::res_t read = gsf::parse(gsf_text);
         if (!read.ok || read.cst == nullptr) {
-            delete read.cst;
             return;
         }
 
         const gsf::Grammar* ast = gsf::build(*read.cst, gsf_text);
-        delete read.cst;
 
         // the ast of the gsf is read as the tables of it, which hold nothing of it
         language.own_semantics.reset(new semantics::Compiled(*ast, gsf_text));
@@ -98,12 +96,10 @@ namespace langmaker::cli {
 
         const syntax::res_t read = peg::parse(peg_text);
         if (!read.ok || read.cst == nullptr) {
-            delete read.cst;
             return out;
         }
 
         const peg::Grammar* ast = peg::build(*read.cst, peg_text);
-        delete read.cst;
 
         // a node of an ast owns the nodes it holds, so a tree is deleted at its root
         out.own_syntax.reset(new syntax::Compiled(syntax::compile(*ast, peg_text)));
@@ -145,12 +141,10 @@ namespace langmaker::cli {
 
         const syntax::res_t read = lspec::parse(input);
         if (!read.ok || read.cst == nullptr) {
-            delete read.cst;
             return nullptr;
         }
 
         const lspec::Spec* out = lspec::build(*read.cst, input);
-        delete read.cst;
         return out;
     }
 
@@ -181,7 +175,6 @@ namespace langmaker::cli {
 
             // the code of a test is a document of the language, as the syntax of it reads it
             const syntax::res_t read = syntax::parse(syntax, code);
-            const std::unique_ptr<const CST::Node> cst(read.cst);
 
             if (tag == "syntax error") {
                 qb_assert_or(read.ok == false, said(read.errors); std::cout << "    - a syntax error was expected, and the code of the test was read" << std::endl;)
@@ -197,7 +190,7 @@ namespace langmaker::cli {
             }
 
             // the ast of the code, as the semantics of the language builds it out of the cst
-            const semantics::res_t built = semantics::parse(*semantics, *cst, code);
+            const semantics::res_t built = semantics::parse(*semantics, *read.cst, code);
             const std::unique_ptr<const AST::Node> ast(built.ast);
 
             if (tag == "semantics error") {

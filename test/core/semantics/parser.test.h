@@ -23,11 +23,18 @@ namespace semantics_parser_test {
 /** The names a term of a selector points at, kept where the schema cannot move them. */
 static std::deque<std::string> TERM_NAMES = {};
 
+/** Where the nodes a test builds are kept: the nodes below a node are a range of the store
+    of a tree, so a test reads the nodes it builds into one of them. */
+static CST::Store TEST_STORE = {};
+
 /** A cst node a test writes: the rule it was read by, its span, and what it holds. */
 static CST::Node cst_node(const std::string& rule, const uint32_t start, const uint32_t end, const uint8_t term = 0) {
+    // a node holds where the name of the rule is, and no text of its own: a name a test
+    // writes is kept where it is written
+    TERM_NAMES.push_back(rule);
     CST::Node out;
     out.kind = CST::Node::Kind::RULE;
-    out.rule = rule;
+    out.rule = TERM_NAMES.back().c_str();
     out.term = term;
     out.start = start;
     out.end = end;
@@ -45,10 +52,13 @@ static CST::Node cst_group(const uint32_t term, const uint32_t start, const uint
 }
 
 static void add_child(CST::Node& parent, const CST::Node& child) {
-    // the nodes a node holds are held as one list, which a test adds to as a tree is built
-    std::vector<CST::Node> children = parent.children.held == nullptr ? std::vector<CST::Node>() : *parent.children.held;
-    children.push_back(child);
-    parent.children.set(std::move(children));
+    // the nodes a node holds are a range of the store, so a node a test adds to a node reads
+    // the ones it holds into the store again, and the ones it held before are no part of a
+    // tree any more
+    CST::Node* kids = TEST_STORE.nodes(parent.children.count + 1);
+    for (uint32_t at = 0; at < parent.children.count; at++) kids[at] = parent.children[at];
+    kids[parent.children.count] = child;
+    parent.children = { kids, parent.children.count + 1 };
 }
 
 /**
@@ -1072,7 +1082,7 @@ qb_suite(semantics_parser, "semantics > parser", {
 
             CST::Node tree = cst_node("Root", 0, 4);
             add_child(tree, cst_node("inner", 1, 3));
-            CST::link_parents(tree);
+            CST::link_parents(&tree);
 
             const semantics::res_t res = semantics::parse(schema.grammar(), tree, "abcd");
             qb_assert(res.ok == true)

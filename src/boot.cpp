@@ -370,7 +370,7 @@ namespace stx_transform {
                 for (Node& one : body(it, input)) out.push_back(std::move(one));
                 continue;
             }
-            out.push_back(reference(it.rule));
+            out.push_back(reference(it.rule.c_str()));
         }
         return out;
     }
@@ -946,7 +946,6 @@ int main(int argc, char* argv[]) {
     const syntax::res_t read_gsf = syntax::parse(PEG_stx_Grammar, peg_of_gsf);
     if (!read_gsf.ok || read_gsf.cst == nullptr) {
         report("langs/gsf/gsf.peg", read_gsf.errors);
-        delete read_gsf.cst;
         return 1;
     }
     const CST::Node& GSF_stx_CST = *read_gsf.cst;
@@ -956,7 +955,6 @@ int main(int argc, char* argv[]) {
     stx_transform::Tables GSF_stx_Tables;
     stx_transform::grammar(GSF_stx_Tables, GSF_stx_CST, peg_of_gsf);
     const syntax::Grammar GSF_stx_Grammar = GSF_stx_Tables.grammar();
-    delete read_gsf.cst;
 
     // Step 4: GSF_stx_Grammar -> GSF_stx_parser
     // The tables of the syntax of GSF are the parser of GSF.
@@ -987,7 +985,6 @@ int main(int argc, char* argv[]) {
         const syntax::res_t read_smt = syntax::parse(GSF_stx_Grammar, document);
         if (!read_smt.ok || read_smt.cst == nullptr) {
             report(one.gsf, read_smt.errors);
-            delete read_smt.cst;
             return 1;
         }
 
@@ -997,7 +994,6 @@ int main(int argc, char* argv[]) {
         smt_transform::Tables smt_tables;
         smt_transform::grammar(smt_tables, *read_smt.cst, document);
         const semantics::Grammar semantics = smt_tables.grammar();
-        delete read_smt.cst;
 
         // The syntax of a language: the tables of its peg, which the parser of PEG reads.
         // The syntax of PEG and the syntax of GSF are the parsers which read every other
@@ -1018,13 +1014,11 @@ int main(int argc, char* argv[]) {
             const syntax::res_t read_stx = syntax::parse(PEG_stx_Grammar, peg);
             if (!read_stx.ok || read_stx.cst == nullptr) {
                 report(peg_path.c_str(), read_stx.errors);
-                delete read_stx.cst;
                 return 1;
             }
 
             // the cst of the peg of a language is the syntax of it, as the tables a parser reads
             stx_transform::grammar(own_stx_tables, *read_stx.cst, peg);
-            delete read_stx.cst;
             syntax = own_stx_tables.grammar();
         }
 

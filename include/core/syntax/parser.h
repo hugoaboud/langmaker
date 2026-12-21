@@ -65,7 +65,7 @@
 #define __SYNTAX_STEP_NODE(STEP, START, END) \
     CST::Node { \
         .kind = (STEP).node_kind, \
-        .rule = (STEP).rule, \
+        .rule = (STEP).rule.c_str(), \
         .term = (STEP).term, \
         .start = (uint32_t) (START), \
         .end = (uint32_t) (END), \
@@ -75,8 +75,8 @@
 #define __SYNTAX_PREDICATE(PREDICATE) \
     switch (PREDICATE) { \
         case Term::NONE: break; \
-        case Term::AND: nodes.clear(); it = pos; break; \
-        case Term::NOT: matched = !matched; nodes.clear(); it = pos; break; \
+        case Term::AND: this->store->level_rewind(nodes); it = pos; break; \
+        case Term::NOT: matched = !matched; this->store->level_rewind(nodes); it = pos; break; \
     }
 
 namespace langmaker::syntax {
@@ -86,42 +86,33 @@ namespace langmaker::syntax {
         bool ok = false;
         uint32_t len = 0;
         uint16_t terms = 1;
-        std::vector<err::CST::Error> errors = {};
+        /* The errors the match read, which are a range of the store of the tree, and are none
+           of them where the text is read. */
+        CST::Errors errors = {};
         /* The nodes the match read, which a node of the tree holds as they are: what a rule
            read at a place is one tree, and it is held by each of the nodes which read it. */
         CST::Kids nodes = {};
     };
 
-    /** The place a rule is read at, which is the rule and where in the text it is read, and
-        where what it read is kept: the places a text is read at are a table of their own, so
-        what a place read is held once, and the table of the places is made of slots alone. */
-    struct MemoKey {
-        uint32_t rule = 0;
-        uint32_t pos = 0;
-        uint32_t at = 0;
-
-        bool operator==(const MemoKey& other) const {
-            return this->rule == other.rule && this->pos == other.pos;
-        }
-    };
-
-    struct MemoKeyHash {
-        size_t operator()(const MemoKey& one) const {
-            // the place of a rule read is spread over the table by both of its numbers, since
-            // a rule is read at the places of a text, and not over the whole of it
-            const uint64_t at = ((uint64_t) one.rule << 32) | one.pos;
-            return (size_t) (at * 0x9E3779B97F4A7C15ull >> 32);
-        }
-    };
-
     /** What a term of a rule read: the text of it, and the nodes of it, which are handed on
-        to the term which read it, and are no list a tree holds. */
+        to the term which read it, and are no list a tree holds.
+
+        The nodes of a reading are a range of the level the reading was read at, which is
+        where the nodes of a rule are read before the rule which read them ends, and they are
+        handed on as where they are and how many they are: a reading allocates nothing of its
+        own, and the nodes of it are no list which is copied where the reading is handed on.
+        A reading of a text being written holds the nodes of it in the store of the tree, so
+        they are kept as they are read. */
     struct Reading {
         bool ok = false;
         uint32_t len = 0;
         uint16_t terms = 1;
-        std::vector<err::CST::Error> errors = {};
-        std::vector<CST::Node> nodes = {};
+        CST::Errors errors = {};
+        /* The nodes of the reading, as where they are in the level of it, or where they are
+           in the store of the tree where the reading holds them there. */
+        uint32_t nodes_at = 0;
+        uint32_t nodes_count = 0;
+        const CST::Node* nodes_held = nullptr;
     };
 
     /** Squirrel Memo: ... */
@@ -150,11 +141,27 @@ namespace langmaker::syntax {
         std::unordered_map<std::string, size_t> index = {};
 
         /* What each rule read at each place it was read, which is what a rule read again at a
-           place reads: a text is read at the places the rules of it name, so the memo of a
-           parse holds the places it read, and not a place of the text for every rule. */
-        std::vector<MemoKey> memo_keys = {};
+           place reads: a place of the text holds the rules read there, and the rules of a
+           place are the slots of it, which are next to each other: a place is looked up once
+           for a rule, and no rule of it is a place of its own in a table of the whole text. */
+        struct MemoSlot {
+            uint32_t rule = 0;
+            /* Where what the rule read at the place is kept, in the values of the memo. */
+            uint32_t at = 0;
+            /* The slot after it of the same place, which is the rule read after it there. */
+            uint32_t next = 0;
+        };
+
+        std::vector<MemoSlot> memo_slots = {};
+        std::vector<uint32_t> memo_head = {};
         std::vector<Memo> memo_values = {};
-        size_t memo_used = 0;
+
+        /* Where the nodes of the document are: the nodes of the tree, and the nodes a rule
+           reads the terms of it into, which the rule reads into the tree where it ends. A
+           reading holds the nodes of it as a range of the level it was read at, so no reading
+           holds a list of its own, and no reading allocates. The tree of a document is held
+           by where it was read, and no node of it is freed on its own. */
+        std::shared_ptr<CST::Store> store = std::make_shared<CST::Store>();
         std::vector<uint32_t> depth = {};
 
         /** One value a stack read: the text of it, which is a range of the text of the
@@ -251,6 +258,11 @@ namespace langmaker::syntax {
            characters: a name or a number is a rule a document writes, not a set of bytes. */
         const char* rule_reading = "";
 
+        /* How many errors were read of the text, which is none of them where the text is a
+           document of the language: a tree which read no error holds none of them, so the
+           nodes of it are no walk of the tree to find them. */
+        uint32_t errors_read = 0;
+
         Parser(const Grammar& grammar, const std::string& input, Context context):
             grammar(grammar),
             input(input),
@@ -268,8 +280,9 @@ namespace langmaker::syntax {
                 }
             }
             this->find_stack_readers();
-            this->memo_reset(1 << 14);
-            this->memo_values.reserve(len > 4096 ? len * 4 : 16384);
+            this->find_firsts();
+            this->memo_reset(len + 1);
+            this->memo_values.reserve(len > 4096 ? len * 2 : 16384);
         }
 
         /** Says which rules read a stack, and which of them read one by reading a rule or a
@@ -306,6 +319,118 @@ namespace langmaker::syntax {
                     if (!this->rule_reads_stack[above]) reading.push_back(above);
                 }
             }
+        }
+
+        /** The bytes a rule reads first, which are the ones the terms of it read in order,
+            with the ones of the terms after a term which may read nothing. A rule which reads
+            a stack, a macro, a parameter or the end of the text, or which may read nothing at
+            all, reads the bytes of no rule this says: no text is read by the rule where its
+            bytes are not, so the rule is no node of the tree there. */
+        struct Firsts {
+            uint64_t bits[4] = { 0, 0, 0, 0 };
+            bool known = false;
+            bool nullable = true;
+        };
+
+        std::vector<Firsts> firsts = {};
+
+        /** Says which bytes each rule of the grammar reads first. */
+        void find_firsts() {
+            this->firsts.assign(this->grammar.rule_count, Firsts{});
+            std::vector<bool> done = std::vector<bool>(this->grammar.rule_count, false);
+            for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->firsts_of_rule(at, done, 0);
+        }
+
+        Firsts firsts_of_rule(const uint32_t at, std::vector<bool>& done, const uint32_t depth) {
+            if (done[at]) return this->firsts[at];
+            if (depth > 12) return Firsts{};
+            done[at] = true;
+            const Rule& rule = this->rule(at);
+            Firsts out = {};
+            if (rule.is_stack || rule.is_macro) return out;
+            out = this->firsts_of(rule.from, rule.to, done, depth);
+            this->firsts[at] = out;
+            return out;
+        }
+
+        Firsts firsts_of(const size_t from, const size_t to, std::vector<bool>& done, const uint32_t depth) {
+            Firsts out = {};
+            out.known = true;
+            out.nullable = false;
+            size_t start = from;
+
+            for (size_t at = from; at <= to; at++) {
+                if (at < to && this->term(at).kind != Term::CHOICE) continue;
+                // the terms since the last choice of the range are an alternative of it, and
+                // a range reads the bytes of every alternative of it
+                Firsts one = {};
+                one.known = true;
+                one.nullable = true;
+                for (size_t i = start; i < at && one.nullable; i++) {
+                    const Firsts part = this->firsts_of_term(i, done, depth);
+                    if (!part.known) return Firsts{};
+                    for (int byte = 0; byte < 4; byte++) one.bits[byte] |= part.bits[byte];
+                    one.nullable = part.nullable;
+                }
+                for (int byte = 0; byte < 4; byte++) out.bits[byte] |= one.bits[byte];
+                out.nullable = out.nullable || one.nullable;
+                start = at + 1;
+            }
+
+            return out;
+        }
+
+        Firsts firsts_of_term(const size_t at, std::vector<bool>& done, const uint32_t depth) {
+            const Term& term = this->term(at);
+            Firsts out = {};
+            if (term.predicate != Term::NONE) return out;
+
+            switch (term.kind) {
+                case Term::LITERAL: {
+                    if (term.text == nullptr || term.text[0] == '\0') return Firsts{};
+                    out.known = true;
+                    out.nullable = false;
+                    const uint8_t ch = (uint8_t) term.text[0];
+                    out.bits[ch >> 6] |= 1ull << (ch & 63);
+                    break;
+                }
+                case Term::CHARMAP: {
+                    if (term.range_count == 0) return Firsts{};
+                    out.known = true;
+                    out.nullable = false;
+                    for (uint32_t range = 0; range < term.range_count; range++) {
+                        for (uint32_t ch = term.ranges[range].from; ch <= term.ranges[range].to; ch++) {
+                            out.bits[ch >> 6] |= 1ull << (ch & 63);
+                        }
+                    }
+                    break;
+                }
+                case Term::RULE: {
+                    const auto found = this->index.find(term.text);
+                    if (found == this->index.end()) return Firsts{};
+                    out = this->firsts_of_rule((uint32_t) found->second, done, depth + 1);
+                    break;
+                }
+                case Term::GROUP: {
+                    // a group reads the bytes of every alternative of it
+                    out = this->firsts_of(term.from, term.to, done, depth + 1);
+                    break;
+                }
+                default: return Firsts{};
+            }
+
+            if (term.modifier == Term::ZERO_OR_N || term.modifier == Term::OPTIONAL) out.nullable = true;
+            return out;
+        }
+
+        /** Whether a rule reads no byte of the text where it is read, which is where the byte
+            there is none of the ones it reads first. */
+        bool reads_nothing_at(const uint32_t at, const size_t pos) const {
+            const Firsts& one = this->firsts[at];
+            if (!one.known || one.nullable) return false;
+            if (pos >= this->len) return true;
+            const uint8_t ch = (uint8_t) this->input[pos];
+            return (one.bits[ch >> 6] & (1ull << (ch & 63))) == 0;
         }
 
         /** The rules a range of terms names, which are the ones a rule is read by. */
@@ -396,6 +521,9 @@ namespace langmaker::syntax {
                     // parser the bundler wrote reads a document with
                     const Body body = this->grammar.bodies == nullptr ? nullptr : this->grammar.bodies[at];
                     while (true) {
+                        // the nodes the rule reads are the nodes the level of it reads, and
+                        // the rule reads them into the tree of the document where it ends
+                        const uint32_t mark = this->level_size();
                         // the values a stack held before the rule are kept where it read none
                         const size_t before = tracked ? this->captured() : 0;
                         Reading next = body != nullptr
@@ -413,29 +541,41 @@ namespace langmaker::syntax {
                         // grown as far as it goes, which is where a rule which reads nothing
                         // stops instead of growing in a loop of its own
                         const bool same_read = entry.cached && entry.recovery == recovering;
-                        if (same_read && __SYNTAX_TAKEN(next) <= __SYNTAX_TAKEN(entry.match)) break;
-                        entry.match = this->held(next);
-                        entry.cached = true;
-                        entry.recovery = recovering;
-                        entry.stack_version = stack_version;
-                        entry.nesting = nesting;
-                        if (!entry.in_left_rec_cycle) break;
+                        const bool grown = !same_read || __SYNTAX_TAKEN(next) > __SYNTAX_TAKEN(entry.match);
+                        if (grown) {
+                            entry.match = this->held(next, mark);
+                            entry.cached = true;
+                            entry.recovery = recovering;
+                            entry.stack_version = stack_version;
+                            entry.nesting = nesting;
+                        }
+                        // the nodes the rule read are the nodes of the tree of the document
+                        // where the rule ended, and are no nodes of the level any more
+                        this->store->level_rewind(mark);
+                        if (!grown || !entry.in_left_rec_cycle) break;
                         entry.cycle_depth = ++depth[pos];
                     }
                     Memo& entry = this->memo_at(at, (uint32_t) pos);
                     entry.in_rec_path = false;
                     entry.recovery = recovering;
+                    entry.cycle_depth = depth[pos];
                     rule_reading = outer_rule;
 
                     // a rule written `@name` keeps what it read, for the expansions of it
                     if (entry.match.ok && this->rule(at).is_macro) add_macro(this->rule(at), entry.match);
+                    this->nesting = outer;
+                    return entry.match;
                 }
+                // the rule read where it is read is its own fixed point, and what it read
+                // is read again, since the table of the places may have grown
                 this->memo_at(at, (uint32_t) pos).cycle_depth = depth[pos];
+                this->nesting = outer;
+                const Memo* kept = this->memo_find(at, (uint32_t) pos);
+                return kept == nullptr ? Match{} : kept->match;
             }
 
             this->nesting = outer;
-            const Memo* read = this->memo_find(at, (uint32_t) pos);
-            return read == nullptr ? Match{} : read->match;
+            return held->match;
         }
 
         Match recover() {
@@ -445,6 +585,7 @@ namespace langmaker::syntax {
             out.ok = true;
             size_t pos = 0;
             std::vector<CST::Node> nodes = {};
+            std::vector<err::CST::Error> errors = {};
 
             while (pos < len) {
                 // what the grammar wanted is kept as the text is read on: a place which was
@@ -454,9 +595,9 @@ namespace langmaker::syntax {
                 if (match.len > 0 && reads_text(pos, match.len)) {
                     pos += match.len;
                     out.len = pos;
-                    this->add_nodes(nodes, match.nodes);
+                    for (const auto& node : match.nodes) nodes.push_back(node);
                     // the errors of the start rule itself have no node of their own
-                    for (const auto& error : match.errors) add_error(out.errors, error);
+                    for (const auto& error : match.errors) add_error(errors, error);
                     continue;
                 }
 
@@ -469,13 +610,19 @@ namespace langmaker::syntax {
                     nodes.push_back(__SYNTAX_ERROR_NODE(0, pos, pos + 1));
                     // where the grammar stopped reading is where the text is not read, and
                     // what it wanted there is what the reader is told
-                    add_error(nodes.back().errors, wanted_error(pos));
+                    const std::vector<err::CST::Error> said = { wanted_error(pos) };
+                    nodes.back().errors = this->kept_errors(said);
                 }
                 pos++;
                 out.len = pos;
             }
 
-            out.nodes.set(std::move(nodes));
+            out.errors = this->kept_errors(errors);
+            if (!nodes.empty()) {
+                CST::Node* at = this->store->nodes((uint32_t) nodes.size());
+                for (size_t one = 0; one < nodes.size(); one++) at[one] = nodes[one];
+                out.nodes = { at, (uint32_t) nodes.size() };
+            }
             return out;
         }
 
@@ -487,76 +634,174 @@ namespace langmaker::syntax {
             return std::move(this->memo_at(found->second, pos).match);
         }
 
-        /** The match of a rule read at a place, which holds the nodes of it as a list which
-            every node of the tree which reads it holds. */
-        static Match held(Reading& reading) {
+        /** The match of a rule read at a place, which holds the nodes of it as a range of the
+            store of the tree, which every node of the tree which reads it holds: the nodes
+            the rule read of its terms are read into the tree where the rule ends. */
+        Match held(Reading& reading, const uint32_t from) {
             Match out;
             out.ok = reading.ok;
             out.len = reading.len;
             out.terms = reading.terms;
-            out.errors = std::move(reading.errors);
-            out.nodes.set(std::move(reading.nodes));
+            out.errors = reading.errors;
+            out.nodes = reading.nodes_held != nullptr
+                ? CST::Kids{ reading.nodes_held, reading.nodes_count }
+                : this->keep_level(from);
             return out;
         }
 
         static constexpr uint32_t NO_RULE = 0xFFFFFFFFu;
 
-        /** Empties the table of what a rule read at a place, holding `slots` places. */
-        void memo_reset(const size_t slots) {
-            this->memo_keys.assign(slots, MemoKey{ .rule = NO_RULE, .pos = 0, .at = 0 });
-            this->memo_used = 0;
-        }
-
-        /** Where a rule read at a place is kept, or the slot it is kept in where it is not
-            kept yet: a place is looked up by the rule of it and by where it is. */
-        size_t memo_slot(const uint32_t rule, const uint32_t pos) const {
-            const size_t mask = this->memo_keys.size() - 1;
-            size_t at = MemoKeyHash{}({ .rule = rule, .pos = pos }) & mask;
-            while (true) {
-                const MemoKey& one = this->memo_keys[at];
-                if (one.rule == NO_RULE || (one.rule == rule && one.pos == pos)) return at;
-                at = (at + 1) & mask;
-            }
+        /** Empties the places a rule is read at, of which the text holds one for each place
+            it is read at, and none of them is read at yet. */
+        void memo_reset(const size_t places) {
+            this->memo_head.assign(places, NO_RULE);
+            this->memo_slots.clear();
+            this->memo_values.clear();
         }
 
         /** What a rule read at a place, which is nothing where it was not read there yet. */
         Memo* memo_find(const uint32_t rule, const uint32_t pos) {
-            const size_t at = this->memo_slot(rule, pos);
-            if (this->memo_keys[at].rule == NO_RULE) return nullptr;
-            return &this->memo_values[this->memo_keys[at].at];
+            for (uint32_t at = this->memo_head[pos]; at != NO_RULE; at = this->memo_slots[at].next) {
+                if (this->memo_slots[at].rule != rule) continue;
+                return &this->memo_values[this->memo_slots[at].at];
+            }
+            return nullptr;
         }
 
         /** What a rule read at a place, which is read once and kept for the rules which read
-            it again there. A slot is moved where the table grows, so what is read of a place
-            is looked up again after a rule is read: it may have read the places which grew it. */
+            it again there. The place of a rule is read again after the rule is read, since
+            what it read may have made the slots of the text grow. */
         Memo& memo_at(const uint32_t rule, const uint32_t pos) {
             Memo* found = this->memo_find(rule, pos);
             if (found != nullptr) return *found;
 
-            // a table which is more than three quarters full is looked up slowly, so it is
-            // made larger
-            if ((this->memo_used + 1) * 4 > this->memo_keys.size() * 3) {
-                this->memo_grow();
-                return this->memo_at(rule, pos);
-            }
-
-            const size_t at = this->memo_slot(rule, pos);
-            this->memo_keys[at] = { .rule = rule, .pos = pos, .at = (uint32_t) this->memo_values.size() };
-            this->memo_used++;
+            this->memo_slots.push_back({
+                .rule = rule,
+                .at = (uint32_t) this->memo_values.size(),
+                .next = this->memo_head[pos]
+            });
+            this->memo_head[pos] = (uint32_t) (this->memo_slots.size() - 1);
             return this->memo_values.emplace_back();
         }
 
-        /** Holds the places a parse read in a table of twice the slots, which are slots alone:
-            what a place read is kept where it was kept, and is not moved. */
-        void memo_grow() {
-            std::vector<MemoKey> keys = std::move(this->memo_keys);
+        // The nodes of a reading
 
-            this->memo_reset(keys.size() * 2);
-            for (const MemoKey& one : keys) {
-                if (one.rule == NO_RULE) continue;
-                this->memo_keys[this->memo_slot(one.rule, one.pos)] = one;
-                this->memo_used++;
+        /** How many nodes the level being read holds, which is where a reading of it starts. */
+        uint32_t level_size() const { return this->store->level_size(); }
+
+        /** Reads a node into the level being read, which is where the nodes of the terms a
+            rule reads are read. */
+        void push(CST::Node&& node) {
+            *this->store->level_room(1) = std::move(node);
+        }
+
+        /** Reads the level where a reading of it started: the nodes of the reading are the
+            nodes of the node which holds them, and are no nodes of the level. */
+        void level_rewind_to(const Reading& reading) {
+            if (reading.nodes_held == nullptr) this->store->level_rewind(reading.nodes_at);
+        }
+
+        /** The nodes a reading read, which are the nodes the level of it read since it
+            started: a range of them which is no range of a block of the level, or which a
+            text being written keeps as it is read, is kept in the store of the tree. */
+        void read_nodes(Reading& out, const uint32_t from) {
+            out.nodes_at = from;
+            out.nodes_count = this->store->level_size() - from;
+            out.nodes_held = nullptr;
+            if (out.nodes_count > 0 && !this->store->level_same(from, out.nodes_count)) {
+                this->hold_nodes(out, nullptr);
             }
+        }
+
+        /** Keeps the nodes a reading read in the store of the tree, so they are the nodes of
+            it where the level they were read at is read into again. The level is not rewound:
+            a reading is a range of the rule which reads it, and it is that rule which reads
+            the level into the tree. */
+        void hold_nodes(Reading& out, const Reading* extra) {
+            const uint32_t level_count = out.nodes_held == nullptr ? out.nodes_count : 0;
+            const uint32_t extra_count = extra == nullptr ? 0 : extra->nodes_count;
+            const uint32_t count = level_count + extra_count;
+            if (count == 0) {
+                out.nodes_held = nullptr;
+                out.nodes_at = 0;
+                out.nodes_count = 0;
+                return;
+            }
+
+            CST::Node* at = this->store->nodes(count);
+            for (uint32_t one = 0; one < level_count; one++) {
+                at[one] = this->store->level_node(out.nodes_at + one);
+            }
+            for (uint32_t one = 0; one < extra_count; one++) {
+                at[level_count + one] = this->node_of(*extra, one);
+            }
+            out.nodes_held = at;
+            out.nodes_at = 0;
+            out.nodes_count = count;
+        }
+
+        /** A node of a reading, which is where the level of the reading put it, or where the
+            reading holds it in the store of the tree. */
+        const CST::Node& node_of(const Reading& reading, const uint32_t at) const {
+            if (reading.nodes_held != nullptr) return reading.nodes_held[at];
+            return *this->store->level_at(reading.nodes_at + at);
+        }
+
+        /** The nodes a reading read as the nodes of a node of the tree, which are kept in the
+            store of the tree where they are a range of the level of the reading. */
+        CST::Kids keep_reading(const Reading& reading) {
+            if (reading.nodes_count == 0) return {};
+            if (reading.nodes_held != nullptr) return { reading.nodes_held, reading.nodes_count };
+            CST::Node* at = this->store->nodes(reading.nodes_count);
+            for (uint32_t one = 0; one < reading.nodes_count; one++) {
+                at[one] = this->store->level_node(reading.nodes_at + one);
+            }
+            return { at, reading.nodes_count };
+        }
+
+        /** The nodes the level read since `from` as the nodes of a node of the tree, which are
+            read into the store of the tree where the rule which read them ends. */
+        CST::Kids keep_level(const uint32_t from) {
+            const uint32_t count = this->store->level_size() - from;
+            if (count == 0) return {};
+            CST::Node* at = this->store->nodes(count);
+            for (uint32_t one = 0; one < count; one++) at[one] = this->store->level_node(from + one);
+            return { at, count };
+        }
+
+        // The errors of a reading
+
+        /** The errors of a reading with one more error in it, which says an error once for
+            each place it is at: a term which reads nothing is what the terms after it fail
+            on, and the first of them is the error a reader is told. */
+        CST::Errors with_error(const CST::Errors& list, const err::CST::Error& error) {
+            for (const auto& one : list) {
+                if (one.start != err::NOPOS && one.start == error.start) return list;
+                if (one.start == err::NOPOS && error.start == err::NOPOS && one.code == error.code && one.refs == error.refs) return list;
+            }
+            err::CST::Error* at = this->store->errors(list.count + 1);
+            for (uint32_t one = 0; one < list.count; one++) at[one] = list.at[one];
+            at[list.count] = error;
+            this->errors_read++;
+            return { at, (uint32_t) (list.count + 1) };
+        }
+
+        /** The errors of two readings, which are the ones of both of them, once each. */
+        CST::Errors with_errors(const CST::Errors& list, const CST::Errors& other) {
+            if (other.empty()) return list;
+            if (list.empty()) return other;
+            CST::Errors out = list;
+            for (const auto& error : other) out = this->with_error(out, error);
+            return out;
+        }
+
+        /** The errors of a text being written, which are the ones a reader is told of it. */
+        CST::Errors kept_errors(const std::vector<err::CST::Error>& list) {
+            if (list.empty()) return {};
+            this->errors_read += (uint32_t) list.size();
+            err::CST::Error* at = this->store->errors((uint32_t) list.size());
+            for (size_t one = 0; one < list.size(); one++) at[one] = list[one];
+            return { at, (uint32_t) list.size() };
         }
 
         // Grammar
@@ -568,12 +813,30 @@ namespace langmaker::syntax {
 
             for (size_t at = from; at <= to; at++) {
                 if (at < to && this->term(at).kind != Term::CHOICE) continue;
+                const uint32_t mark = this->level_size();
                 Reading match = match_sequence(start, at, pos, base);
                 if (match.ok) return match;
-                if (!any || match.len > best.len) {
-                    best = std::move(match);
+                // the nodes the alternative read are the nodes of the reading where the text
+                // is being written, and are no node of it where the text is read: a text
+                // which is read builds its tree out of the nodes of the rules which read it
+                const bool keep = this->recovering && (!any || match.len > best.len);
+                if (keep && match.nodes_held == nullptr && this->level_size() > mark) {
+                    match.nodes_at = mark;
+                    match.nodes_count = this->level_size() - mark;
+                    this->hold_nodes(match, nullptr);
+                }
+                if (keep) {
+                    best = match;
                     any = true;
                 }
+                else if (!any || match.len > best.len) {
+                    match.nodes_at = 0;
+                    match.nodes_count = 0;
+                    match.nodes_held = nullptr;
+                    best = match;
+                    any = true;
+                }
+                this->store->level_rewind(mark);
                 start = at + 1;
             }
 
@@ -587,7 +850,9 @@ namespace langmaker::syntax {
             out.ok = true;
             size_t at = pos;
             size_t index = from - base;
-            std::vector<CST::Node> nodes = {};
+            // the nodes of the terms a sequence reads are the nodes the level of it reads, in
+            // the order they are read, so a sequence is the range of the level it started at
+            const uint32_t nodes = this->level_size();
 
             for (size_t i = from; i < to; i++) {
                 Reading one = match_term(i, index, at);
@@ -597,33 +862,45 @@ namespace langmaker::syntax {
                 at += one.len;
                 index += one.terms;
                 out.len += one.len;
-                this->add_nodes(nodes, std::move(one.nodes));
             }
 
-            out.nodes = std::move(nodes);
+            this->read_nodes(out, nodes);
             return out;
         }
 
         /** The reading of a sequence of terms which stops at one of them, which read nothing
             where the text is: what the terms before it read is what the sequence read, and the
             term is what the grammar wanted there, where the text is one being written. */
-        Reading stop(Reading& out, std::vector<CST::Node>& nodes, const size_t it, const size_t pos, const size_t at, Reading& one) {
+        Reading stop(Reading& out, const uint32_t from, const size_t it, const size_t pos, const size_t at, Reading& one) {
             if (__SYNTAX_NEEDED(this->term(at).modifier)) this->want(it, at);
             out.ok = false;
-            out.errors = std::move(one.errors);
+            out.errors = this->with_errors(out.errors, one.errors);
             out.len = (uint32_t) (it - pos) + one.len;
-            this->add_nodes(nodes, std::move(one.nodes));
-            out.nodes = std::move(nodes);
+            // the nodes the terms before it read are the nodes of the reading where the text
+            // is being written, and are no node of it where the text is read: what a text
+            // which is not read read of the terms before the one it stopped at is no tree
+            if (this->recovering) {
+                out.nodes_at = from;
+                out.nodes_count = this->level_size() - from;
+                out.nodes_held = nullptr;
+                if (one.nodes_held != nullptr) this->hold_nodes(out, &one);
+            }
+            else {
+                this->store->level_rewind(from);
+                out.nodes_at = 0;
+                out.nodes_count = 0;
+                out.nodes_held = nullptr;
+            }
             return out;
         }
 
         /** The reading of a sequence of terms which stops at one of them, which is a term of
             one kind: what a text being written could not read is said of it, and a text which
             is read is not told what it does not hold. */
-        Reading stopped(Reading& out, std::vector<CST::Node>& nodes, const size_t it, const size_t pos, const size_t at) {
+        Reading stopped(Reading& out, const uint32_t from, const size_t it, const size_t pos, const size_t at) {
             Reading one;
-            if (recovering) one.errors.push_back(unexpected(it, describe(this->term(at))));
-            return this->stop(out, nodes, it, pos, at, one);
+            if (recovering) one.errors = this->with_error({}, unexpected(it, describe(this->term(at))));
+            return this->stop(out, from, it, pos, at, one);
         }
 
         /** One read of a term of a grammar, which is what a term of a kind is read by: a term
@@ -648,42 +925,32 @@ namespace langmaker::syntax {
             failed.terms = one.terms;
             if (!recovering) return failed;
 
-            std::vector<CST::Node> nodes = std::move(one.nodes);
-            std::vector<err::CST::Error> errors = std::move(one.errors);
-            this->keep_partial(name, index, pos, one.len, nodes, errors);
-            failed.errors = std::move(errors);
-            failed.nodes = std::move(nodes);
+            // what the rule read before it stopped is kept as the node of that rule, which is
+            // read where the rule read it: a text being written is a tree which is read as it
+            // is written, and a rule of it which did not end is a node with a hole in it
+            this->keep_partial(name, index, pos, one.len, one);
+            failed.errors = one.errors;
             return failed;
         }
 
         /** The node a rule read at a place, which holds what the rule read of the text as it
             is: a rule the code of which reads it where a term names it is no place of a
             parse, so the node of it is made here. */
-        static CST::Node rule_node(const char* name, const size_t index, const size_t pos, Reading& one) {
+        void rule_node(const char* name, const size_t index, const size_t pos, Reading& one) {
+            // the nodes the rule read are the nodes below the node of it, and are no nodes of
+            // the level where it read them
+            CST::Kids kids = this->keep_reading(one);
+            if (one.nodes_held == nullptr) this->store->level_rewind(one.nodes_at);
             CST::Node out = __SYNTAX_RULE_NODE(name, index, pos, pos + one.len);
-            out.children.set(std::move(one.nodes));
-            out.errors = std::move(one.errors);
-            return out;
+            out.children = kids;
+            out.errors = one.errors;
+            this->push(std::move(out));
         }
 
         /** Whether a set of characters of a grammar holds a byte, which the code a grammar is
             written as holds as the bits of it: a byte is held where its bit is set. */
         static bool held(const uint8_t* mask, const uint8_t ch) {
             return (mask[ch >> 3] & (uint8_t) (1u << (ch & 7))) != 0;
-        }
-
-        /** Reads the nodes of a rule read at a place into a list of them: a node of the tree
-            is held as it is, and the list of the reading holds it as it is read. */
-        static void add_nodes(std::vector<CST::Node>& out, const CST::Kids& nodes) {
-            if (nodes.held == nullptr) return;
-            out.insert(out.end(), nodes.held->begin(), nodes.held->end());
-        }
-
-        /** Reads the nodes of a reading into the list of the reading which read it, which are
-            no list of a tree: they are handed on as they are, and not copied. */
-        static void add_nodes(std::vector<CST::Node>& out, std::vector<CST::Node>&& nodes) {
-            if (nodes.empty()) return;
-            out.insert(out.end(), std::make_move_iterator(nodes.begin()), std::make_move_iterator(nodes.end()));
         }
 
         Reading match_term(const size_t at, const size_t index, const size_t pos) {
@@ -701,7 +968,7 @@ namespace langmaker::syntax {
             out.ok = true;
             size_t it = pos;
             unsigned count = 0;
-            std::vector<CST::Node> nodes = {};
+            const uint32_t nodes = this->level_size();
 
             /** The reading that did not match: why it did not is the error of the term. */
             Reading failed;
@@ -709,12 +976,11 @@ namespace langmaker::syntax {
             while (true) {
                 Reading one = match_once(this->term(at), index, it);
                 if (!one.ok) {
-                    failed = std::move(one);
+                    failed = one;
                     break;
                 }
                 out.terms = one.terms;
                 out.len += one.len;
-                this->add_nodes(nodes, std::move(one.nodes));
                 it += one.len;
                 count++;
                 // a term that read nothing ends a repetition: it would read nothing again
@@ -725,7 +991,7 @@ namespace langmaker::syntax {
             // wanted where it stopped: one which is not required reads nothing, and says so
             // to no one
             if (__SYNTAX_NEEDED(this->term(at).modifier) && count == 0) return failed;
-            out.nodes = std::move(nodes);
+            this->read_nodes(out, nodes);
             return out;
         }
 
@@ -751,21 +1017,23 @@ namespace langmaker::syntax {
                 // so to no one
                 if (__SYNTAX_NEEDED(term.modifier)) {
                     out.ok = false;
-                    if (recovering) out.errors.push_back(unexpected(pos, describe(term)));
+                    if (recovering) out.errors = this->with_error({}, unexpected(pos, describe(term)));
                 }
                 return out;
             }
 
             out.len = it - pos;
-            out.nodes = { __SYNTAX_TEXT_NODE(index, pos, it) };
+            const uint32_t nodes = this->level_size();
+            this->push(__SYNTAX_TEXT_NODE(index, pos, it));
+            this->read_nodes(out, nodes);
             return out;
         }
 
         Reading match_once(const Term& term, const size_t index, const size_t pos) {
             size_t it = pos;
             size_t terms = 1;
-            std::vector<CST::Node> nodes;
-            std::vector<err::CST::Error> errors;
+            const uint32_t nodes = this->level_size();
+            CST::Errors errors = {};
             bool matched = true;
 
             switch (term.kind) {
@@ -774,27 +1042,35 @@ namespace langmaker::syntax {
                     if (!matched) {
                         // what a text being written could not read is said of it, and what a
                         // text which is read could not read is no error of it
-                        if (recovering) errors.push_back(unexpected(pos, describe(term)));
+                        if (recovering) errors = this->with_error(errors, unexpected(pos, describe(term)));
                         break;
                     }
-                    nodes.push_back(__SYNTAX_TEXT_NODE(index, it, it + __SYNTAX_SIZE(term.text)));
+                    this->push(__SYNTAX_TEXT_NODE(index, it, it + __SYNTAX_SIZE(term.text)));
                     it += __SYNTAX_SIZE(term.text);
                     break;
                 }
                 case Term::CHARMAP: {
                     matched = __SYNTAX_CHARMAP(term.ranges, term.range_count);
                     if (!matched) {
-                        if (recovering) errors.push_back(unexpected(pos, describe(term)));
+                        if (recovering) errors = this->with_error(errors, unexpected(pos, describe(term)));
                         break;
                     }
-                    nodes.push_back(__SYNTAX_TEXT_NODE(index, it, it + 1));
+                    this->push(__SYNTAX_TEXT_NODE(index, it, it + 1));
                     it++;
                     break;
                 }
                 case Term::RULE: {
                     const uint32_t named = this->rule_of(term.text);
                     if (named == NO_RULE) {
-                        if (recovering) errors.push_back(unexpected(pos, describe(term)));
+                        if (recovering) errors = this->with_error(errors, unexpected(pos, describe(term)));
+                        break;
+                    }
+                    // a rule which reads no byte of the text where it is read reads nothing
+                    // there, and is no node of the tree: what it reads first is no byte of
+                    // the text, so it is no place of a parse
+                    if (!recovering && this->reads_nothing_at(named, pos)) {
+                        matched = false;
+                        if (__SYNTAX_NEEDED(term.modifier)) want(pos, (size_t) (&term - this->grammar.terms));
                         break;
                     }
                     Match read = this->match_at(named, pos);
@@ -804,22 +1080,22 @@ namespace langmaker::syntax {
                         // tree of a text which is not read holds the parts of it which are
                         it += read.len;
                         if (!recovering) break;
-                        errors = std::move(read.errors);
-                        this->add_nodes(nodes, std::move(read.nodes));
+                        errors = this->with_errors(errors, read.errors);
                         // a text which is recovered keeps the parts of it a rule read as
                         // the node of that rule, so a rule is a node of the tree of a
                         // document which is being written, and not a hole in it: what a
                         // reader marks is the text the rule did not read
-                        this->keep_partial(term.text, index, pos, it - pos, nodes, errors);
+                        this->keep_partial(term.text, index, pos, it - pos, read.nodes, read.errors);
                         // a text which stops being read stops at a term the grammar needs:
                         // the rule of it is what a reader is told the text is not
                         if (__SYNTAX_NEEDED(term.modifier)) want(pos, (size_t) (&term - this->grammar.terms));
                         break;
                     }
-                    nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
-                    nodes.back().children = read.nodes;
+                    CST::Node made = __SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len);
+                    made.children = read.nodes;
                     // the rule says why what it read is not what it should be
-                    nodes.back().errors = std::move(read.errors);
+                    made.errors = read.errors;
+                    this->push(std::move(made));
                     it += read.len;
                     break;
                 }
@@ -827,14 +1103,16 @@ namespace langmaker::syntax {
                     Reading read = match_alternatives(term.from, term.to, pos, term.from);
                     matched = read.ok;
                     if (!matched) {
-                        errors = std::move(read.errors);
-                        this->add_nodes(nodes, std::move(read.nodes));
+                        errors = this->with_errors(errors, read.errors);
                         it += read.len;
                         break;
                     }
-                    nodes.push_back(__SYNTAX_GROUP_NODE(index, pos, pos + read.len));
-                    nodes.back().children.set(std::move(read.nodes));
-                    nodes.back().errors = std::move(read.errors);
+                    CST::Kids kids = this->keep_reading(read);
+                    this->level_rewind_to(read);
+                    CST::Node made = __SYNTAX_GROUP_NODE(index, pos, pos + read.len);
+                    made.children = kids;
+                    made.errors = read.errors;
+                    this->push(std::move(made));
                     it += read.len;
                     break;
                 }
@@ -843,22 +1121,25 @@ namespace langmaker::syntax {
                     Reading read = expand(term.text, term.from, term.to, pos);
                     matched = read.ok;
                     if (!matched) {
-                        errors = std::move(read.errors);
+                        errors = this->with_errors(errors, read.errors);
                         break;
                     }
                     terms = read.terms;
                     // the node of the macro stays where the expansion is written, as the
                     // node of a rule stays where the rule is named
-                    nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
-                    nodes.back().children.set(std::move(read.nodes));
-                    nodes.back().errors = std::move(read.errors);
+                    CST::Kids kids = this->keep_reading(read);
+                    this->level_rewind_to(read);
+                    CST::Node made = __SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len);
+                    made.children = kids;
+                    made.errors = read.errors;
+                    this->push(std::move(made));
                     it += read.len;
                     break;
                 }
                 case Term::END: {
                     // the end of the text reads nothing, and it is where the text ends
                     matched = it >= len;
-                    if (!matched && recovering) errors.push_back(unexpected(pos, describe(term)));
+                    if (!matched && recovering) errors = this->with_error(errors, unexpected(pos, describe(term)));
                     break;
                 }
                 case Term::STACK: {
@@ -867,15 +1148,18 @@ namespace langmaker::syntax {
                     Reading read = this->stacked_term(term, pos);
                     matched = read.ok;
                     if (!matched) {
-                        errors = std::move(read.errors);
+                        errors = this->with_errors(errors, read.errors);
                         break;
                     }
                     terms = read.terms;
                     // the node of the stack stays where the stack is read, as the node of a
                     // rule stays where the rule is named
-                    nodes.push_back(__SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len));
-                    nodes.back().children.set(std::move(read.nodes));
-                    nodes.back().errors = std::move(read.errors);
+                    CST::Kids kids = this->keep_reading(read);
+                    this->level_rewind_to(read);
+                    CST::Node made = __SYNTAX_RULE_NODE(term.text, index, pos, pos + read.len);
+                    made.children = kids;
+                    made.errors = read.errors;
+                    this->push(std::move(made));
                     it += read.len;
                     break;
                 }
@@ -884,12 +1168,15 @@ namespace langmaker::syntax {
                     Reading read = match_alternatives(term.from, term.to, pos, term.from);
                     matched = read.ok;
                     if (!matched) {
-                        errors = std::move(read.errors);
+                        errors = this->with_errors(errors, read.errors);
                         break;
                     }
-                    nodes.push_back(__SYNTAX_GROUP_NODE(index, pos, pos + read.len));
-                    nodes.back().children.set(std::move(read.nodes));
-                    nodes.back().errors = std::move(read.errors);
+                    CST::Kids kids = this->keep_reading(read);
+                    this->level_rewind_to(read);
+                    CST::Node made = __SYNTAX_GROUP_NODE(index, pos, pos + read.len);
+                    made.children = kids;
+                    made.errors = read.errors;
+                    this->push(std::move(made));
                     it += read.len;
                     break;
                 }
@@ -902,10 +1189,21 @@ namespace langmaker::syntax {
 
             __SYNTAX_PREDICATE(term.predicate)
 
+            Reading out;
+            out.ok = matched;
+            out.len = (uint32_t) (it - pos);
+            out.terms = (uint16_t) terms;
+            out.errors = errors;
+            out.nodes_at = nodes;
+            out.nodes_count = this->level_size() - nodes;
+            out.nodes_held = nullptr;
+            // a term which read nothing keeps the nodes of the text it read where the text is
+            // being written, and is no node of the tree where the text is read
             if (!matched) {
-                return { .ok = false, .len = (uint32_t) (it - pos), .terms = (uint16_t) terms, .errors = std::move(errors), .nodes = std::move(nodes) };
+                if (recovering) this->hold_nodes(out, nullptr);
+                this->store->level_rewind(nodes);
             }
-            return { .ok = true, .len = (uint32_t) (it - pos), .terms = (uint16_t) terms, .errors = std::move(errors), .nodes = std::move(nodes) };
+            return out;
         }
 
         /**
@@ -918,19 +1216,27 @@ namespace langmaker::syntax {
             itself is the node a reader of the tree draws the parts of it with, and the error
             which says what it wanted is where the parts stop.
         */
-        void keep_partial(const char* name, const size_t index, const size_t pos, const size_t length, std::vector<CST::Node>& nodes, const std::vector<err::CST::Error>& errors) {
+        void keep_partial(const char* name, const size_t index, const size_t pos, const size_t length, const CST::Kids& nodes, const CST::Errors& errors) {
             // what a rule read of itself out of recovery is the node of a rule which did not
             // end, and a text which is not being recovered is a text whose tree is not drawn
-            if (!recovering || nodes.empty() || length == 0) return;
+            if (!recovering || nodes.count == 0 || length == 0) return;
 
             CST::Node one = __SYNTAX_RULE_NODE(name, index, pos, pos + length);
-            one.children.set(std::move(nodes));
+            one.children = nodes;
             // the error of the rule is said where the rule stopped, and it is said once: the
             // errors of the match it read are the ones the caller keeps as well
             one.errors = errors;
 
-            nodes.clear();
-            nodes.push_back(std::move(one));
+            this->push(std::move(one));
+        }
+
+        /** Keeps the nodes a reading read before the rule it read stopped as the node of that
+            rule, which is read where the rule read them. */
+        void keep_partial(const char* name, const size_t index, const size_t pos, const size_t length, const Reading& one) {
+            if (!recovering || one.nodes_count == 0 || length == 0) return;
+            const CST::Kids nodes = this->keep_reading(one);
+            this->level_rewind_to(one);
+            this->keep_partial(name, index, pos, length, nodes, one.errors);
         }
 
         // Stacks
@@ -1039,7 +1345,7 @@ namespace langmaker::syntax {
 
             size_t it = pos;
             size_t terms = 0;
-            std::vector<CST::Node> nodes = {};
+            const uint32_t nodes = this->level_size();
 
             for (int side = 0; side < 2; side++) {
                 // the terms of the grow, then the value, or the value and then the terms
@@ -1048,20 +1354,18 @@ namespace langmaker::syntax {
                     Reading read = this->match_sequence(from, to, it, base);
                     if (!read.ok) return Reading{};
                     terms += read.terms;
-                    this->add_nodes(nodes, std::move(read.nodes));
                     it += read.len;
                     continue;
                 }
                 Reading read = this->as_literal(before, it);
                 if (!read.ok) return Reading{};
-                this->add_nodes(nodes, std::move(read.nodes));
                 it += read.len;
                 terms++;
             }
 
             out.len = it - pos;
             out.terms = terms;
-            out.nodes = std::move(nodes);
+            this->read_nodes(out, nodes);
             return out;
         }
 
@@ -1073,7 +1377,9 @@ namespace langmaker::syntax {
             if (this->input.compare(pos, size, this->input, text.from, size) != 0) return out;
             out.ok = true;
             out.len = size;
-            out.nodes = { __SYNTAX_TEXT_NODE(0, pos, pos + size) };
+            const uint32_t nodes = this->level_size();
+            this->push(__SYNTAX_TEXT_NODE(0, pos, pos + size));
+            this->read_nodes(out, nodes);
             return out;
         }
 
@@ -1259,7 +1565,7 @@ namespace langmaker::syntax {
                     .kind = MacroStep::TEXT,
                     .node_kind = node.kind,
                     .term = node.term,
-                    .rule = node.rule,
+                    .rule = node.rule.c_str(),
                     .text = input.substr(node.start, node.end - node.start)
                 });
             }
@@ -1300,7 +1606,9 @@ namespace langmaker::syntax {
             out.len = read.len;
             out.terms = read.terms;
             out.errors = read.errors;
-            out.nodes = std::vector<CST::Node>(read.nodes.begin(), read.nodes.end());
+            const uint32_t nodes = this->level_size();
+            for (const auto& node : read.nodes) this->push(CST::Node(node));
+            this->read_nodes(out, nodes);
             return out;
         }
 
@@ -1313,7 +1621,7 @@ namespace langmaker::syntax {
             // an expansion stands for the terms the macro it read was written with
             out.terms = macro.size();
 
-            std::vector<CST::Node> nodes = {};
+            const uint32_t nodes = this->level_size();
 
             for (const auto& step : macro) {
                 if (step.kind == MacroStep::PARAMETER) {
@@ -1324,9 +1632,9 @@ namespace langmaker::syntax {
                     // and the nodes of them are the nodes of the expansion: a node read by a
                     // rule is held by the tree it is read in, so the ones an expansion reads
                     // again are its own, and not the ones the tree of the text holds
-                    for (const auto& node : read.nodes) {
-                        nodes.push_back(node);
-                        nodes.back().term = step.term;
+                    for (uint32_t one = 0; one < read.nodes_count; one++) {
+                        this->push(CST::Node(this->node_of(read, one)));
+                        this->store->level_node(this->level_size() - 1).term = step.term;
                     }
                     at += read.len;
                     arg++;
@@ -1334,14 +1642,14 @@ namespace langmaker::syntax {
                 }
                 const size_t size = step.text.size();
                 if (at + size > len || input.compare(at, size, step.text) != 0) return Reading{};
-                nodes.push_back(__SYNTAX_STEP_NODE(step, at, at + size));
+                this->push(__SYNTAX_STEP_NODE(step, at, at + size));
                 at += size;
             }
 
             // an expansion passes one argument per parameter of the macro
             if (arg != to) return Reading{};
             out.len = at - pos;
-            out.nodes = std::move(nodes);
+            this->read_nodes(out, nodes);
             return out;
         }
 
@@ -1478,10 +1786,10 @@ namespace langmaker::syntax {
         // the nodes of a tree are held as they are read, so the flag a node of it says of the
         // errors below it is set on the node itself, and read again where the tree is read
         static void mark_children_errors(CST::Node& node) {
-            if (node.children.held != nullptr) {
-                for (auto& child : node.children.list()) mark_children_errors(child);
+            for (const CST::Node& child : node.children) {
+                mark_children_errors(const_cast<CST::Node&>(child));
             }
-            for (const auto& child : node.children) {
+            for (const CST::Node& child : node.children) {
                 if (child.errors.size() > 0 || child.child_has_error) node.child_has_error = true;
             }
         }
@@ -1491,6 +1799,10 @@ namespace langmaker::syntax {
         const bool ok;
         const CST::Node* cst = nullptr;
         const std::vector<err::CST::Error> errors;
+        /* Where the nodes of the tree of the document are, which the parse of it read it
+           into: a node of the tree holds the nodes below it as a range of it, so the tree of
+           a document is freed where its parse is. */
+        std::shared_ptr<CST::Store> store = {};
     };
 
     inline const res_t parse(const Grammar& grammar, std::string input, Context context = {}) {
@@ -1509,21 +1821,25 @@ namespace langmaker::syntax {
         Match match = whole ? reader.take("grammar", 0) : reader.recover();
 
         // the text the start rule read, and the nodes of the terms it read it with
-        CST::Node* cst = new CST::Node(__SYNTAX_NODE(GRAMMAR, "grammar", 0, 0, match.len));
+        CST::Node* cst = reader.store->nodes(1);
+        *cst = __SYNTAX_NODE(GRAMMAR, "grammar", 0, 0, match.len);
         cst->children = match.nodes;
 
         // the errors of the start rule itself, and where recovery found nothing to say of
         // the text: a text is not of a language because recovery read the whole of it
-        cst->errors = std::move(match.errors);
-        Parser::mark_children_errors(*cst);
-        CST::link_parents(*cst);
+        cst->errors = match.errors;
+        CST::link_parents(cst);
 
         // a place in the document holds one error: the terms around it are what follows
-        // from it, and a reader is told it once
+        // from it, and a reader is told it once. A text the grammar read reads no error, so
+        // the nodes of it are no walk of the tree to find the ones they hold
         std::vector<err::CST::Error> collected = {};
         std::vector<err::CST::Error> errors = {};
-        cst->collect_errors(collected);
-        for (const auto& error : collected) Parser::add_error(errors, error);
+        if (reader.errors_read > 0) {
+            Parser::mark_children_errors(*cst);
+            cst->collect_errors(collected);
+            for (const auto& error : collected) Parser::add_error(errors, error);
+        }
 
         // what the grammar wanted where it stopped is the error of a text the recovery of it
         // says nothing more about
@@ -1532,7 +1848,8 @@ namespace langmaker::syntax {
         return {
             .ok = errors.empty(),
             .cst = cst,
-            .errors = std::move(errors)
+            .errors = std::move(errors),
+            .store = reader.store
         };
     }
 }

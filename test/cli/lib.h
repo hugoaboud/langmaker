@@ -229,13 +229,11 @@ int main(int argc, char* argv[]) {
     const syntax::res_t read = zoo::parse(text);
     if (!read.ok || read.cst == nullptr) {
         // what could be read of a document is the caller's to free, as the document was
-        delete read.cst;
         std::cout << "invalid" << std::endl;
         return 1;
     }
 
     const zoo::Zoo* ast = zoo::build(*read.cst, text);
-    delete read.cst;
 
     std::cout << "animals " << ast->animals.size() << std::endl;
     for (const auto* one : ast->animals) std::cout << one->type.text(text) << std::endl;

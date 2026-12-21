@@ -72,8 +72,8 @@ namespace lang_parity_test {
                 std::cout << "    - against: " << other.substr(at > 40 ? at - 40 : 0, 120) << std::endl;
             });
 
-            delete codes.cst;
-            delete terms.cst;
+            
+            
         })
     }
 }

@@ -52,13 +52,11 @@ int main(int argc, char* argv[]) {
 
     const syntax::res_t read = zoo::parse(text);
     if (!read.ok || read.cst == nullptr) {
-        delete read.cst;
         std::cout << "invalid" << std::endl;
         return 1;
     }
 
     const zoo::Zoo* ast = zoo::build(*read.cst, text);
-    delete read.cst;
 
     // the type of an animal is a ruleset, which a variant of the rules of it holds: the
     // case a node is one of is what the variant says at run time
@@ -116,8 +114,6 @@ int main() {
     std::cout << "sums " << sums.size() << std::endl;
     for (const auto* one : sums) std::cout << "sum " << one->start << " " << one->end << std::endl;
 
-    delete codes.cst;
-    delete terms.cst;
     return 0;
 }
 )SUM";
@@ -215,25 +211,22 @@ int main(int argc, char** argv) {
     const std::string input = argv[3];
 
     const syntax::res_t peg_read = peg::parse(peg_text);
-    if (!peg_read.ok || peg_read.cst == nullptr) { delete peg_read.cst; return 1; }
+    if (!peg_read.ok || peg_read.cst == nullptr) { return 1; }
     const peg::Grammar* peg_ast = peg::build(*peg_read.cst, peg_text);
-    delete peg_read.cst;
     syntax::Compiled syntax_compiled = syntax::compile(*peg_ast, peg_text);
     delete peg_ast;
     if (!syntax_compiled.ok) return 1;
 
     const syntax::res_t gsf_read = gsf::parse(gsf_text);
-    if (!gsf_read.ok || gsf_read.cst == nullptr) { delete gsf_read.cst; return 1; }
+    if (!gsf_read.ok || gsf_read.cst == nullptr) { return 1; }
     const gsf::Grammar* gsf_ast = gsf::build(*gsf_read.cst, gsf_text);
-    delete gsf_read.cst;
     semantics::Compiled semantics_compiled(*gsf_ast, gsf_text);
     delete gsf_ast;
     const semantics::Grammar& semantics_grammar = semantics_compiled;
 
     const syntax::res_t read = syntax::parse(syntax_compiled, input);
-    if (!read.ok || read.cst == nullptr) { delete read.cst; return 1; }
+    if (!read.ok || read.cst == nullptr) { return 1; }
     const semantics::res_t built = semantics::parse(semantics_grammar, *read.cst, input);
-    delete read.cst;
     if (built.ast == nullptr) return 1;
 
     std::vector<const char*> kinds = {};
@@ -253,9 +246,8 @@ int main(int argc, char** argv) {
 int main(int argc, char** argv) {
     const std::string input = argc > 1 ? argv[1] : "";
     const syntax::res_t read = lang::parse(input);
-    if (!read.ok || read.cst == nullptr) { delete read.cst; return 1; }
+    if (!read.ok || read.cst == nullptr) { return 1; }
     const auto* ast = lang::build(*read.cst, input);
-    delete read.cst;
     std::cout << ast->to_json(input) << std::endl;
     delete ast;
     return 0;

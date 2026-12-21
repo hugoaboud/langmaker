@@ -418,12 +418,12 @@ namespace langmaker::syntax {
                 body << "        out.ok = true;\n";
                 body << "        size_t it = pos;\n";
                 body << "        size_t index = " << (from - base) << ";\n";
-                body << "        std::vector<CST::Node> nodes = {};\n";
+                body << "        const uint32_t nodes = p.level_size();\n";
 
                 for (uint32_t at = from; at < to; at++) this->write_term(at);
 
                 body << "\n        out.len = (uint32_t) (it - pos);\n";
-                body << "        out.nodes = std::move(nodes);\n";
+                body << "        p.read_nodes(out, nodes);\n";
                 body << "        (void) index;\n";
                 body << "        return out;\n";
                 body << "    }\n\n";
@@ -467,14 +467,14 @@ namespace langmaker::syntax {
 
                 if (!needed) {
                     body << "        if (" << test << ") {\n";
-                    body << "            nodes.push_back(p.text_node(index, it, it + " << size << "));\n";
+                    body << "            p.push(p.text_node(index, it, it + " << size << "));\n";
                     body << "            it += " << size << ";\n";
                     body << "        }\n";
                     body << "        index += 1;\n";
                     return;
                 }
                 body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
-                body << "        nodes.push_back(p.text_node(index, it, it + " << size << "));\n";
+                body << "        p.push(p.text_node(index, it, it + " << size << "));\n";
                 body << "        it += " << size << ";\n";
                 body << "        index += 1;\n";
             }
@@ -487,14 +487,14 @@ namespace langmaker::syntax {
 
                 if (!needed) {
                     body << "        if (" << test << ") {\n";
-                    body << "            nodes.push_back(p.text_node(index, it, it + 1));\n";
+                    body << "            p.push(p.text_node(index, it, it + 1));\n";
                     body << "            it++;\n";
                     body << "        }\n";
                     body << "        index += 1;\n";
                     return;
                 }
                 body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
-                body << "        nodes.push_back(p.text_node(index, it, it + 1));\n";
+                body << "        p.push(p.text_node(index, it, it + 1));\n";
                 body << "        it++;\n";
                 body << "        index += 1;\n";
             }
@@ -520,7 +520,7 @@ namespace langmaker::syntax {
                 body << "            if (it == start) {\n";
                 if (needed) body << "                return p.stopped(out, nodes, it, pos, " << at << ");\n";
                 body << "            }\n";
-                body << "            else nodes.push_back(p.text_node(index, start, it));\n";
+                body << "            else p.push(p.text_node(index, start, it));\n";
                 body << "        }\n";
                 body << "        index += 1;\n";
             }
@@ -539,14 +539,14 @@ namespace langmaker::syntax {
                 // the code of which reads it keeps what it read as the node of the rule, and
                 // says so of the rule where the text being written is
                 std::string read = "p.step(" + std::to_string(at) + ", index, it)";
-                std::string keep = "syntax::Parser::add_nodes(nodes, std::move(one.nodes));";
+                std::string keep = "";
                 std::string fail = "return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", one);";
                 std::string lost = needed ? "failed = std::move(one);" : "";
                 if (code) {
                     const syntax::Rule& rule = grammar.rules[found->second];
                     const std::string name = write(rule.name);
                     read = alts_name(rule.from, rule.to) + "(p, it)";
-                    keep = "nodes.push_back(syntax::Parser::rule_node(" + name + ", index, it, one));";
+                    keep = "p.rule_node(" + name + ", index, it, one);";
                     fail = "{ syntax::Reading said = p.rule_failed(" + name + ", index, it, one);"
                         + " return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", said); }";
                     lost = needed ? "failed = p.rule_failed(" + name + ", index, it, one);" : "";
@@ -557,13 +557,13 @@ namespace langmaker::syntax {
                     body << "            syntax::Reading one = " << read << ";\n";
                     if (needed) {
                         body << "            if (!one.ok) " << fail << "\n";
-                        body << "            " << keep << "\n";
+                        if (!keep.empty()) body << "            " << keep << "\n";
                         body << "            it += one.len;\n";
                         body << "            index += one.terms;\n";
                     }
                     else {
                         body << "            if (one.ok) {\n";
-                        body << "                " << keep << "\n";
+                        if (!keep.empty()) body << "                " << keep << "\n";
                         body << "                it += one.len;\n";
                         body << "                index += one.terms;\n";
                         body << "            }\n";
@@ -584,7 +584,7 @@ namespace langmaker::syntax {
                 if (needed) body << "                    " << lost << "\n";
                 body << "                    break;\n";
                 body << "                }\n";
-                body << "                " << keep << "\n";
+                if (!keep.empty()) body << "                " << keep << "\n";
                 body << "                it += one.len;\n";
                 body << "                terms = one.terms;\n";
                 body << "                count++;\n";
