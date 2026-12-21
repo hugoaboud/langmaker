@@ -71,11 +71,11 @@ export function tree_html(state: State, cst: CstNode | null, tab: Tab, opened: O
     // written as is the cst the syntax of the language read of it
     if (tab === "cst") {
         if (cst === null) return errors + `<p class="empty">The document is not read as a cst.</p>`;
-        return errors + cst_html(cst, "", opened);
+        return errors + cst_html(state, cst, "", opened);
     }
 
     if (state.root === null) return errors + `<p class="empty">The document is not read as an ast.</p>`;
-    return errors + node_html(state.root, name_html(state.root.kind), "", opened);
+    return errors + node_html(state, state.root, name_html(state.root.kind), "", opened);
 }
 
 /** The place a row holds under the row of a node: the prop of it, and the place in a list. */
@@ -89,34 +89,52 @@ function details_html(tab: Tab, at: string, opened: Opened, summary: string, bod
     return `<details data-path="${escape(at)}"${open}><summary>${summary}</summary>${body}</details>`;
 }
 
+/** The longest text of a row a tree says, which the rest of it is left out of. */
+const EXCERPT = 40;
+
+/** The text of a span of a document, as a row of a tree says it: the space of it as one space,
+    and the end of it left out when it is longer than a row reads. */
+function excerpt_html(state: State, start: number, end: number): string {
+    const offsets = state.offsets;
+    const from = offsets.toChar(Math.max(0, Math.min(start, offsets.bytes)));
+    const to = offsets.toChar(Math.max(0, Math.min(end, offsets.bytes)));
+
+    const said = state.text.slice(from, to).replace(/\s+/g, " ").trim();
+    if (said === "") return "";
+
+    const held = said.length > EXCERPT ? said.slice(0, EXCERPT).trimEnd() + "..." : said;
+    return `<span class="text">${escape(held)}</span>`;
+}
+
 /** A node of a cst: the rule it is, or the kind of it when a rule does not name it. */
-function cst_html(node: CstNode, at: string, opened: Opened): string {
+function cst_html(state: State, node: CstNode, at: string, opened: Opened): string {
     const name = name_html(node.rule !== undefined && node.rule !== "" ? node.rule : node.kind);
     const button = reveal_html(node.start, node.end);
+    const text = excerpt_html(state, node.start, node.end);
 
     const children = node.children ?? [];
     if (children.length === 0) {
-        return `<div class="row" data-start="${node.start}" data-end="${node.end}">${name}${button}</div>`;
+        return `<div class="row" data-start="${node.start}" data-end="${node.end}">${name}${button}${text}</div>`;
     }
 
     let body = "";
-    for (let one = 0; one < children.length; one++) body += cst_html(children[one], under(at, String(one)), opened);
-    return details_html("cst", at, opened, name + button, body);
+    for (let one = 0; one < children.length; one++) body += cst_html(state, children[one], under(at, String(one)), opened);
+    return details_html("cst", at, opened, name + button + text, body);
 }
 
 /** A node of an ast, under the name the prop which holds it gives it. */
-function node_html(node: Node, name: string, at: string, opened: Opened): string {
+function node_html(state: State, node: Node, name: string, at: string, opened: Opened): string {
     let body = "";
-    for (const [key, value] of Object.entries(node.props ?? {})) body += value_html(value, key, under(at, key), opened);
+    for (const [key, value] of Object.entries(node.props ?? {})) body += value_html(state, value, key, under(at, key), opened);
     body += errors_html(node.errors ?? []);
 
-    const row = name + reveal_html(node.start, node.end);
+    const row = name + reveal_html(node.start, node.end) + excerpt_html(state, node.start, node.end);
     if (body === "") return `<div class="row" data-start="${node.start}" data-end="${node.end}">${row}</div>`;
     return details_html("ast", at, opened, row, body);
 }
 
 /** A prop of a node: the node it holds, the text of it, or the value of it. */
-function value_html(value: Value, key: string, at: string, opened: Opened): string {
+function value_html(state: State, value: Value, key: string, at: string, opened: Opened): string {
     // a list holds the nodes a rule read: each of them is a row of its own, named by the
     // place it holds in the list
     if (Array.isArray(value)) {
@@ -124,8 +142,8 @@ function value_html(value: Value, key: string, at: string, opened: Opened): stri
         for (let one = 0; one < value.length; one++) {
             const held = value[one];
             const place = under(at, String(one));
-            if (is_node(held)) out += node_html(held, list_name_html(held.kind, one), place, opened);
-            else out += value_html(held, key, place, opened);
+            if (is_node(held)) out += node_html(state, held, list_name_html(held.kind, one), place, opened);
+            else out += value_html(state, held, key, place, opened);
         }
         return out;
     }
@@ -135,16 +153,17 @@ function value_html(value: Value, key: string, at: string, opened: Opened): stri
         return `<div class="row"><span class="prop">${escape(key)}</span>: <span class="type">${escape(String(value))}</span></div>`;
     }
     if (is_node(value)) {
-        return node_html(value, `<span class="prop">${escape(key)}</span>: <span class="type">${escape(value.kind)}</span>`, at, opened);
+        return node_html(state, value, `<span class="prop">${escape(key)}</span>: <span class="type">${escape(value.kind)}</span>`, at, opened);
     }
     if (is_data(value)) {
         const type = value.kind === "ref" ? "Ref" : "Text";
         const name = `<span class="prop">${escape(key)}</span>: <span class="data">${type}</span>`;
-        return `<div class="row" data-start="${value.start}" data-end="${value.end}">${name}${reveal_html(value.start, value.end)}</div>`;
+        return `<div class="row" data-start="${value.start}" data-end="${value.end}">${name}${reveal_html(value.start, value.end)}`
+            + `${excerpt_html(state, value.start, value.end)}</div>`;
     }
 
     let out = "";
-    for (const [one, held] of Object.entries(value)) out += value_html(held as Value, key + "." + one, under(at, one), opened);
+    for (const [one, held] of Object.entries(value)) out += value_html(state, held as Value, key + "." + one, under(at, one), opened);
     return out;
 }
 

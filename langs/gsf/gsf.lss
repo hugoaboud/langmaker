@@ -33,8 +33,7 @@ regex {
 
 semantics {
   Rule.name: identifier
-  Ruleset.name: identifier
-  Ruleset.name: identifier
+  Ruleset.name: comment
   CST: text
   Transform: keyword
 }

@@ -14,6 +14,8 @@ namespace langmaker::vscode::assets {
     /** `src/webview.ts`: the html of a webview, what it says, and what it is made of. */
     inline const char* const WEBVIEW_TS = R"TS(import * as vscode from "vscode";
 
+import { Offsets } from "./offsets";
+
 /**
  * The webviews of the extension: what a panel is made of, and what it says to the editor.
  *
@@ -53,6 +55,7 @@ div.row { margin-left: 12px; }
 .prop { color: var(--vscode-symbolIcon-propertyForeground); }
 .type { color: var(--vscode-symbolIcon-classForeground); opacity: 0.7; }
 .data, .index { color: var(--vscode-charts-purple, #b180d7); }
+.text { font-style: italic; color: var(--vscode-descriptionForeground); opacity: 0.85; margin-left: 6px; }
 .error { color: var(--vscode-errorForeground); }
 .pass { color: var(--vscode-testing-iconPassed, #3fb950); }
 .fail { color: var(--vscode-testing-iconFailed, #f85149); }
@@ -124,22 +127,53 @@ export function escape(text: string | number | undefined): string {
     return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** The range of a document a span of a language is. */
+/** The range of a document a span of a language is: the parser counts bytes, the editor units. */
 export function range_of(document: vscode.TextDocument, start: number, end: number): vscode.Range {
-    const length = document.getText().length;
-    const from = document.positionAt(Math.max(0, Math.min(start, length)));
-    const to = document.positionAt(Math.max(0, Math.min(end, length)));
+    const offsets = new Offsets(document.getText());
+    const from = offsets.position(Math.max(0, Math.min(start, offsets.bytes)));
+    const to = offsets.position(Math.max(0, Math.min(end, offsets.bytes)));
     return new vscode.Range(from, to);
 }
 
-/** Focuses the editor on a range of a document, as a row of a panel asked for it. */
+/** How long the content a row revealed is lit in the editor, in milliseconds. */
+const LIT = 1500;
+
+/** What a row lights the content of, which is made once for every row of every panel. */
+let lit: vscode.TextEditorDecorationType | null = null;
+/** The light of the row revealed last, which the light of the row revealed next puts out. */
+let lit_timer: ReturnType<typeof setTimeout> | null = null;
+
+/** The decoration of the content of a row, which a background color lights for a moment. */
+function lit_type(): vscode.TextEditorDecorationType {
+    if (lit === null) {
+        lit = vscode.window.createTextEditorDecorationType({
+            backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
+            borderRadius: "2px"
+        });
+    }
+    return lit;
+}
+
+/**
+ * Focuses the editor on a range of a document, as a row of a panel asked for it: the cursor
+ * moves to where the row begins, and the content of it is lit for a moment.
+ */
 export function reveal(document: vscode.TextDocument | null, message: Reveal): void {
     const editor = vscode.window.activeTextEditor;
     if (document === null || editor === undefined || editor.document !== document) return;
 
     const range = range_of(document, message.start, message.end);
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-    editor.selection = new vscode.Selection(range.start, range.end);
+    editor.selection = new vscode.Selection(range.start, range.start);
+
+    // the content of the row is lit where it is written, and the light goes out on its own
+    const type = lit_type();
+    editor.setDecorations(type, [range]);
+    if (lit_timer !== null) clearTimeout(lit_timer);
+    lit_timer = setTimeout(() => {
+        lit_timer = null;
+        for (const one of vscode.window.visibleTextEditors) one.setDecorations(type, []);
+    }, LIT);
 }
 
 /** A panel of the extension: a webview which shows a tree of a document. */

@@ -66,6 +66,9 @@ add_custom_target(langmaker_header
     DEPENDS ${CMAKE_BINARY_DIR}/langmaker.h
 )
 
+# the parsers of the notations are written by boot, and read by the amalgamation
+add_dependencies(langmaker_header lang_headers)
+
 # CLI
 
 set_source_files_properties(${CMAKE_BINARY_DIR}/assets.cpp PROPERTIES GENERATED TRUE)
