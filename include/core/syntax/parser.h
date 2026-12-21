@@ -165,12 +165,25 @@ namespace langmaker::syntax {
             uint32_t depth = 0;
         };
 
+        /** The value a root-permanent stack read at a level, which a rule reads again as it
+            is where it reads that level after it ended: the rule which read it, the value it
+            grew from, and what it read. A level is the value of the rule which holds it, so
+            the value which grew it says which level of the text it is. */
+        struct Settled {
+            uint32_t depth = 0;
+            /* The rule whose terms read the stack, which is the rule a level is read by. */
+            const char* rule = "";
+            /* The value the level grew from, which is empty where the level is the root. */
+            Capture parent = {};
+            Capture text = {};
+        };
+
         /** A stack of a grammar: the rule of it, the values it read, and the values it read
-            at a depth, which a rule reads again after the rule which read them ended. */
+            at a level, which a rule reads again after the rule which read them ended. */
         struct Stack {
             bool root_permanent = false;
             std::vector<Capture> values = {};
-            std::vector<Capture> settled = {};
+            std::vector<Settled> settled = {};
         };
 
         /* The values each stack read, innermost last, the depth of the rule being read, and
@@ -186,14 +199,13 @@ namespace langmaker::syntax {
         std::unordered_map<const char*, uint32_t> rule_at = {};
 
         /** One value a settled stack had, which a rule puts back where it reads nothing. */
-        struct Settled {
+        struct SettledLog {
             uint32_t stack = 0;
-            uint32_t depth = 0;
-            Capture text = {};
+            Settled entry = {};
             bool had = false;
         };
 
-        std::vector<Settled> settled_log = {};
+        std::vector<SettledLog> settled_log = {};
 
         /* How many values each stack held where a rule started, and how many settled values it
            started with, which are kept in a stack of their own: a rule reads a rule. */
@@ -247,7 +259,13 @@ namespace langmaker::syntax {
             depth.resize(len + 1);
             for (uint32_t at = 0; at < grammar.rule_count; at++) {
                 index.emplace(grammar.rules[at].name, at);
-                if (grammar.rules[at].is_stack) this->reads_stacks = true;
+                if (grammar.rules[at].is_stack) {
+                    this->reads_stacks = true;
+                    // every stack of the grammar is made before a rule reads one: a rule keeps
+                    // the values of every stack where it started, and puts them back where it
+                    // reads nothing, which a stack made while it read would not be part of
+                    this->stack_of(grammar.rules[at].name);
+                }
             }
             this->find_stack_readers();
             this->memo_reset(1 << 14);
@@ -947,13 +965,21 @@ namespace langmaker::syntax {
                     if (one->depth != this->nesting) continue;
                     return this->as_literal(*one, pos);
                 }
-                for (const Capture& one : this->stacks[stack].settled) {
-                    if (one.depth != this->nesting) continue;
-                    Reading read = this->as_literal(one, pos);
+                // the level of the rule which reads it, of the value it grows from, and of
+                // the depth it stands at: a level which was read before is read as it was,
+                // and a rule which reads the level grows its own
+                const Settled level = {
+                    .depth = this->nesting,
+                    .rule = this->rule_reading,
+                    .parent = values.empty() ? Capture{} : values.back()
+                };
+                for (const Settled& one : this->stacks[stack].settled) {
+                    if (!same_level(one, level)) continue;
+                    Reading read = this->as_literal(one.text, pos);
                     // the value is kept again at the depth, so the rules below this one
                     // grow from it as they did from the rule which first read it
                     if (read.ok) {
-                        this->stacks[stack].values.push_back({ .from = one.from, .to = one.to, .depth = this->nesting });
+                        values.push_back({ .from = one.text.from, .to = one.text.to, .depth = this->nesting });
                         this->stack_version++;
                     }
                     return read;
@@ -989,7 +1015,18 @@ namespace langmaker::syntax {
                 : this->grown(before, expander_first, grow_from, grow_to, rule.from, pos);
             if (!out.ok) return out;
 
-            this->stacks[stack].values.push_back({ .from = (uint32_t) pos, .to = (uint32_t) (pos + out.len), .depth = this->nesting });
+            const Capture read = { .from = (uint32_t) pos, .to = (uint32_t) (pos + out.len), .depth = this->nesting };
+            this->stacks[stack].values.push_back(read);
+            // the value of a stack whose first value stays is the level of the rule which read
+            // it, which the rules of that level read again as it is
+            if (rule.root_permanent) {
+                this->settle(stack, {
+                    .depth = this->nesting,
+                    .rule = this->rule_reading,
+                    .parent = before,
+                    .text = read
+                });
+            }
             this->stack_version++;
 
             return out;
@@ -1054,67 +1091,74 @@ namespace langmaker::syntax {
             return at;
         }
 
-        /** Keeps the value a stack read at a depth, which a later rule reads as it is. */
-        void settle(const uint32_t at, const Capture& text) {
-            std::vector<Capture>& settled = this->stacks[at].settled;
-            for (Capture& one : settled) {
-                if (one.depth != text.depth) continue;
+        /** Whether two captures are the same value of a stack: the text of it, where in the
+            text of a document it is, and the depth it was read at. */
+        static bool same_capture(const Capture& one, const Capture& other) {
+            return one.from == other.from && one.to == other.to && one.depth == other.depth;
+        }
+
+        /** Whether a value a stack settled is the level a rule reads here, which is the one
+            of the depth, of the rule, and of the value it grew from. */
+        static bool same_level(const Settled& one, const Settled& other) {
+            return one.depth == other.depth && one.rule == other.rule && same_capture(one.parent, other.parent);
+        }
+
+        /** Keeps the value a stack read at a level, which the rule which reads that level
+            again reads as it is, and not as the expander terms of it. */
+        void settle(const uint32_t at, const Settled& entry) {
+            std::vector<Settled>& settled = this->stacks[at].settled;
+            for (Settled& one : settled) {
+                if (!same_level(one, entry)) continue;
                 // the value is put back by the rule which read nothing, as it was there
-                this->settled_log.push_back({ .stack = at, .depth = text.depth, .text = one, .had = true });
-                one.from = text.from;
-                one.to = text.to;
+                this->settled_log.push_back({ .stack = at, .entry = one, .had = true });
+                one.text = entry.text;
                 return;
             }
-            this->settled_log.push_back({ .stack = at, .depth = text.depth, .had = false });
-            settled.push_back(text);
+            this->settled_log.push_back({ .stack = at, .entry = entry, .had = false });
+            settled.push_back(entry);
         }
 
         /**
-            Drops the values settled below a depth, which are the ones the rules a rule read
-            kept: a level of a text is read at the level of the rule which holds it, so the
-            value a depth grew to is the one the rules of a rule read, and a rule which is
-            read after it grows its own. A text read at the first depth keeps the value it
-            read for the whole of the document, which is what a text of one level is.
+            Drops the values settled at the levels a value of a stack grew, which are the ones
+            the rules inside the rule which read it grew: a level is the value of the rule
+            which holds it, so a level ends with the value it grew from. A text read at the
+            first depth keeps the value it read for the whole of the document, which is what a
+            text of one level is.
         */
-        void drop_below(const uint32_t depth) {
-            if (!this->reads_stacks) return;
-
-            for (uint32_t stack = 0; stack < this->stacks.size(); stack++) {
-                std::vector<Capture>& settled = this->stacks[stack].settled;
-                size_t kept = 0;
-                for (size_t at = 0; at < settled.size(); at++) {
-                    if (settled[at].depth <= depth) {
-                        settled[kept] = settled[at];
-                        kept++;
-                        continue;
-                    }
-                    // the value is put back by the rule which read nothing, as it was there
-                    this->settled_log.push_back({ .stack = stack, .depth = settled[at].depth, .text = settled[at], .had = true });
-                    this->stack_version++;
+        void drop_settled(const uint32_t at, const Capture& parent) {
+            std::vector<Settled>& settled = this->stacks[at].settled;
+            size_t kept = 0;
+            for (size_t one = 0; one < settled.size(); one++) {
+                if (!same_capture(settled[one].parent, parent)) {
+                    settled[kept] = settled[one];
+                    kept++;
+                    continue;
                 }
-                settled.resize(kept);
+                // the value is put back by the rule which read nothing, as it was there
+                this->settled_log.push_back({ .stack = at, .entry = settled[one], .had = true });
+                this->stack_version++;
             }
+            settled.resize(kept);
         }
 
         /** Puts back the values a rule which read nothing started with. */
         void unsettle(const size_t before) {
             while (this->settled_log.size() > before) {
-                const Settled& one = this->settled_log.back();
-                std::vector<Capture>& settled = this->stacks[one.stack].settled;
+                const SettledLog& one = this->settled_log.back();
+                std::vector<Settled>& settled = this->stacks[one.stack].settled;
                 if (one.had) {
                     bool held = false;
-                    for (Capture& at : settled) {
-                        if (at.depth != one.depth) continue;
-                        at.from = one.text.from;
-                        at.to = one.text.to;
+                    for (Settled& at : settled) {
+                        if (!same_level(at, one.entry)) continue;
+                        at.text = one.entry.text;
                         held = true;
                         break;
                     }
-                    if (!held) settled.push_back(one.text);
+                    if (!held) settled.push_back(one.entry);
                 }
                 else {
                     for (size_t at = 0; at < settled.size(); at++) {
-                        if (settled[at].depth != one.depth) continue;
+                        if (!same_level(settled[at], one.entry)) continue;
                         settled.erase(settled.begin() + at);
                         break;
                     }
@@ -1124,8 +1168,8 @@ namespace langmaker::syntax {
         }
 
         /** Drops the values a stack read inside the rule being read at `depth`: the value a
-            root-permanent stack read is kept at its depth, so the rule after it reads the
-            same value, and a rule which read nothing puts back the values it started with. */
+            level read ends with the value which grew it, and a rule which read nothing puts
+            back the values it started with. */
         void unnest(const uint32_t depth, const bool failed, const size_t before) {
             const Snapshot snapshot = this->snapshots[before];
 
@@ -1148,18 +1192,15 @@ namespace langmaker::syntax {
             for (size_t one = 0; one < this->stacks.size(); one++) {
                 Stack& stack = this->stacks[one];
                 while (!stack.values.empty() && stack.values.back().depth >= depth) {
-                    // the value of a root-permanent stack is kept at its depth, so the rule
-                    // after it reads the same value instead of reading the expanders again
-                    if (stack.root_permanent) this->settle((uint32_t) one, stack.values.back());
+                    const Capture read = stack.values.back();
                     stack.values.pop_back();
+                    // the levels the value read are the ones the rules inside this one grew,
+                    // and they end with it: a rule read after it grows its own
+                    this->drop_settled((uint32_t) one, read);
                     this->stack_version++;
                 }
             }
 
-            // the levels below the one which ends were grown by the rules this one read, so a
-            // rule read after it grows them from its own value: a level is as indented as the
-            // rule which holds it, and not as the rule which held it in another block
-            this->drop_below(depth);
             this->forget(before);
         }
 

@@ -859,6 +859,64 @@ qb_suite(syntax_parser, "syntax > parser", {
             READS(below, deeper)
             delete below.cst;
         })
+
+        qb_test("a stack whose first value stays keeps it through the rules of a line", {
+            // a line of a block is read by a rule of its own, and the level of the block is
+            // read by the rule which reads the line: the line after it reads the level the
+            // line before it read, though the rule of it read the level itself
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("decl") });
+            schema.rule("decl", {
+                stack("iden"), lit("axiom"), zero_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("nl"), one_or_n(ref("line"))
+            });
+            schema.rule("line", { alt({ ref("line_let"), ref("nl") }) });
+            schema.rule("line_let", { stack("iden"), lit("let"), zero_or_n(chr({ { ' ', ' ' } })), ref("name") });
+            schema.rule("name", { chr({ { 'a', 'z' } }) });
+            schema.rule("nl", { lit("\n") });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            const std::string text = "axiom a:\n  let b\n  let d\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+
+            // a line indented deeper than the one before it reads no level of the block, which
+            // is the one the block read, and not the one the line before it grew
+            const syntax::res_t deeper = syntax::parse(schema.grammar(), "axiom a:\n  let b\n   let d\n");
+            FAILS(deeper)
+            delete deeper.cst;
+        })
+
+        qb_test("a stack a rule read and did not keep leaves no value behind", {
+            // a rule which names a stack and reads nothing puts the values of it back as they
+            // were, so a rule after it reads the stack as the rule which names it reads one
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("decl") });
+            schema.rule("decl", { alt({ ref("premise"), ref("alias") }) });
+            schema.rule("premise", { stack("iden"), lit("premise"), one_or_n(chr({ { ' ', ' ' } })), ref("name") });
+            schema.rule("alias", { ref("monad") });
+            schema.rule("monad", {
+                stack("iden"), lit("monad"), one_or_n(chr({ { ' ', ' ' } })), ref("name"), lit(":"), ref("blank"), ref("name")
+            });
+            schema.rule("name", { one_or_n(chr({ { 'a', 'z' } })) });
+            schema.rule("blank", { one_or_n(chr({ { ' ', ' ' } })) });
+            schema.stack_rule("iden", {
+                zero_or_n(chr({ { ' ', ' ' } })),
+                lit(">>"),
+                one_or_n(chr({ { ' ', ' ' } }))
+            }, true);
+
+            // the level of the rule which read nothing is no level of the rule after it, which
+            // reads the stack as the first rule of the text does
+            const std::string text = "monad print: self";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            READS(read, text)
+            delete read.cst;
+        })
     })
 
     qb_describe("Recursion", {

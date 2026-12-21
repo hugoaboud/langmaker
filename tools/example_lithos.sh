@@ -1,10 +1,10 @@
 set -e
 
-clear 2>/dev/null || true
-cd build
-cmake ..
-make
-cd ..
+# clear 2>/dev/null || true
+# cd build
+# cmake ..
+# make
+# cd ..
 
 # valgrind -s --leak-check=full ./build/langmaker header ~/git/lithos/lang/lithos.peg ~/git/lithos/lang/lithos.gsf -e
 
