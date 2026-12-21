@@ -278,6 +278,29 @@ Forcing the syntax to be:
 a(a0()a0())b(b0()b0())
 ```
 
+#### Terminal Rules
+
+A rule can hold its text and no node below it, by adding a `#` before its name:
+```
+#name <- (letter / digit / '_')+
+```
+
+The rule is used as any other rule, without the `#`:
+```
+reference <- name
+```
+
+The node of a terminal rule covers the text the rule read, and no node of the terms of it
+is a node of the tree. A rule which is read for its text, which is what `text_of` reads,
+is a text of the tree, and a text of the tree is one node.
+
+```
+#literal <- ['] [^']* [']
+```
+
+A macro rule (`@name`) and a stack rule (`%name`) are no terminal rules: what they read is
+the terms of them.
+
 ### Semantics: General Semantics Form (GSF)
 
 The CST is very closely related to the syntax structure of the grammar, which often differs from the _abstract_ representation which emerges from that structure.

@@ -386,17 +386,22 @@ namespace stx_transform {
             const uint32_t from = (uint32_t) tables.terms.size();
             const std::vector<Node> written = body(*held, input);
 
-            // a rule written `%name` is a stack, and one written `%%name` keeps what it
-            // captured first, where every term of it reads
+            // the sign a rule is written with says what it reads as: `@name` keeps what it
+            // read, `%name` is a stack, `%%name` keeps the first value it captured where
+            // every term of it reads, and `#name` is the text of the tree, of no node below it
             bool is_stack = false;
             bool root_permanent = false;
             bool is_macro = false;
+            bool terminal = false;
             for (const auto& child : one->children) {
                 if (child.kind != CST::Node::Kind::LITERAL) continue;
-                if (child.text(input) == "@") is_macro = true;
-                if (child.text(input) != "%") continue;
-                if (child.term == 1) is_stack = true;
-                if (child.term == 2) root_permanent = true;
+                const std::string sign = child.text(input);
+                if (sign == "@") is_macro = true;
+                else if (sign == "#") terminal = true;
+                else if (sign == "%") {
+                    if (is_stack) root_permanent = true;
+                    else is_stack = true;
+                }
             }
 
             std::vector<std::pair<uint32_t, const Node*>> placed = {};
@@ -408,7 +413,8 @@ namespace stx_transform {
                 // a rule written `@name` keeps what it reads, for the expansions of it
                 .is_macro = is_macro,
                 .is_stack = is_stack,
-                .root_permanent = root_permanent
+                .root_permanent = root_permanent,
+                .terminal = terminal && !is_macro && !is_stack
             });
 
             for (const auto& [at, it] : placed) tables.inner(at, *it);

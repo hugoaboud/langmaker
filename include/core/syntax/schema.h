@@ -94,6 +94,10 @@ namespace langmaker::syntax {
             first value it captured stays for the terms of that depth. */
         bool is_stack = false;
         bool root_permanent = false;
+        /** Whether the rule is written `#name`, which is a rule a tree holds as the text of
+            it: a node of the rule holds no node below it, so the terms of it are read as the
+            text they read, and the node of the rule is the text of all of them. */
+        bool terminal = false;
     };
 
     /** Syntax definition, compiled */
@@ -129,9 +133,10 @@ namespace langmaker::syntax {
     typedef std::vector<MacroStep> Macro;
 
     /** A context of macros, which is filled during parsing.
-        It can also be passed to the parsed with external content. */
+        It can also be passed to the parsed with external content: what a macro is kept by is
+        the rule it is read by, which is where that rule is in the grammar of the parse. */
     struct Context {
-        std::unordered_map<std::string, std::vector<Macro>> macros = {};
+        std::unordered_map<uint32_t, std::vector<Macro>> macros = {};
     };
 
 }

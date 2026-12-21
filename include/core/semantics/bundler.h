@@ -805,7 +805,65 @@ namespace langmaker::semantics {
             /** The helpers a generated parser reads a cst with, written once for all rules. */
             void helpers() {
                 out << "    namespace {\n\n";
-                out << "        using Nodes = std::vector<const langmaker::CST::Node*>;\n\n";
+                out << "        /** The nodes a selector read: a selector reads a node or a few of them, so\n";
+                out << "            the list of them is held where it is read, and a list which grows is\n";
+                out << "            the only one which is a thing of its own to free. */\n";
+                out << "        struct Nodes {\n";
+                out << "            const langmaker::CST::Node* local[4] = {};\n";
+                out << "            const langmaker::CST::Node** at = local;\n";
+                out << "            uint32_t count = 0;\n";
+                out << "            uint32_t room = 4;\n\n";
+                out << "            Nodes() = default;\n";
+                out << "            Nodes(std::initializer_list<const langmaker::CST::Node*> from) { for (const auto* one : from) this->push_back(one); }\n";
+                out << "            Nodes(const Nodes& other) { this->add(other.begin(), other.end()); }\n";
+                out << "            Nodes(Nodes&& other) noexcept { this->take(other); }\n";
+                out << "            Nodes& operator=(const Nodes& other) { if (this != &other) { this->count = 0; this->add(other.begin(), other.end()); } return *this; }\n";
+                out << "            Nodes& operator=(Nodes&& other) noexcept { if (this != &other) { this->count = 0; this->take(other); } return *this; }\n";
+                out << "            ~Nodes() { if (this->at != this->local) delete[] this->at; }\n\n";
+                out << "            uint32_t size() const { return this->count; }\n";
+                out << "            bool empty() const { return this->count == 0; }\n";
+                out << "            const langmaker::CST::Node* front() const { return this->at[0]; }\n";
+                out << "            const langmaker::CST::Node* operator[](const uint32_t at) const { return this->at[at]; }\n";
+                out << "            const langmaker::CST::Node** begin() const { return this->at; }\n";
+                out << "            const langmaker::CST::Node** end() const { return this->at + this->count; }\n";
+                out << "            const langmaker::CST::Node** begin() { return this->at; }\n";
+                out << "            const langmaker::CST::Node** end() { return this->at + this->count; }\n\n";
+                out << "            void push_back(const langmaker::CST::Node* node) {\n";
+                out << "                if (this->count == this->room) this->grow();\n";
+                out << "                this->at[this->count++] = node;\n";
+                out << "            }\n\n";
+                out << "            void add(const langmaker::CST::Node** from, const langmaker::CST::Node** to) {\n";
+                out << "                for (const auto** one = from; one != to; one++) this->push_back(*one);\n";
+                out << "            }\n\n";
+                out << "            void insert(const langmaker::CST::Node** at, const langmaker::CST::Node** from, const langmaker::CST::Node** to) {\n";
+                out << "                (void) at;\n";
+                out << "                this->add(from, to);\n";
+                out << "            }\n\n";
+                out << "            void grow() {\n";
+                out << "                const uint32_t room = this->room * 2;\n";
+                out << "                const langmaker::CST::Node** kept = new const langmaker::CST::Node*[room];\n";
+                out << "                for (uint32_t at = 0; at < this->count; at++) kept[at] = this->at[at];\n";
+                out << "                if (this->at != this->local) delete[] this->at;\n";
+                out << "                this->at = kept;\n";
+                out << "                this->room = room;\n";
+                out << "            }\n\n";
+                out << "            void take(Nodes& other) {\n";
+                out << "                if (other.at == other.local) {\n";
+                out << "                    for (uint32_t at = 0; at < other.count; at++) this->local[at] = other.at[at];\n";
+                out << "                    this->at = this->local;\n";
+                out << "                    this->count = other.count;\n";
+                out << "                    this->room = 4;\n";
+                out << "                    other.count = 0;\n";
+                out << "                    return;\n";
+                out << "                }\n";
+                out << "                this->at = other.at;\n";
+                out << "                this->count = other.count;\n";
+                out << "                this->room = other.room;\n";
+                out << "                other.at = other.local;\n";
+                out << "                other.count = 0;\n";
+                out << "                other.room = 4;\n";
+                out << "            }\n";
+                out << "        };\n\n";
 
                 out << "        /** The nodes which are the rule, the n-th of them when one is named. */\n";
                 // a repetition is written as a group, so the rules a selector reads are
@@ -822,14 +880,14 @@ namespace langmaker::semantics {
                 out << "            }\n";
                 out << "        }\n\n";
 
-                out << "        Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {\n";
+                out << "        Nodes by_rule(const Nodes& from, const char* rule, const uint16_t index) {\n";
                 out << "            Nodes out = {};\n";
                 out << "            for (const auto* node : from) by_rule_in(out, *node, rule, index);\n";
                 out << "            return out;\n";
                 out << "        }\n\n";
 
                 out << "        /** The nodes of the group a rule writes as its n-th term. */\n";
-                out << "        Nodes by_group(Nodes from, const char* rule, const uint16_t term) {\n";
+                out << "        Nodes by_group(const Nodes& from, const char* rule, const uint16_t term) {\n";
                 out << "            Nodes out = {};\n";
                 out << "            for (const auto* node : from) {\n";
                 out << "                if (node->rule != rule) continue;\n";
@@ -841,7 +899,7 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
 
                 out << "        /** The children of the nodes which are the n-th term of their rule. */\n";
-                out << "        Nodes by_index(Nodes from, const uint16_t term) {\n";
+                out << "        Nodes by_index(const Nodes& from, const uint16_t term) {\n";
                 out << "            Nodes out = {};\n";
                 out << "            for (const auto* node : from) {\n";
                 out << "                for (const auto& it : node->children) {\n";
@@ -852,7 +910,7 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
 
                 out << "        /** The parent of each node, which `^` names. */\n";
-                out << "        Nodes by_parent(Nodes from) {\n";
+                out << "        Nodes by_parent(const Nodes& from) {\n";
                 out << "            Nodes out = {};\n";
                 out << "            for (const auto* node : from) {\n";
                 out << "                if (node->parent != nullptr) out.push_back(node->parent);\n";

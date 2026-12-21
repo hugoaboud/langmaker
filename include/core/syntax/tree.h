@@ -54,81 +54,19 @@ namespace langmaker::CST {
         const Node* end() const;
     };
 
-    /** The errors of a node: they are a range of the store of the tree, as the nodes below a
-        node are, since a node holds no error where it read the text of it. */
+    /** The errors of a node: they are a range of the store of the tree, which says how many
+        they are by the number kept before them, so a node holds where they are and no list of
+        them, and a node of a tree which read no error holds nothing at all. */
     struct Errors {
-        const err::CST::Error* at = nullptr;
-        uint32_t count = 0;
+        /* How many errors are there, and the errors themselves, which start where the count
+           and the bytes which keep them on their own boundary end. */
+        const uint32_t* at = nullptr;
 
-        size_t size() const { return this->count; }
-        bool empty() const { return this->count == 0; }
-        const err::CST::Error& operator[](const size_t index) const { return this->at[index]; }
-        const err::CST::Error* begin() const { return this->at; }
-        const err::CST::Error* end() const { return this->at + this->count; }
-    };
-
-    /** Where the nodes of a tree are kept: the tree of a document is one store, of blocks of
-        nodes, so a node allocates nothing of its own, the nodes below a node are a range of
-        the store, and the tree of a document is freed at once.
-
-        The store holds the nodes of the tree, which are kept until the tree ends, and the
-        nodes a rule reads the terms of it into, which are read into again by the next rule
-        which reads there: a rule reads the nodes of its terms into the level of it, and
-        reads them into the tree where the rule ends. */
-    struct Store {
-
-        /** How many nodes a block of the store holds, which is the room the nodes of a text
-            are read into before another block is made. */
-        static constexpr uint32_t BLOCK = 1u << 14;
-        static constexpr uint32_t SHIFT = 14;
-        static constexpr uint32_t MASK = BLOCK - 1;
-
-        /* The nodes of the tree, which are no range of a level. */
-        std::vector<Node*> blocks = {};
-        uint32_t in_block = BLOCK;
-        uint32_t block_size = BLOCK;
-
-        /* The nodes a rule reads the terms of it into, which are a stack: a level is a range
-           of it, and where the rule ends, the range is the tree and the stack is read into
-           again. */
-        std::vector<Node*> level_blocks = {};
-        uint32_t level_used = 0;
-
-        std::vector<err::CST::Error*> error_blocks = {};
-        uint32_t error_in_block = BLOCK;
-        uint32_t error_block_size = BLOCK;
-
-        Store() = default;
-        Store(const Store&) = delete;
-        Store& operator=(const Store&) = delete;
-        ~Store();
-
-        /** Where a number of nodes are kept, which are a range of the store until it is
-            freed: a range is a range of one block, so a block which holds no room for it is
-            made for it. */
-        Node* nodes(const uint32_t count);
-
-        /** Where a node of the level being read is, which is where a reading of it keeps the
-            nodes of it: a level is a range of the blocks of the store, by where it starts. */
-        const Node* level_at(const uint32_t at) const;
-        Node& level_node(const uint32_t at);
-
-        /** Where a number of nodes are read at the level being read, which are a range of one
-            block of it, and reads them into the level. */
-        Node* level_room(const uint32_t count);
-
-        /** How many nodes the level being read holds, and where it is read into again. */
-        uint32_t level_size() const { return this->level_used; }
-        void level_rewind(const uint32_t at) { this->level_used = at; }
-
-        /** Whether a range of the level being read is a range of one block of it, which is
-            what a reading of it is where the nodes of it are the level of the reading. */
-        bool level_same(const uint32_t at, const uint32_t count) const {
-            return count > 0 && count <= BLOCK && (at >> SHIFT) == ((at + count - 1) >> SHIFT);
-        }
-
-        /** Where a number of errors are kept, which a node of the tree holds. */
-        err::CST::Error* errors(const uint32_t count);
+        size_t size() const { return this->at == nullptr ? 0 : this->at[0]; }
+        bool empty() const { return this->at == nullptr || this->at[0] == 0; }
+        const err::CST::Error* begin() const;
+        const err::CST::Error* end() const;
+        const err::CST::Error& operator[](const size_t index) const { return this->begin()[index]; }
     };
 
     struct Node {
@@ -145,21 +83,8 @@ namespace langmaker::CST {
             SYNTAX_ERROR
         };
 
-        // Kind of CST node
-        Kind kind = GRAMMAR;
-
-        // Name of CST rule
-        Name rule = {};
-
-        // The term position on the PEG production rule which generated it
-        uint8_t term = 0;
-
-        // The node start and end position on file
-        uint32_t start = 0;
-        uint32_t end = 0;
-
-        // The number of white spaces at the start of this node line. For identation-sensitive languages.
-        uint8_t iden = 0;
+        // the fields are written in the order they are the largest of, so a node of a tree
+        // is no more bytes than the ones it holds
 
         // Parent (filled after parsing full CST)
         const Node* parent = nullptr;
@@ -171,6 +96,24 @@ namespace langmaker::CST {
         // A node only stores it's own errors. It's parent only carries the "child_has_error" flag,
         // so errors are never reported twice.
         Errors errors = {};
+
+        // Name of CST rule
+        Name rule = {};
+
+        // The node start and end position on file
+        uint32_t start = 0;
+        uint32_t end = 0;
+
+        // Kind of CST node
+        Kind kind = GRAMMAR;
+
+        // The term position on the PEG production rule which generated it
+        uint8_t term = 0;
+
+        // The number of white spaces at the start of this node line. For identation-sensitive languages.
+        uint8_t iden = 0;
+
+        // Whether a node below this one holds an error, so errors are never reported twice
         bool child_has_error = false;
 
         const char* kind_str() const {
@@ -264,23 +207,101 @@ namespace langmaker::CST {
         }
     };
 
+    /** Where the nodes of a tree are kept: the tree of a document is one store, of blocks of
+        nodes, so a node allocates nothing of its own, the nodes below a node are a range of
+        the store, and the tree of a document is freed at once.
+
+        The store holds the nodes of the tree, which are kept until the tree ends, and the
+        nodes a rule reads the terms of it into, which are read into again by the next rule
+        which reads there: a rule reads the nodes of its terms into the level of it, and
+        reads them into the tree where the rule ends. */
+    struct Store {
+
+        /** How many nodes a block of the store holds, which is the room the nodes of a text
+            are read into before another block is made. */
+        static constexpr uint32_t BLOCK = 1u << 14;
+
+        /* The nodes of the tree, which are no range of a level. */
+        std::vector<Node*> blocks = {};
+        uint32_t in_block = BLOCK;
+        uint32_t block_size = BLOCK;
+
+        /* The nodes a rule reads the terms of it into, which are a stack: a level is a range
+           of it, and where the rule ends, the range is the tree and the stack is read into
+           again. No node of a tree points into the level: a node which holds nodes holds
+           them as a range of the tree, so a level which grows moves them where it reads them,
+           and a range of a level is a range of nodes next to each other. */
+        std::vector<Node> level = {};
+
+        /* The errors a node of the tree holds, which are kept as a list of them: a list is
+           the number of them and the errors after it, on their own boundary. */
+        static constexpr uint32_t ERROR_WORDS = (uint32_t) ((sizeof(err::CST::Error) + 3) / 4);
+        std::vector<uint32_t*> error_blocks = {};
+        /* The lists of errors which are read into the blocks, which are the ones a text being
+           written read: a list is destroyed where the store is, and a text which is read holds
+           no error at all. */
+        std::vector<std::pair<err::CST::Error*, uint32_t>> error_lists = {};
+        uint32_t error_in_block = 0;
+        uint32_t error_block_size = BLOCK * ERROR_WORDS;
+
+        Store() = default;
+        Store(const Store&) = delete;
+        Store& operator=(const Store&) = delete;
+        ~Store();
+
+        /** Where a number of nodes are kept, which are a range of the store until it is
+            freed: a range is a range of one block, so a block which holds no room for it is
+            made for it. */
+        Node* nodes(const uint32_t count);
+
+        /** A node of the level being read, which is where a reading of it keeps the nodes of
+            it, and where a node reads one of them. */
+        const Node& level_at(const uint32_t at) const { return this->level[at]; }
+        Node& level_node(const uint32_t at) { return this->level[at]; }
+
+        /** Reads a node into the level being read, which is where the terms of a rule read
+            the nodes of them. */
+        void level_push(Node&& node) { this->level.push_back(std::move(node)); }
+
+        /** Where a node of the level being read is written: a node of a tree is built where
+            it is read, and is no node which is read and then moved. */
+        Node& level_emplace() { return this->level.emplace_back(); }
+
+        /** How many nodes the level being read holds, and where it is read into again. */
+        uint32_t level_size() const { return (uint32_t) this->level.size(); }
+        void level_rewind(const uint32_t at) { this->level.resize(at); }
+
+        /** Where a number of errors are kept, which a node of the tree holds: the count of
+            them is kept before them. */
+        const uint32_t* errors(const uint32_t count);
+
+        /** Writes an error where the ones a list of them reads are kept. */
+        static err::CST::Error* errors_of(const uint32_t* at);
+    };
+
     // The nodes below a node, and the store of a tree
 
     inline const Node& Kids::operator[](const size_t index) const { return this->at[index]; }
     inline const Node* Kids::end() const { return this->at + this->count; }
 
-    inline const Node* Store::level_at(const uint32_t at) const {
-        return this->level_blocks[at >> SHIFT] + (at & MASK);
+    inline const err::CST::Error* Errors::begin() const {
+        return this->at == nullptr ? nullptr : Store::errors_of(this->at);
     }
 
-    inline Node& Store::level_node(const uint32_t at) {
-        return this->level_blocks[at >> SHIFT][at & MASK];
+    inline const err::CST::Error* Errors::end() const {
+        return this->at == nullptr ? nullptr : Store::errors_of(this->at) + this->at[0];
+    }
+
+    inline err::CST::Error* Store::errors_of(const uint32_t* at) {
+        return (err::CST::Error*) (at + 2);
     }
 
     inline Store::~Store() {
+        for (const auto& [at, count] : this->error_lists) {
+            for (uint32_t one = 0; one < count; one++) at[one].~Error();
+        }
         for (Node* block : this->blocks) delete[] block;
-        for (Node* block : this->level_blocks) delete[] block;
-        for (err::CST::Error* block : this->error_blocks) delete[] block;
+        for (uint32_t* block : this->error_blocks) delete[] block;
     }
 
     inline Node* Store::nodes(const uint32_t count) {
@@ -294,31 +315,26 @@ namespace langmaker::CST {
         return out;
     }
 
-    inline Node* Store::level_room(const uint32_t count) {
-        const uint32_t offset = this->level_used & MASK;
-        const uint32_t block = this->level_used >> SHIFT;
-        // a range of the level is a range of one block of it: a block which holds no room for
-        // it is made, and the range is read at the start of the block after the one in use
-        if (this->level_blocks.size() <= block || offset + count > BLOCK) {
-            const uint32_t next = this->level_blocks.size() <= block ? block : block + 1;
-            this->level_used = next << SHIFT;
-            while (this->level_blocks.size() <= next) this->level_blocks.push_back(new Node[BLOCK]);
-        }
-        Node* out = this->level_blocks[this->level_used >> SHIFT] + (this->level_used & MASK);
-        this->level_used += count;
-        return out;
-    }
-
-    inline err::CST::Error* Store::errors(const uint32_t count) {
+    inline const uint32_t* Store::errors(const uint32_t count) {
         if (count == 0) return nullptr;
-        if (this->error_blocks.empty() || this->error_in_block + count > this->error_block_size) {
-            this->error_block_size = count > BLOCK ? count : BLOCK;
-            this->error_blocks.push_back(new err::CST::Error[this->error_block_size]);
+        // a list of errors is the count of them and the errors after it, which start where
+        // the count and the bytes which keep them on their own boundary end
+        const uint32_t words = 2 + count * ERROR_WORDS;
+        if (this->error_blocks.empty() || this->error_in_block + words > this->error_block_size) {
+            this->error_block_size = words > BLOCK * ERROR_WORDS ? words : BLOCK * ERROR_WORDS;
+            this->error_blocks.push_back(new uint32_t[this->error_block_size]);
             this->error_in_block = 0;
         }
-        err::CST::Error* out = this->error_blocks.back() + this->error_in_block;
-        this->error_in_block += count;
-        return out;
+        uint32_t* out = this->error_blocks.back() + this->error_in_block;
+        this->error_in_block += words;
+        out[0] = count;
+        // the lists of errors are read where they are kept, and a list is a range which says
+        // how many errors are in it by the number kept before them
+        const uint32_t* held = out;
+        err::CST::Error* at = errors_of(held);
+        for (uint32_t one = 0; one < count; one++) new (&at[one]) err::CST::Error();
+        this->error_lists.emplace_back(at, count);
+        return held;
     }
 
     /** Links every node to its parent; call it once, after parsing. */

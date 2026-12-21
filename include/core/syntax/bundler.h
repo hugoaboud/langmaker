@@ -155,6 +155,7 @@ namespace langmaker::syntax {
                         << ", .is_macro = " << (rule.is_macro ? "true" : "false")
                         << ", .is_stack = " << (rule.is_stack ? "true" : "false")
                         << ", .root_permanent = " << (rule.root_permanent ? "true" : "false")
+                        << ", .terminal = " << (rule.terminal ? "true" : "false")
                         << " },\n";
                 }
                 body << "    };\n\n";
@@ -391,21 +392,20 @@ namespace langmaker::syntax {
 
                 body << "    /** The terms " << from << ".." << to << " of the grammar, by the alternatives of them. */\n";
                 body << "    syntax::Reading " << alts_name(from, to) << "(syntax::Parser& p, size_t pos) {\n";
+                body << "        syntax::Reading best = {};\n";
+                body << "        bool any = false;\n";
                 for (size_t at = 0; at < alts.size(); at++) {
                     const std::string name = seq_name(alts[at].first, alts[at].second);
-                    if (at == 0) {
-                        body << "        syntax::Reading best = " << name << "(p, pos);\n";
-                        body << "        if (best.ok) return best;\n";
-                        continue;
-                    }
                     // the alternative which got the furthest into the text is what a text being
                     // written is told of, which is why a text is not read
                     body << "        {\n";
+                    body << "            const uint32_t mark = p.level_size();\n";
                     body << "            syntax::Reading one = " << name << "(p, pos);\n";
                     body << "            if (one.ok) return one;\n";
-                    body << "            if (one.len > best.len) best = std::move(one);\n";
+                    body << "            p.alternative_lost(best, any, one, mark);\n";
                     body << "        }\n";
                 }
+                body << "        (void) any;\n";
                 body << "        return best;\n";
                 body << "    }\n\n";
             }
@@ -450,7 +450,7 @@ namespace langmaker::syntax {
                 if (plain && term.kind == syntax::Term::END) {
                     // the end of the text reads nothing, and a term which reads nothing ends a
                     // repetition of itself, so what it reads is where the text ends
-                    if (needed) body << "        if (it < p.len) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                    if (needed) body << "        if (it < p.len) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
                     body << "        index += 1;\n";
                     return;
                 }
@@ -473,7 +473,7 @@ namespace langmaker::syntax {
                     body << "        index += 1;\n";
                     return;
                 }
-                body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                body << "        if (!(" << test << ")) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
                 body << "        p.push(p.text_node(index, it, it + " << size << "));\n";
                 body << "        it += " << size << ";\n";
                 body << "        index += 1;\n";
@@ -493,7 +493,7 @@ namespace langmaker::syntax {
                     body << "        index += 1;\n";
                     return;
                 }
-                body << "        if (!(" << test << ")) return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                body << "        if (!(" << test << ")) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
                 body << "        p.push(p.text_node(index, it, it + 1));\n";
                 body << "        it++;\n";
                 body << "        index += 1;\n";
@@ -518,7 +518,7 @@ namespace langmaker::syntax {
                 }
 
                 body << "            if (it == start) {\n";
-                if (needed) body << "                return p.stopped(out, nodes, it, pos, " << at << ");\n";
+                if (needed) body << "                { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
                 body << "            }\n";
                 body << "            else p.push(p.text_node(index, start, it));\n";
                 body << "        }\n";
@@ -540,7 +540,7 @@ namespace langmaker::syntax {
                 // says so of the rule where the text being written is
                 std::string read = "p.step(" + std::to_string(at) + ", index, it)";
                 std::string keep = "";
-                std::string fail = "return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", one);";
+                std::string fail = "{ p.stop(out, nodes, it, pos, " + std::to_string(at) + ", one); return out; }";
                 std::string lost = needed ? "failed = std::move(one);" : "";
                 if (code) {
                     const syntax::Rule& rule = grammar.rules[found->second];
@@ -548,7 +548,7 @@ namespace langmaker::syntax {
                     read = alts_name(rule.from, rule.to) + "(p, it)";
                     keep = "p.rule_node(" + name + ", index, it, one);";
                     fail = "{ syntax::Reading said = p.rule_failed(" + name + ", index, it, one);"
-                        + " return p.stop(out, nodes, it, pos, " + std::to_string(at) + ", said); }";
+                        + " p.stop(out, nodes, it, pos, " + std::to_string(at) + ", said); return out; }";
                     lost = needed ? "failed = p.rule_failed(" + name + ", index, it, one);" : "";
                 }
 
@@ -590,7 +590,7 @@ namespace langmaker::syntax {
                 body << "                count++;\n";
                 body << "                if (one.len == 0) break;\n";
                 body << "            }\n";
-                if (needed) body << "            if (count == 0) return p.stop(out, nodes, it, pos, " << at << ", failed);\n";
+                if (needed) body << "            if (count == 0) { p.stop(out, nodes, it, pos, " << at << ", failed); return out; }\n";
                 body << "            index += count == 0 ? 1 : terms;\n";
                 body << "        }\n";
             }

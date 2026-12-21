@@ -265,7 +265,8 @@ namespace langmaker::syntax {
                     .to = (uint32_t) terms.size(),
                     .is_macro = one->is_macro.value.boolean,
                     .is_stack = one->is_stack.value.boolean,
-                    .root_permanent = one->root_permanent.value.boolean
+                    .root_permanent = one->root_permanent.value.boolean,
+                    .terminal = one->terminal.value.boolean
                 });
 
                 for (const auto& [at, it] : placed) inner(at, *it);

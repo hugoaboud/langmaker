@@ -295,8 +295,8 @@ qb_suite(syntax_bundler, "syntax > bundler", {
 
             const std::string code = written(schema);
             qb_assert(holds(code, "const syntax::Rule GRAMMAR_RULES[] = {"))
-            qb_assert(holds(code, "{ .name = \"grammar\", .from = 0, .to = 1, .is_macro = false, .is_stack = false, .root_permanent = false },"))
-            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false, .is_stack = false, .root_permanent = false },"))
+            qb_assert(holds(code, "{ .name = \"grammar\", .from = 0, .to = 1, .is_macro = false, .is_stack = false, .root_permanent = false, .terminal = false },"))
+            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false, .is_stack = false, .root_permanent = false, .terminal = false },"))
             qb_assert(holds(code, ".rule_count = 2u,"))
         })
 
@@ -308,7 +308,7 @@ qb_suite(syntax_bundler, "syntax > bundler", {
             schema.rule("@verb", 1, 2, true);
 
             const std::string code = written(schema);
-            qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true, .is_stack = false, .root_permanent = false },"))
+            qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true, .is_stack = false, .root_permanent = false, .terminal = false },"))
         })
 
         qb_test("a rule declared as a stack is written as one", {
@@ -319,7 +319,7 @@ qb_suite(syntax_bundler, "syntax > bundler", {
             schema.rule("stack", 1, 2, false, true, true);
 
             const std::string code = written(schema);
-            qb_assert(holds(code, "{ .name = \"stack\", .from = 1, .to = 2, .is_macro = false, .is_stack = true, .root_permanent = true },"))
+            qb_assert(holds(code, "{ .name = \"stack\", .from = 1, .to = 2, .is_macro = false, .is_stack = true, .root_permanent = true, .terminal = false },"))
         })
 
         qb_test("the grammar table reads the tables which were written", {

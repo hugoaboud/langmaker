@@ -645,11 +645,11 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", 0);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "Nodes by_rule(Nodes from, const char* rule, const uint16_t index) {"))
                 qb_assert(holds(code, "void by_rule_in(Nodes& out, const langmaker::CST::Node& node, const char* rule, const uint16_t index) {"))
-                qb_assert(holds(code, "Nodes by_group(Nodes from, const char* rule, const uint16_t term) {"))
-                qb_assert(holds(code, "Nodes by_index(Nodes from, const uint16_t term) {"))
-                qb_assert(holds(code, "Nodes by_parent(Nodes from) {"))
+                qb_assert(holds(code, "Nodes by_rule(const Nodes& from, const char* rule, const uint16_t index) {"))
+                qb_assert(holds(code, "Nodes by_group(const Nodes& from, const char* rule, const uint16_t term) {"))
+                qb_assert(holds(code, "Nodes by_index(const Nodes& from, const uint16_t term) {"))
+                qb_assert(holds(code, "Nodes by_parent(const Nodes& from) {"))
                 qb_assert(holds(code, "Nodes by_position(Nodes nodes) {"))
                 qb_assert(holds(code, "langmaker::AST::Data as_text(const langmaker::CST::Node& node) {"))
                 qb_assert(holds(code, "langmaker::AST::Data as_number(const langmaker::CST::Node& node, const std::string& input) {"))

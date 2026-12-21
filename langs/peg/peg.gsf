@@ -6,10 +6,13 @@
 // A rule of the grammar: what it is called, and the terms it reads
 Definition:
   name = text_of(name)
+  // a rule written `@name` keeps what it read, for the expansions of it
   is_macro = exists(0)
   // a rule read as a stack is written `%name`, and one whose first capture stays is `%%`
   is_stack = exists(1)
   root_permanent = exists(2)
+  // a rule written `#name` is a text of the tree, and holds no node below it
+  terminal = exists(3)
   alternatives[] = #Alternative(alternatives.sequence)
 
 // An alternative of a rule, or of a group: the terms written in it

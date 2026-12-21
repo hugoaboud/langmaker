@@ -1031,7 +1031,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             qb_assert(res.ok == false)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors.front().code == err::AST::MISSING_PROP)
-            qb_assert(res.errors.front().message() == "Animal.name: no value reads it")
+            qb_assert(res.errors.front().message() == "AST property 'Animal.name' missing")
             delete res.ast;
         })
     })
@@ -1242,7 +1242,7 @@ qb_suite(semantics_parser, "semantics > parser", {
             qb_assert(res.ok == false)
             qb_assert(res.errors.size() == 1)
             qb_assert(res.errors.front().code == err::AST::MISSING_PROP)
-            qb_assert(res.errors.front().message() == "Root.missing: no value reads it")
+            qb_assert(res.errors.front().message() == "AST property 'Root.missing' missing")
             delete res.ast;
         })
 
