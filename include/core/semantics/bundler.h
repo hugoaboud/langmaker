@@ -46,6 +46,9 @@ namespace langmaker::semantics {
             const Grammar& grammar;
             std::ostringstream out = {};
 
+            /** The ruleset the builder of which is written, which a case of it is converted to. */
+            std::string ruleset_here = {};
+
             Writer(const Grammar& grammar): grammar(grammar) {}
 
             // What the schema says of a rule and of a prop
@@ -154,11 +157,71 @@ namespace langmaker::semantics {
                 return out;
             }
 
-            /** The rule a transform builds, which is null when it builds the case of a ruleset. */
+            /** The rule a transform builds, which is a node of any kind when it names
+                nothing the schema holds, and the ruleset of it when it builds one. */
             const char* built(const Transform& transform) const {
                 if (transform.name_to <= transform.name_from) return "Node";
                 const char* name = this->grammar.names[transform.name_from];
-                return this->grammar.find_rule(name) == nullptr ? "Node" : name;
+                if (this->grammar.find_rule(name) != nullptr) return name;
+                if (this->grammar.find_ruleset(name) != nullptr) return name;
+                return "Node";
+            }
+
+            /** The ruleset a transform builds, which is null when it builds a rule of one. */
+            const Ruleset* ruleset_of(const Transform& transform) const {
+                if (transform.kind != Transform::RULE || transform.name_to <= transform.name_from) return nullptr;
+                return this->grammar.find_ruleset(this->grammar.names[transform.name_from]);
+            }
+
+            /** Whether a prop holds a node of a ruleset, which is a variant of the rules of it. */
+            bool variant_of_prop(const Prop& prop) const {
+                const Transform* transform = this->first(prop);
+                return transform != nullptr && this->ruleset_of(*transform) != nullptr;
+            }
+
+            /**
+                The rules a ruleset holds: the rules of the cases of it, and the ones of the
+                rulesets the cases of it name, since a ruleset is a union of rules and a case
+                which names a ruleset names the rules of it. A rule is held once.
+            */
+            void leaves_of(const Ruleset& ruleset, std::vector<const char*>& out) const {
+                std::vector<const Ruleset*> seen = { &ruleset };
+                this->leaves_in(ruleset, out, seen);
+            }
+
+            void leaves_in(const Ruleset& ruleset, std::vector<const char*>& out, std::vector<const Ruleset*>& seen) const {
+                for (uint32_t at = ruleset.from; at < ruleset.to; at++) {
+                    const Case& item = this->grammar.cases[at];
+                    const Ruleset* inner = this->grammar.find_ruleset(item.name);
+
+                    // a case which names a ruleset hands the node to it, and the rules of it
+                    // are the ones of this ruleset as well
+                    if (inner != nullptr) {
+                        bool visited = false;
+                        for (const Ruleset* one : seen) {
+                            if (one == inner) visited = true;
+                        }
+                        if (visited) continue;
+                        seen.push_back(inner);
+                        this->leaves_in(*inner, out, seen);
+                        continue;
+                    }
+                    if (this->grammar.find_rule(item.name) == nullptr) continue;
+
+                    bool held = false;
+                    for (const char* one : out) {
+                        if (std::string(one) == item.name) held = true;
+                    }
+                    if (!held) out.push_back(item.name);
+                }
+            }
+
+            /** The type a prop holds a node by: the rule it builds, the ruleset which holds
+                the rules of it, or a node of any kind. */
+            std::string node_type(const Transform& transform) const {
+                const char* name = this->built(transform);
+                if (this->grammar.find_ruleset(name) != nullptr) return name;
+                return std::string(name) + "*";
             }
 
             /** The type of the member a prop is held by. */
@@ -167,11 +230,46 @@ namespace langmaker::semantics {
 
                 const Transform* transform = this->first(prop);
                 const bool nodes = !this->value(prop);
-                const std::string held = nodes ? std::string(this->built(*transform)) + "*" : "langmaker::AST::Data";
+                const std::string held = nodes ? this->node_type(*transform) : "langmaker::AST::Data";
 
                 if (prop.cardinality == Prop::LIST) return "std::vector<" + held + ">";
                 if (prop.cardinality == Prop::MAP) return "std::unordered_map<std::string, " + held + ">";
                 return held;
+            }
+
+            /**
+                The type of the parameter a prop is given to the constructor of a node by:
+                a prop of one value is the value of it, and one which may hold nothing is a
+                value which may hold none of it, so a node is built without it. A list and a
+                map hold the many values of them, which a node is built with as they are.
+            */
+            std::string param_type(const Prop& prop) const {
+                const std::string held = this->type_of(prop);
+                if (prop.cardinality != Prop::SINGLE) return held;
+                if (prop.optional) return "std::optional<" + held + ">";
+                return held;
+            }
+
+            /** The value a prop of nothing holds: a node of no kind, or a value of no text. */
+            static std::string empty_of(const std::string& type) {
+                if (!type.empty() && type.back() == '*') return "nullptr";
+                return type + "{}";
+            }
+
+            /** The value a parameter of a prop holds, as the member of it is built of it: a
+                prop which may hold nothing holds none of it where the parameter holds none. */
+            std::string param_value(const Prop& prop) const {
+                if (prop.cardinality != Prop::SINGLE || !prop.optional) {
+                    return "std::move(" + std::string(prop.key) + ")";
+                }
+                return "std::move(" + std::string(prop.key) + ").value_or(" + empty_of(this->type_of(prop)) + ")";
+            }
+
+            /** The node a prop holds, as the code of an expression which reads it: a prop of
+                a ruleset holds a variant of the rules of it, and the node is the one it holds. */
+            std::string node_of(const Prop& prop, const std::string& expr) const {
+                if (!this->variant_of_prop(prop)) return expr;
+                return std::string(this->built(*this->first(prop))) + "_node(" + expr + ")";
             }
 
             // The nodes of the ast
@@ -211,7 +309,6 @@ namespace langmaker::semantics {
                 out << "        virtual void collect_errors(std::vector<langmaker::err::AST::Error>& out) const = 0;\n";
                 out << "        virtual std::string to_str(std::string file, uint16_t depth = 0) const = 0;\n";
                 out << "        virtual std::string to_json(std::string file) const = 0;\n";
-                out << "        virtual void destroy() const = 0;\n";
                 out << "        virtual void check(langmaker::semantics::Checker& checker) const = 0;\n";
                 // an ast expression reads the props of the nodes above the one it builds, so
                 // a node says what a prop of it holds, whatever it holds
@@ -246,10 +343,53 @@ namespace langmaker::semantics {
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
                     out << "    struct " << this->grammar.rules[at].name << ";\n";
                 }
-                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
-                    out << "    struct " << this->grammar.rulesets[at].name << ";\n";
-                }
                 out << "\n";
+            }
+
+            /**
+                The rulesets of the gsf: a ruleset is an alias for the union of the rules of
+                the cases of it, which is a std::variant of the nodes of them, so a node held
+                by one is checked at run time, and no node carries a kind of its own. The
+                nodes of a ruleset are only forward declared here, so what a variant of them
+                is read by is written with them, below the rules of the gsf.
+            */
+            void rulesets() {
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
+                    const Ruleset& ruleset = this->grammar.rulesets[at];
+                    std::vector<const char*> leaves = {};
+                    this->leaves_of(ruleset, leaves);
+
+                    out << "    /** The ruleset `" << ruleset.name << "` of the gsf: the rule a case of it is. */\n";
+                    out << "    using " << ruleset.name << " = std::variant<";
+                    if (leaves.empty()) out << "Node*";
+                    for (size_t one = 0; one < leaves.size(); one++) {
+                        if (one > 0) out << ", ";
+                        out << leaves[one] << "*";
+                    }
+                    out << ">;\n\n";
+                }
+            }
+
+            /** The code which reads the node a ruleset holds, written once the rules of the
+                gsf are declared: a node is one of the rules of the cases of the ruleset, so
+                a node of it is read as a node of the ast, whichever case it is of. */
+            void ruleset_nodes() {
+                for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
+                    const Ruleset& ruleset = this->grammar.rulesets[at];
+                    out << "    /** The node a `" << ruleset.name << "` holds, whichever case of it a node\n";
+                    out << "        is, which is null where it holds none. */\n";
+                    out << "    inline Node* " << ruleset.name << "_node(const " << ruleset.name << "& value) {\n";
+                    out << "        return std::visit([](auto* one) -> Node* { return one; }, value);\n";
+                    out << "    }\n\n";
+                }
+                if (this->grammar.ruleset_count > 0) {
+                    out << "    /** The node of a ruleset as a case of another ruleset, which holds the\n";
+                    out << "        rules of the one it is. */\n";
+                    out << "    template <typename To, typename From>\n";
+                    out << "    To ruleset_as(const From& value) {\n";
+                    out << "        return std::visit([](auto* one) -> To { return one; }, value);\n";
+                    out << "    }\n\n";
+                }
             }
 
             void rules() {
@@ -265,6 +405,7 @@ namespace langmaker::semantics {
                     }
                     if (rule.to > rule.from) out << "\n";
 
+                    this->constructor(rule);
                     this->methods(rule);
                     out << "    };\n\n";
                 }
@@ -296,13 +437,34 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
             }
 
+            /**
+                The constructor of a node: the props it holds are the arguments of it, in the
+                order the gsf writes them, and a node of no prop is built of nothing. A prop
+                which may hold nothing is given as a value which may hold none of it, and a
+                list or a map is given as the many it holds, so a node is built of the props
+                a gsf declares and of no other.
+            */
+            void constructor(const Rule& rule) {
+                out << "        /** A node of the rule `" << rule.name << "`, out of the props of it. */\n";
+                out << "        " << rule.name << "(";
+
+                bool first = true;
+                for (const uint32_t prop_at : this->props_of(rule)) {
+                    const Prop& prop = this->grammar.props[prop_at];
+                    if (!first) out << ", ";
+                    first = false;
+                    out << this->param_type(prop) << ' ' << prop.key << " = {}";
+                }
+                out << ");\n\n";
+            }
+
             /** What a node of the ast says of itself, and what it holds: written below it. */
             void methods(const Rule& rule) {
                 out << "        const char* kind_str() const override;\n\n";
                 out << "        void collect_errors(std::vector<langmaker::err::AST::Error>& out) const override;\n\n";
                 out << "        std::string to_str(std::string file, uint16_t depth = 0) const override;\n\n";
                 out << "        std::string to_json(std::string file) const override;\n\n";
-                out << "        void destroy() const override;\n\n";
+                out << "        ~" << rule.name << "() override;\n\n";
                 out << "        void check(langmaker::semantics::Checker& checker) const override;\n";
 
                 // a node says what a prop of it holds, when an ast expression reads one
@@ -324,7 +486,7 @@ namespace langmaker::semantics {
                 for (const uint32_t at : this->props_of(rule)) {
                     const Prop& prop = this->grammar.props[at];
                     if (this->value(prop) || prop.cardinality != Prop::SINGLE) continue;
-                    out << "        if (std::string(key) == " << quoted(prop.key) << ") return this->" << prop.key << ";\n";
+                    out << "        if (std::string(key) == " << quoted(prop.key) << ") return " << this->node_of(prop, "this->" + std::string(prop.key)) << ";\n";
                 }
                 out << "        return nullptr;\n";
                 out << "    }\n\n";
@@ -356,30 +518,53 @@ namespace langmaker::semantics {
             /** The methods of every node, written once all of them are declared. */
             void bodies() {
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->body(this->grammar.rules[at]);
+                for (uint32_t at = 0; at < this->grammar.rule_count; at++) this->constructs(this->grammar.rules[at]);
             }
 
-            /** The code which destroys a tree of nodes: a node owns the nodes it holds, so
-                a tree is destroyed at its root, once, and never a node at a time. */
+            /** The code of the constructor of a node: the arguments of it, as it holds them. */
+            void constructs(const Rule& rule) {
+                out << "    inline " << rule.name << "::" << rule.name << "(";
+
+                bool first = true;
+                for (const uint32_t prop_at : this->props_of(rule)) {
+                    const Prop& prop = this->grammar.props[prop_at];
+                    if (!first) out << ", ";
+                    first = false;
+                    out << this->param_type(prop) << ' ' << prop.key;
+                }
+                out << ")";
+
+                bool any = false;
+                for (const uint32_t prop_at : this->props_of(rule)) {
+                    const Prop& prop = this->grammar.props[prop_at];
+                    out << (any ? ", " : " : ");
+                    any = true;
+                    out << prop.key << "(" << this->param_value(prop) << ")";
+                }
+                out << " {}\n\n";
+            }
+
+            /** The code which deletes a tree of nodes: a node owns the nodes it holds, so a
+                node is deleted by deleting the one which holds it, and a tree at its root. */
             void destroyers() {
                 for (uint32_t at = 0; at < this->grammar.rule_count; at++) {
                     const Rule& rule = this->grammar.rules[at];
 
-                    out << "    inline void " << rule.name << "::destroy() const {\n";
+                    out << "    inline " << rule.name << "::~" << rule.name << "() {\n";
                     for (const uint32_t prop_at : this->props_of(rule)) {
                         const Prop& prop = this->grammar.props[prop_at];
                         if (this->value(prop)) continue;
 
                         if (prop.cardinality == Prop::SINGLE) {
-                            out << "        if (this->" << prop.key << " != nullptr) this->" << prop.key << "->destroy();\n";
+                            out << "        delete " << this->node_of(prop, "this->" + std::string(prop.key)) << ";\n";
                         }
                         else if (prop.cardinality == Prop::LIST) {
-                            out << "        for (const auto* it : this->" << prop.key << ") if (it != nullptr) it->destroy();\n";
+                            out << "        for (auto& it : this->" << prop.key << ") delete " << this->node_of(prop, "it") << ";\n";
                         }
                         else {
-                            out << "        for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->destroy();\n";
+                            out << "        for (auto& it : this->" << prop.key << ") delete " << this->node_of(prop, "it.second") << ";\n";
                         }
                     }
-                    out << "        delete this;\n";
                     out << "    }\n\n";
                 }
             }
@@ -394,13 +579,13 @@ namespace langmaker::semantics {
                     const Prop& prop = this->grammar.props[at];
                     if (this->value(prop)) continue;
                     if (prop.cardinality == Prop::SINGLE) {
-                        out << "            if (this->" << prop.key << " != nullptr) this->" << prop.key << "->collect_errors(out);\n";
+                        out << "            if (const Node* node = " << this->node_of(prop, "this->" + std::string(prop.key)) << ") node->collect_errors(out);\n";
                     }
                     else if (prop.cardinality == Prop::LIST) {
-                        out << "            for (const auto* it : this->" << prop.key << ") if (it != nullptr) it->collect_errors(out);\n";
+                        out << "            for (const auto& it : this->" << prop.key << ") if (const Node* node = " << this->node_of(prop, "it") << ") node->collect_errors(out);\n";
                     }
                     else {
-                        out << "            for (const auto& it : this->" << prop.key << ") if (it.second != nullptr) it.second->collect_errors(out);\n";
+                        out << "            for (const auto& it : this->" << prop.key << ") if (const Node* node = " << this->node_of(prop, "it.second") << ") node->collect_errors(out);\n";
                     }
                 }
                 out << "        }\n\n";
@@ -460,13 +645,13 @@ namespace langmaker::semantics {
                     // a prop which holds nodes is checked by the nodes it holds
                     if (transform->kind == Transform::RULE) {
                         if (prop.cardinality == Prop::SINGLE) {
-                            out << "            if (" << member << " != nullptr) " << member << "->check(checker);\n";
+                            out << "            if (const Node* node = " << this->node_of(prop, member) << ") node->check(checker);\n";
                         }
                         else if (prop.cardinality == Prop::LIST) {
-                            out << "            for (const auto* it : " << member << ") if (it != nullptr) it->check(checker);\n";
+                            out << "            for (const auto& it : " << member << ") if (const Node* node = " << this->node_of(prop, "it") << ") node->check(checker);\n";
                         }
                         else {
-                            out << "            for (const auto& it : " << member << ") if (it.second != nullptr) it.second->check(checker);\n";
+                            out << "            for (const auto& it : " << member << ") if (const Node* node = " << this->node_of(prop, "it.second") << ") node->check(checker);\n";
                         }
                         continue;
                     }
@@ -540,16 +725,16 @@ namespace langmaker::semantics {
                 }
                 if (prop.cardinality == Prop::SINGLE) {
                     out << "            ss << " << quoted(prop.key) << " << \":\\n\";\n";
-                    out << "            if (this->" << prop.key << " != nullptr) ss << this->" << prop.key << "->to_str(file, depth + 1);\n";
+                    out << "            if (const Node* node = " << this->node_of(prop, "this->" + std::string(prop.key)) << ") ss << node->to_str(file, depth + 1);\n";
                     return;
                 }
                 if (prop.cardinality == Prop::LIST) {
                     out << "            ss << " << quoted(prop.key) << " << \": \" << this->" << prop.key << ".size() << \" nodes\\n\";\n";
-                    out << "            for (const auto* it : this->" << prop.key << ") if (it != nullptr) ss << it->to_str(file, depth + 1);\n";
+                    out << "            for (const auto& it : this->" << prop.key << ") { if (const Node* node = " << this->node_of(prop, "it") << ") ss << node->to_str(file, depth + 1); }\n";
                     return;
                 }
                 out << "            ss << " << quoted(prop.key) << " << \": \" << this->" << prop.key << ".size() << \" entries\\n\";\n";
-                out << "            for (const auto& it : this->" << prop.key << ") { if (it.second == nullptr) continue; ss << it.first << \":\\n\" << it.second->to_str(file, depth + 1); }\n";
+                out << "            for (const auto& it : this->" << prop.key << ") { if (const Node* node = " << this->node_of(prop, "it.second") << ") ss << it.first << \":\\n\" << node->to_str(file, depth + 1); }\n";
             }
 
             /** The line which prints a prop of a node, in the json of the tree. */
@@ -590,14 +775,16 @@ namespace langmaker::semantics {
                     return;
                 }
                 if (prop.cardinality == Prop::SINGLE) {
-                    out << "            ss << (this->" << prop.key << " == nullptr ? \"null\" : this->" << prop.key << "->to_json(file));\n";
+                    out << "            if (const Node* node = " << this->node_of(prop, "this->" + std::string(prop.key)) << ") ss << node->to_json(file);\n";
+                    out << "            else ss << \"null\";\n";
                     return;
                 }
                 if (prop.cardinality == Prop::LIST) {
                     out << "            ss << '[';\n";
                     out << "            for (size_t i = 0; i < this->" << prop.key << ".size(); i++) {\n";
                     out << "                if (i > 0) ss << ',';\n";
-                    out << "                ss << (this->" << prop.key << "[i] == nullptr ? \"null\" : this->" << prop.key << "[i]->to_json(file));\n";
+                    out << "                if (const Node* node = " << this->node_of(prop, "this->" + std::string(prop.key) + "[i]") << ") ss << node->to_json(file);\n";
+                    out << "                else ss << \"null\";\n";
                     out << "            }\n";
                     out << "            ss << ']';\n";
                     return;
@@ -607,7 +794,8 @@ namespace langmaker::semantics {
                 out << "            for (const auto& it : this->" << prop.key << ") {\n";
                 out << "                ss << (entry ? \"\" : \",\") << '\"' << json_escape(it.first) << \"\\\":\";\n";
                 out << "                entry = false;\n";
-                out << "                ss << (it.second == nullptr ? \"null\" : it.second->to_json(file));\n";
+                out << "                if (const Node* node = " << this->node_of(prop, "it.second") << ") ss << node->to_json(file);\n";
+                out << "                else ss << \"null\";\n";
                 out << "            }\n";
                 out << "            ss << '}';\n";
             }
@@ -738,7 +926,7 @@ namespace langmaker::semantics {
                 }
                 for (uint32_t at = 0; at < this->grammar.ruleset_count; at++) {
                     const char* name = this->grammar.rulesets[at].name;
-                    out << "        Node* build_" << name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
+                    out << "        " << name << " build_" << name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent = nullptr);\n";
                 }
                 out << "\n";
             }
@@ -1053,10 +1241,14 @@ namespace langmaker::semantics {
                 // a node of the ast is built out of the node of the cst it reads
                 if (transform.kind == Transform::RULE) {
                     const std::string builder = std::string("build_") + this->grammar.names[transform.name_from];
+                    // a ruleset builds the case of a node, which is a variant of the rules of
+                    // it, and a rule builds the node of it, which is a pointer
+                    const bool variant = this->ruleset_of(transform) != nullptr;
+                    const std::string type = this->built(transform);
                     out << indent << "for (const auto* one : found) {\n";
                     if (single) out << indent << "    if (" << filled << ") break;\n";
-                    out << indent << "    " << this->built(transform) << "* node = " << builder << "(*one, input, out);\n";
-                    out << indent << "    if (node == nullptr) continue;\n";
+                    out << indent << "    " << (variant ? type : type + "*") << " node = " << builder << "(*one, input, out);\n";
+                    out << indent << "    if (" << (variant ? type + "_node(node)" : "node") << " == nullptr) continue;\n";
                     if (single) out << indent << "    " << into << " = node;\n";
                     else if (prop.cardinality == Prop::LIST) out << indent << "    " << into << ".push_back(node);\n";
                     else {
@@ -1167,11 +1359,38 @@ namespace langmaker::semantics {
                 out << "        }\n\n";
             }
 
-            /** The code which builds the case of a ruleset a cst node is a case of. */
+            /** Whether a case of a ruleset names a ruleset, which builds the case of it. */
+            bool case_ruleset(const Case& item) const {
+                return this->grammar.find_ruleset(item.name) != nullptr;
+            }
+
+            /** The type a case of a ruleset builds: the rule of it, or the ruleset of it. */
+            std::string case_type(const Case& item) const {
+                if (this->case_ruleset(item)) return item.name;
+                return std::string(item.name) + "*";
+            }
+
+            /**
+                The code which builds the case of a ruleset a cst node is a case of: a rule of
+                the ruleset builds the node of it, which the variant of the ruleset holds, and
+                a case which names another ruleset builds the case of that one.
+            */
+            void case_return(const std::string& indent, const Case& item) {
+                const std::string type = this->case_type(item);
+                out << indent << type << " node = build_" << item.name << "(*one, input, parent);\n";
+                if (this->case_ruleset(item)) {
+                    out << indent << "if (" << type << "_node(node) != nullptr) return ruleset_as<" << this->ruleset_here << ">(node);\n";
+                }
+                else {
+                    out << indent << "if (node != nullptr) return node;\n";
+                }
+            }
+
             void builder(const Ruleset& ruleset) {
                 const std::string indent = "            ";
+                this->ruleset_here = ruleset.name;
 
-                out << "        Node* build_" << ruleset.name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {\n";
+                out << "        " << ruleset.name << " build_" << ruleset.name << "(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {\n";
 
                 for (uint32_t at = ruleset.from; at < ruleset.to; at++) {
                     const Case& item = this->grammar.cases[at];
@@ -1192,15 +1411,14 @@ namespace langmaker::semantics {
                             out << indent << "    for (const auto* one : mapped) {\n";
                             const std::string cst = this->cst_values(item.expr_from, item.expr_to, indent + "        ", "one");
                             out << indent << "        if (!ast_expression(" << item.expr_from << ", " << item.expr_to << ", parent, input, &" << cst << ")) continue;\n";
-                            out << indent << "        Node* node = build_" << item.name << "(*one, input, parent);\n";
-                            out << indent << "        if (node != nullptr) return node;\n";
+                            this->case_return(indent + "        ", item);
                             out << indent << "    }\n";
                         }
                         else {
                             const std::string cst = this->cst_values(item.expr_from, item.expr_to, indent + "    ", "&cst");
                             out << indent << "    if (ast_expression(" << item.expr_from << ", " << item.expr_to << ", parent, input, &" << cst << ")) {\n";
-                            out << indent << "        Node* node = build_" << item.name << "(cst, input, parent);\n";
-                            out << indent << "        if (node != nullptr) return node;\n";
+                            out << indent << "        const langmaker::CST::Node* one = &cst;\n";
+                            this->case_return(indent + "        ", item);
                             out << indent << "    }\n";
                         }
                         out << indent << "}\n\n";
@@ -1221,14 +1439,14 @@ namespace langmaker::semantics {
                         out << indent << "        {\n";
                         this->selector(item.from, item.to, indent + "            ", "read", mapped ? "&cst_of_case" : "&cst");
                         out << indent << "            for (const auto* target : read) {\n";
-                        out << indent << "                Node* node = build_" << item.name << "(*target, input, parent);\n";
-                        out << indent << "                if (node != nullptr) return node;\n";
+                        out << indent << "                const langmaker::CST::Node* one = target;\n";
+                        this->case_return(indent + "                ", item);
                         out << indent << "            }\n";
                         out << indent << "        }\n";
                     }
                     else {
-                        out << indent << "        Node* node = build_" << item.name << "(cst_of_case, input, parent);\n";
-                        out << indent << "        if (node != nullptr) return node;\n";
+                        out << indent << "        const langmaker::CST::Node* one = &cst_of_case;\n";
+                        this->case_return(indent + "        ", item);
                     }
 
                     if (mapped) out << indent << "    }\n";
@@ -1236,7 +1454,9 @@ namespace langmaker::semantics {
                     out << indent << "}\n\n";
                 }
 
-                out << indent << "return nullptr;\n";
+                // a ruleset which read no case of it holds none, which is the first case of it
+                // with no node, the variant of it being non empty
+                out << indent << "return " << ruleset.name << "();\n";
                 out << "        }\n\n";
             }
 
@@ -1278,7 +1498,9 @@ namespace langmaker::semantics {
             writer.out << "    }\n\n";
         }
         writer.forwards();
+        writer.rulesets();
         writer.rules();
+        writer.ruleset_nodes();
         writer.bodies();
         writer.destroyers();
         writer.helpers();
@@ -1288,6 +1510,9 @@ namespace langmaker::semantics {
         std::ostringstream body;
         body << "// The ast of a document, written by langmaker: do not edit.\n\n";
         body << "#include <algorithm>\n";
+        body << "#include <optional>\n";
+        body << "#include <unordered_map>\n";
+        body << "#include <variant>\n";
         body << "#include \"langmaker.h\"\n\n";
         body << "using namespace langmaker;\n\n";
         body << "namespace " << name << " {\n\n";

@@ -471,19 +471,19 @@ namespace langmaker::semantics {
         }
     };
 
-    /** A gsf compiled, and the tables it is read by: it lives as long as they do. */
+    /** A gsf compiled, and the tables it is read by: the tables hold what the compiler kept
+        of the ast, so the ast of a document is no part of them. */
     struct Compiled {
 
         Compiler compiler;
         Grammar grammar = {};
 
-        /** The ast the gsf was written as, and the document it was read of. */
-        gsf::Grammar gsf = {};
+        /** The document the gsf was read of. */
         std::string input = {};
 
-        Compiled(gsf::Grammar read, std::string input): gsf(read), input(std::move(input)) {
+        Compiled(const gsf::Grammar& gsf, std::string input): input(std::move(input)) {
             this->compiler.input = this->input;
-            this->grammar = this->compiler.compile(this->gsf);
+            this->grammar = this->compiler.compile(gsf);
         }
 
         Compiled(const Compiled&) = delete;
@@ -493,7 +493,7 @@ namespace langmaker::semantics {
     };
 
     /** Compiles the ast of a gsf document into the tables a parser reads it by. */
-    inline Compiled compile(gsf::Grammar grammar, std::string input) {
+    inline Compiled compile(const gsf::Grammar& grammar, std::string input) {
         return Compiled(grammar, std::move(input));
     }
 }

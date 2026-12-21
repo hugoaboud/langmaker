@@ -147,8 +147,8 @@ namespace {
         delete read.cst;
 
         syntax_tables.reset(new syntax::Compiled(syntax::compile(*grammar, syntax_text)));
-        // the tree of a grammar is destroyed at its root, which owns the nodes below it
-        grammar->destroy();
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+        delete grammar;
 
         // a syntax of no rule reads no document, and a host is told so before one is written
         if (!syntax_tables->ok) {
@@ -172,7 +172,7 @@ namespace {
         delete read_gsf.cst;
 
         semantics_tables.reset(new semantics::Compiled(*semantics, semantics_text));
-        semantics->destroy();
+        delete semantics;
 
         // a node of a tree is named by the rule it is of, and the rules of the language are
         // the kinds of the nodes the semantics of it builds
@@ -337,21 +337,21 @@ namespace {
             return type_json(declaration.name.text(text), color, italic, bold, underline);
         };
 
-        for (const auto* one : grammar->declarations) {
-            if (one == nullptr) continue;
-            const std::string kind = one->kind_str();
-
-            if (kind == "TypeDecl") {
-                push(types, type_of(*static_cast<const lss::TypeDecl*>(one)));
+        // a declaration is a type, a modifier of a type, or an assignment, which the
+        // variant of the ruleset of it says at run time
+        for (const auto& one : grammar->declarations) {
+            if (const auto* held = std::get_if<lss::TypeDecl*>(&one)) {
+                if (*held != nullptr) push(types, type_of(**held));
                 continue;
             }
-            if (kind == "ModifierDecl") {
-                push(modifiers, type_of(*static_cast<const lss::ModifierDecl*>(one)));
+            if (const auto* held = std::get_if<lss::ModifierDecl*>(&one)) {
+                if (*held != nullptr) push(modifiers, type_of(**held));
                 continue;
             }
-            if (kind != "AssignDecl") continue;
+            const auto* assign = std::get_if<lss::AssignDecl*>(&one);
+            if (assign == nullptr || *assign == nullptr) continue;
 
-            const auto* declaration = static_cast<const lss::AssignDecl*>(one);
+            const lss::AssignDecl* declaration = *assign;
             const std::string scope = declaration->scope.text(text);
 
             for (const auto* param : declaration->params) {
@@ -385,8 +385,8 @@ namespace {
             }
         }
 
-        // a tree of nodes is destroyed at its root, which owns the nodes below it
-        grammar->destroy();
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+        delete grammar;
 
         return "{\"ok\":true,\"style\":{"
             "\"types\":" + list_json(types) + ","
@@ -415,14 +415,14 @@ namespace {
         spec->collect_errors(errors);
         if (!errors.empty()) {
             const std::string out = errors_of(errors);
-            spec->destroy();
+            delete spec;
             return out;
         }
 
         const std::string out = "{\"ok\":true,\"spec\":" + spec->to_json(text) + "}";
 
-        // a tree of nodes is destroyed at its root, which owns the nodes below it
-        spec->destroy();
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+        delete spec;
         return out;
     }
 }

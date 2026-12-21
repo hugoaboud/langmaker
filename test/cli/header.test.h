@@ -60,9 +60,16 @@ int main(int argc, char* argv[]) {
     const zoo::Zoo* ast = zoo::build(*read.cst, text);
     delete read.cst;
 
-    for (const auto* one : ast->animals) std::cout << one->type->kind_str() << std::endl;
+    // the type of an animal is a ruleset, which a variant of the rules of it holds: the
+    // case a node is one of is what the variant says at run time
+    for (const auto* one : ast->animals) {
+        if (const auto* held = std::get_if<zoo::BirdType*>(&one->type)) std::cout << (*held)->kind_str() << std::endl;
+        else if (const auto* held = std::get_if<zoo::CatType*>(&one->type)) std::cout << (*held)->kind_str() << std::endl;
+        else if (const auto* held = std::get_if<zoo::DogType*>(&one->type)) std::cout << (*held)->kind_str() << std::endl;
+    }
 
-    ast->destroy();
+    // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+    delete ast;
     return 0;
 }
 )ANIMAL";
@@ -212,7 +219,7 @@ int main(int argc, char** argv) {
     const peg::Grammar* peg_ast = peg::build(*peg_read.cst, peg_text);
     delete peg_read.cst;
     syntax::Compiled syntax_compiled = syntax::compile(*peg_ast, peg_text);
-    peg_ast->destroy();
+    delete peg_ast;
     if (!syntax_compiled.ok) return 1;
 
     const syntax::res_t gsf_read = gsf::parse(gsf_text);
@@ -220,7 +227,7 @@ int main(int argc, char** argv) {
     const gsf::Grammar* gsf_ast = gsf::build(*gsf_read.cst, gsf_text);
     delete gsf_read.cst;
     semantics::Compiled semantics_compiled(*gsf_ast, gsf_text);
-    gsf_ast->destroy();
+    delete gsf_ast;
     const semantics::Grammar& semantics_grammar = semantics_compiled;
 
     const syntax::res_t read = syntax::parse(syntax_compiled, input);
@@ -250,7 +257,7 @@ int main(int argc, char** argv) {
     const auto* ast = lang::build(*read.cst, input);
     delete read.cst;
     std::cout << ast->to_json(input) << std::endl;
-    ast->destroy();
+    delete ast;
     return 0;
 }
 )READER";

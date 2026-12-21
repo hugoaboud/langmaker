@@ -19,22 +19,10 @@ namespace syntax_compiler_test {
         return held;
     }
 
-    /** The nodes a case builds, freed once the program is done with them: an ast is a tree
-        of places, and every one of them is written here as it is made. */
-    struct Owned {
-        std::vector<peg::Node*> nodes = {};
-        ~Owned() { for (peg::Node* one : nodes) delete one; }
-    };
-
-    inline Owned& owned() {
-        static Owned held = {};
-        return held;
-    }
-
-    /** Keeps a node of an ast, which is freed with the others at the end. */
+    /** Keeps a node of an ast: a node owns the nodes it holds, so the grammar of a case
+        deletes the tree of it where the case is done with it. */
     template <typename Node>
     Node* kept(Node* node) {
-        owned().nodes.push_back(node);
         return node;
     }
 
@@ -116,6 +104,19 @@ namespace syntax_compiler_test {
         return peg::Term::Kind::GROUP;
     }
 
+    /** The content of a term, which is a variant of the rules a term of the ast holds. */
+    inline peg::Content content_of(peg::Node* content) {
+        if (auto* one = dynamic_cast<peg::Literal*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::Charmap*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::Parameter*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::Macro*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::Stack*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::MarkerLeft*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::MarkerRight*>(content)) return peg::Content(one);
+        if (auto* one = dynamic_cast<peg::Rule*>(content)) return peg::Content(one);
+        return peg::Content();
+    }
+
     /** A term which reads a node of the cst, with the predicate and the modifier of it. */
     inline peg::Term* ast_term(
         peg::Node* content,
@@ -124,7 +125,7 @@ namespace syntax_compiler_test {
     ) {
         peg::Term* out = kept(new peg::Term());
         out->kind = kind_of(content);
-        out->content = content;
+        out->content = content_of(content);
         out->predicate = predicate;
         out->modifier = modifier;
         return out;

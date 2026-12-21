@@ -227,31 +227,41 @@ namespace langmaker::cli {
             const lss::Grammar* ast = lss::build(*read.cst, text);
             delete read.cst;
 
-            for (const auto* one : ast->declarations) {
-                const std::string kind = one->kind_str();
-
+            // a declaration is a type, a modifier of a type, or an assignment, which the
+            // variant of the ruleset of it says at run time
+            for (const auto& one : ast->declarations) {
                 // a type is a name, and the color and the style the editor draws it with
-                if (kind == "TypeDecl" || kind == "ModifierDecl") {
-                    const auto* declaration = static_cast<const lss::TypeDecl*>(one);
+                const auto* type_decl = std::get_if<lss::TypeDecl*>(&one);
+                const auto* modifier_decl = std::get_if<lss::ModifierDecl*>(&one);
+                const bool is_type = type_decl != nullptr && *type_decl != nullptr;
+                const bool is_modifier = modifier_decl != nullptr && *modifier_decl != nullptr;
+                if (is_type || is_modifier) {
+                    // a type and a modifier of it are both a name and the styles of it
                     Style::Type type = {};
-                    type.name = text_of(declaration->name, text);
+                    const auto held = [&](const auto& declaration) {
+                        type.name = text_of(declaration.name, text);
 
-                    for (const auto* param : declaration->params) {
-                        const std::string key = text_of(param->key, text);
-                        const std::string value = text_of(param->value, text);
+                        for (const auto* param : declaration.params) {
+                            const std::string key = text_of(param->key, text);
+                            const std::string value = text_of(param->value, text);
 
-                        if (key == "color") type.color = value;
-                        else if (key == "italic") type.italic = value == "true";
-                        else if (key == "bold") type.bold = value == "true";
-                        else if (key == "underline") type.underline = value == "true";
-                    }
+                            if (key == "color") type.color = value;
+                            else if (key == "italic") type.italic = value == "true";
+                            else if (key == "bold") type.bold = value == "true";
+                            else if (key == "underline") type.underline = value == "true";
+                        }
+                    };
+                    if (is_type) held(**type_decl);
+                    else held(**modifier_decl);
 
-                    (kind == "TypeDecl" ? style.types : style.modifiers).push_back(type);
+                    (is_type ? style.types : style.modifiers).push_back(type);
                     continue;
                 }
 
                 // an assignment says what a node, a reference or a text is styled as
-                const auto* declaration = static_cast<const lss::AssignDecl*>(one);
+                const auto* assign_decl = std::get_if<lss::AssignDecl*>(&one);
+                const lss::AssignDecl* declaration = assign_decl == nullptr ? nullptr : *assign_decl;
+                if (declaration == nullptr) continue;
                 const std::string scope = text_of(declaration->scope, text);
 
                 for (const auto* param : declaration->params) {
@@ -284,8 +294,8 @@ namespace langmaker::cli {
                 }
             }
 
-            // a tree of nodes is destroyed at its root, which owns the nodes below it
-            ast->destroy();
+            // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+            delete ast;
             return style;
         }
 
@@ -375,8 +385,8 @@ namespace langmaker::cli {
                 }
             }
 
-            // a tree of nodes is destroyed at its root, which owns the nodes below it
-            config->destroy();
+            // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+            delete config;
 
             if (manifest.languages.empty()) errors.push_back("the manifest names no language: a project reads at least one");
             return manifest;

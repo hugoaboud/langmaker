@@ -20,7 +20,7 @@ namespace langmaker {
                 { "OK", "OK", 0 },
                 { "CST_UNEXPECTED_TEXT", "Unexpected text, {0} is required", 1 },
                 { "CST_UNEXPECTED_END", "Unexpected end of text, {0} is required", 1 },
-                { "CST_UNREAD_TEXT", "Nothing in the {0} reads this text", 1 },
+                { "CST_UNREAD_TEXT", "Invalid syntax, expected {0}", 1 },
             };
 
             // an error is a place in the document: the text which is there, or the place it
@@ -34,15 +34,13 @@ namespace langmaker {
             enum Code : uint8_t {
                 OK = 0x00,
                 MISSING_PROP,
-                REQUIRED_PROPS,
                 UNRESOLVED_REF,
                 COUNT
             };
 
             inline const Template TEMPLATES[] = {
                 { "OK", "OK", 0 },
-                { "AST_MISSING_PROP", "{0}.{1}: no value reads it", 2 },
-                { "AST_REQUIRED_PROPS", "{0}: required props did not resolve", 1 },
+                { "AST_MISSING_PROP", "AST property '{0}.{1}' missing", 2 },
                 { "AST_UNRESOLVED_REF", "Unresolved reference '{0}', no node matches '{1}'", 2 },
             };
 

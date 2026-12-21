@@ -11,24 +11,10 @@
 
 namespace semantics_compiler_test {
 
-    /** The nodes a case builds, freed once the program is done with them. The base of a
-        node of an ast has no destructor to call, so each node is freed as what it is. */
-    struct Owned {
-        std::vector<std::pair<void*, void (*)(void*)>> nodes = {};
-        ~Owned() {
-            for (auto& one : this->nodes) one.second(one.first);
-        }
-    };
-
-    inline Owned& owned() {
-        static Owned held = {};
-        return held;
-    }
-
-    /** Keeps a node of an ast, which is freed with the others at the end. */
+    /** Keeps a node of an ast: a node owns the nodes it holds, so the grammar of a case
+        deletes the tree of it where the case is done with it. */
     template <typename Node>
     Node* kept(Node* node) {
-        owned().nodes.push_back({ node, [](void* one) { delete (Node*) one; } });
         return node;
     }
 

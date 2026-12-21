@@ -121,8 +121,8 @@ namespace {
                     << "        out += \",\\\"ast\\\":\" + ast->to_json(text);\n"
                     << "        if (count > 0) out += \",\\\"errors\\\":[\" + said + \"]\";\n"
                     << "        out += '}';\n"
-                    << "\n        // a tree of nodes is destroyed at its root, which owns the nodes below it\n"
-                    << "        ast->destroy();\n"
+                    << "\n        // a node of an ast owns the nodes it holds, so a tree is deleted at its root\n"
+                    << "        delete ast;\n"
                     << "        return out;\n";
             } else {
                 out << "\n        // a language with no gsf holds no ast, so the cst of the document is said,\n"

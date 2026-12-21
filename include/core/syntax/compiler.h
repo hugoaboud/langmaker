@@ -24,6 +24,17 @@ namespace langmaker::syntax {
         std::vector<CompilerTerm> inner = {};
     };
 
+    /**
+        The node a content of a term holds, when it is of the rule asked for, and null
+        otherwise: the content of a term is a variant of the rules it may hold, so what it
+        holds is read at run time, and no node of it carries a kind of its own.
+    */
+    template <typename To>
+    const To* content_of(const peg::Content& content) {
+        const To* const* held = std::get_if<To*>(&content);
+        return held == nullptr ? nullptr : *held;
+    }
+
     struct Compiler {
 
         std::deque<std::string> texts = {};
@@ -137,13 +148,13 @@ namespace langmaker::syntax {
                 }
                 // a parameter is a group of a macro, which an expansion fills
                 case peg::Term::Kind::PARAMETER: {
-                    const auto* parameter = dynamic_cast<const peg::Parameter*>(node.content);
+                    const auto* parameter = content_of<peg::Parameter>(node.content);
                     out.term.kind = Term::PARAMETER;
                     if (parameter != nullptr) this->written_in(parameter->alternatives, input, out.inner);
                     return out;
                 }
                 case peg::Term::Kind::LITERAL: {
-                    const auto* literal = dynamic_cast<const peg::Literal*>(node.content);
+                    const auto* literal = content_of<peg::Literal>(node.content);
                     const std::string text = literal == nullptr ? "" : delimited(literal->value.text(input));
                     // a text ends with the byte 0, and holds none of it: a literal which is
                     // that byte is the end of the text, which a grammar writes as `'\0'`
@@ -153,7 +164,7 @@ namespace langmaker::syntax {
                     return out;
                 }
                 case peg::Term::Kind::CHARMAP: {
-                    const auto* charmap = dynamic_cast<const peg::Charmap*>(node.content);
+                    const auto* charmap = content_of<peg::Charmap>(node.content);
                     out.term.kind = Term::CHARMAP;
                     out.ranges = charmap == nullptr ? std::vector<Range>() : ranges_of(delimited(charmap->value.text(input)));
                     return out;
@@ -161,14 +172,14 @@ namespace langmaker::syntax {
                 // the signs of a stack rule are read as the literals they are written as
                 case peg::Term::Kind::MARKER_LEFT:
                 case peg::Term::Kind::MARKER_RIGHT: {
-                    const auto* marker = dynamic_cast<const peg::MarkerLeft*>(node.content);
-                    const auto* other = dynamic_cast<const peg::MarkerRight*>(node.content);
+                    const auto* marker = content_of<peg::MarkerLeft>(node.content);
+                    const auto* other = content_of<peg::MarkerRight>(node.content);
                     out.term.kind = Term::LITERAL;
                     out.text = marker != nullptr ? marker->sign.text(input) : other == nullptr ? "" : other->sign.text(input);
                     return out;
                 }
                 case peg::Term::Kind::STACK: {
-                    const auto* stack = dynamic_cast<const peg::Stack*>(node.content);
+                    const auto* stack = content_of<peg::Stack>(node.content);
                     out.term.kind = Term::STACK;
                     out.text = stack == nullptr ? "" : stack->name.text(input);
                     return out;
@@ -178,7 +189,7 @@ namespace langmaker::syntax {
                     break;
             }
 
-            if (const auto* macro = dynamic_cast<const peg::Macro*>(node.content)) {
+            if (const auto* macro = content_of<peg::Macro>(node.content)) {
                 // a macro call passes one argument for each parameter of the macro
                 out.term.kind = Term::MACRO;
                 out.text = macro->name.text(input);
@@ -196,7 +207,7 @@ namespace langmaker::syntax {
             }
 
             // what is left reads the rule it is written by name
-            const auto* rule = dynamic_cast<const peg::Rule*>(node.content);
+            const auto* rule = content_of<peg::Rule>(node.content);
             out.term.kind = Term::RULE;
             out.text = rule == nullptr ? "" : rule->name.text(input);
             return out;

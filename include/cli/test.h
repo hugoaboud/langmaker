@@ -86,7 +86,7 @@ namespace langmaker::cli {
 
         // the ast of the gsf is read as the tables of it, which hold nothing of it
         language.own_semantics.reset(new semantics::Compiled(*ast, gsf_text));
-        ast->destroy();
+        delete ast;
 
         language.semantics = &language.own_semantics->grammar;
     }
@@ -105,9 +105,9 @@ namespace langmaker::cli {
         const peg::Grammar* ast = peg::build(*read.cst, peg_text);
         delete read.cst;
 
-        // the tree of an ast is destroyed at its root, which owns the nodes below it
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
         out.own_syntax.reset(new syntax::Compiled(syntax::compile(*ast, peg_text)));
-        ast->destroy();
+        delete ast;
 
         if (!out.own_syntax->ok) {
             out.own_syntax.reset();
@@ -212,13 +212,15 @@ namespace langmaker::cli {
     /** The cases of a section of a lspec, and of the sections it holds. */
     inline void cases_of(const lspec::Section& section, const std::string& input, const syntax::Grammar& syntax, const semantics::Grammar* semantics) {
         qb_describe(trimmed(section.name.text(input)), {
-            for (const auto* one : section.entries) {
-                if (one == nullptr) continue;
-
-                // a line of a section is a test of it, or a section of its own
-                const std::string kind = one->kind_str();
-                if (kind == "Section") cases_of(*static_cast<const lspec::Section*>(one), input, syntax, semantics);
-                else if (kind == "Test") case_of(*static_cast<const lspec::Test*>(one), input, syntax, semantics);
+            // a line of a section is a test of it, or a section of its own, which the
+            // variant of the ruleset says at run time
+            for (const auto& one : section.entries) {
+                if (const auto* held = std::get_if<lspec::Section*>(&one)) {
+                    if (*held != nullptr) cases_of(**held, input, syntax, semantics);
+                }
+                else if (const auto* held = std::get_if<lspec::Test*>(&one)) {
+                    if (*held != nullptr) case_of(**held, input, syntax, semantics);
+                }
             }
         })
     }
@@ -245,8 +247,8 @@ namespace langmaker::cli {
                 cases_of(*spec->root, input, language.syntax, language.semantics);
         })
 
-        // the tree of the lspec is destroyed at its root, which owns the nodes below it
-        if (spec != nullptr) spec->destroy();
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+        delete spec;
     }
 
     /** The tests of a lspec, read with the tables the text of a peg is compiled into. */

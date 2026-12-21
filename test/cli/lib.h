@@ -240,8 +240,8 @@ int main(int argc, char* argv[]) {
     std::cout << "animals " << ast->animals.size() << std::endl;
     for (const auto* one : ast->animals) std::cout << one->type.text(text) << std::endl;
 
-    // a tree of nodes is destroyed at its root, which owns the nodes below it
-    ast->destroy();
+    // a node of an ast owns the nodes it holds, so a tree is deleted at its root
+    delete ast;
     return 0;
 }
 )ZOO";

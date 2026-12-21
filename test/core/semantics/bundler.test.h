@@ -556,9 +556,9 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "default: ss << '\"' << this->text.text(file) << '\"'; break;"))
                 // a node prints below the one which holds it
                 qb_assert(holds(code, "ss << \"word\" << \":\\n\";"))
-                qb_assert(holds(code, "if (this->word != nullptr) ss << this->word->to_str(file, depth + 1);"))
+                qb_assert(holds(code, "if (const Node* node = this->word) ss << node->to_str(file, depth + 1);"))
                 qb_assert(holds(code, "ss << \"words\" << \": \" << this->words.size() << \" nodes\\n\";"))
-                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) ss << it->to_str(file, depth + 1);"))
+                qb_assert(holds(code, "for (const auto& it : this->words) { if (const Node* node = it) ss << node->to_str(file, depth + 1); }"))
             })
 
             qb_test("a node writes itself as json", {
@@ -575,11 +575,32 @@ namespace semantics_bundler_test {
                 // the key of a prop is quoted on both of its sides, as json says one
                 qb_assert(holds(code, "ss << \"\" << \"\\\"\" << \"text\" << \"\\\":\";"))
                 qb_assert(holds(code, "value_json(ss, this->text, file);"))
-                qb_assert(holds(code, "ss << (this->word == nullptr ? \"null\" : this->word->to_json(file));"))
-                qb_assert(holds(code, "ss << (this->words[i] == nullptr ? \"null\" : this->words[i]->to_json(file));"))
+                qb_assert(holds(code, "if (const Node* node = this->word) ss << node->to_json(file);"))
+                qb_assert(holds(code, "else ss << \"null\";"))
+                qb_assert(holds(code, "if (const Node* node = this->words[i]) ss << node->to_json(file);"))
             })
 
-            qb_test("a tree of nodes is destroyed at its root", {
+            qb_test("a node is built out of the props of it", {
+                Schema schema;
+                schema.selector({ step("word") });
+                const uint32_t first = (uint32_t) schema.props.size();
+                schema.prop("text", { schema.text_of(2) });
+                schema.prop("at", { schema.text_of(2) }, semantics::Prop::SINGLE, true);
+                schema.prop("word", { schema.node("Word", 0) });
+                schema.prop("words", { schema.node("Word", 0) }, semantics::Prop::LIST);
+                schema.prop("entries", { schema.node("Word", 0) }, semantics::Prop::MAP);
+                const uint32_t root = schema.rule("Word", first);
+
+                const std::string code = written(schema, root);
+                // the props of a node are the arguments of it, in the order the gsf writes
+                // them: one which may hold nothing is a value which may hold none of it, and
+                // a list and a map are the many they hold
+                qb_assert(holds(code, "Word(langmaker::AST::Data text = {}, std::optional<langmaker::AST::Data> at = {}, Word* word = {}, std::vector<Word*> words = {}, std::unordered_map<std::string, Word*> entries = {});"))
+                qb_assert(holds(code, "inline Word::Word(langmaker::AST::Data text, std::optional<langmaker::AST::Data> at, Word* word, std::vector<Word*> words, std::unordered_map<std::string, Word*> entries)"))
+                qb_assert(holds(code, ": text(std::move(text)), at(std::move(at).value_or(langmaker::AST::Data{})), word(std::move(word)), words(std::move(words)), entries(std::move(entries)) {}"))
+            })
+
+            qb_test("a tree of nodes is deleted at its root", {
                 Schema schema;
                 schema.selector({ step("word") });
                 const uint32_t first = (uint32_t) schema.props.size();
@@ -589,15 +610,16 @@ namespace semantics_bundler_test {
                 const uint32_t root = schema.rule("Word", first);
 
                 const std::string code = written(schema, root);
-                // a node of an ast owns what it holds, so a tree is destroyed at its root
-                qb_assert(holds(code, "void destroy() const override;"))
-                qb_assert(holds(code, "inline void Word::destroy() const {"))
-                // a node destroys what it holds, and is not destroyed with it
-                qb_assert(holds(code, "if (this->word != nullptr) this->word->destroy();"))
-                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) it->destroy();"))
-                qb_assert(holds(code, "for (const auto& it : this->entries) if (it.second != nullptr) it.second->destroy();"))
-                qb_assert(holds(code, "delete this;"))
-                // nothing else frees a node of the ast: the root of a tree does
+                // a node of an ast owns what it holds, so `delete` of it deletes the tree
+                qb_assert(holds(code, "~Word() override;"))
+                qb_assert(holds(code, "inline Word::~Word() {"))
+                // a node deletes what it holds, and a node held by nothing is deleted by the
+                // one which holds it
+                qb_assert(holds(code, "delete this->word;"))
+                qb_assert(holds(code, "for (auto& it : this->words) delete it;"))
+                qb_assert(holds(code, "for (auto& it : this->entries) delete it.second;"))
+                // a node is deleted by the one which holds it, and no method of it is called
+                qb_assert(holds(code, "destroy()") == false)
                 qb_assert(holds(code, "inline void free(") == false)
             })
 
@@ -611,8 +633,8 @@ namespace semantics_bundler_test {
 
                 const std::string code = written(schema, root);
                 qb_assert(holds(code, "for (const auto& it : this->errors) out.push_back(it);"))
-                qb_assert(holds(code, "if (this->word != nullptr) this->word->collect_errors(out);"))
-                qb_assert(holds(code, "for (const auto* it : this->words) if (it != nullptr) it->collect_errors(out);"))
+                qb_assert(holds(code, "if (const Node* node = this->word) node->collect_errors(out);"))
+                qb_assert(holds(code, "for (const auto& it : this->words) if (const Node* node = it) node->collect_errors(out);"))
             })
         })
 
@@ -720,20 +742,27 @@ namespace semantics_bundler_test {
             qb_test("a ruleset builds the rule of the case the cst node is", {
                 Schema schema;
                 const uint32_t root = schema.rule("Document", 0);
+                schema.rule("Square", 0);
+                schema.rule("Circle", 0);
                 const uint32_t cases = (uint32_t) schema.cases.size();
                 schema.case_of("Square");
                 schema.case_of("Circle");
                 schema.ruleset("Shape", cases);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "struct Shape;"))
-                qb_assert(holds(code, "Node* build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
+                // a ruleset is an alias for the union of its cases, which a variant holds
+                qb_assert(holds(code, "using Shape = std::variant<Square*, Circle*>;"))
+                qb_assert(holds(code, "inline Node* Shape_node(const Shape& value) {"))
+                qb_assert(holds(code, "Shape build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
                 qb_assert(holds(code, "// Shape -> Square"))
                 qb_assert(holds(code, "// Shape -> Circle"))
                 // the case reads the node the ruleset was handed
                 qb_assert(holds(code, "const langmaker::CST::Node& cst_of_case = cst;"))
-                qb_assert(holds(code, "Node* node = build_Square(cst_of_case, input, parent);"))
+                qb_assert(holds(code, "const langmaker::CST::Node* one = &cst_of_case;"))
+                qb_assert(holds(code, "Square* node = build_Square(*one, input, parent);"))
                 qb_assert(holds(code, "if (node != nullptr) return node;"))
+                // a ruleset which read no case of it holds none of them
+                qb_assert(holds(code, "return Shape();"))
             })
 
             qb_test("a case reads the node it is handed, and the node below it", {
@@ -756,8 +785,9 @@ namespace semantics_bundler_test {
                 qb_assert(holds(code, "Nodes read = { &cst_of_case };"))
                 qb_assert(holds(code, "read = by_rule(read, \"circle\", 0);"))
                 qb_assert(holds(code, "for (const auto* target : read) {"))
-                qb_assert(holds(code, "Node* build_Circle(*target, input);") == false)
-                qb_assert(holds(code, "Node* node = build_Circle(*target, input, parent);"))
+                qb_assert(holds(code, "const langmaker::CST::Node* one = target;"))
+                qb_assert(holds(code, "Circle* build_Circle(*target, input);") == false)
+                qb_assert(holds(code, "Circle* node = build_Circle(*one, input, parent);"))
             })
         })
 
@@ -772,14 +802,15 @@ namespace semantics_bundler_test {
                 schema.ruleset("Shape", cases, true);
 
                 const std::string code = written(schema, root);
-                qb_assert(holds(code, "Node* build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
+                qb_assert(holds(code, "Shape build_Shape(const langmaker::CST::Node& cst, const std::string& input, Node* parent) {"))
                 // the case is read when the ast expression of it holds for the node which
                 // called the ruleset, and the node it builds is handed that one
                 qb_assert(holds(code, "// Shape -> Cat"))
                 qb_assert(holds(code, "if (ast_expression(0, 1, parent, input, &cst_values_0)) {"))
                 qb_assert(holds(code, "if (ast_expression(1, 2, parent, input, &cst_values_1)) {"))
-                qb_assert(holds(code, "Node* node = build_Cat(cst, input, parent);"))
-                qb_assert(holds(code, "Node* node = build_Dog(cst, input, parent);"))
+                qb_assert(holds(code, "const langmaker::CST::Node* one = &cst;"))
+                qb_assert(holds(code, "Cat* node = build_Cat(*one, input, parent);"))
+                qb_assert(holds(code, "Dog* node = build_Dog(*one, input, parent);"))
                 qb_assert(holds(code, "if (node != nullptr) return node;"))
             })
 

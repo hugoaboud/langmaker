@@ -652,6 +652,16 @@ handed to it, and the case it builds is the case of this ruleset. The rules of t
 ruleset are alternatives of this one as well, so there is no union of unions: a
 ruleset is always a union of rules, and each rule is one alternative.
 
+A parser of a gsf holds a ruleset in a `std::variant` of the nodes of its rules, so a
+node of one is told at run time with `std::holds_alternative` and `std::get_if`, and
+no node carries a kind of its own:
+
+```cpp
+for (const auto& one : ast->declarations) {
+    if (const auto* held = std::get_if<lss::TypeDecl*>(&one)) { /* a type */ }
+}
+```
+
 #### Semantic Rulesets
 
 A semantic ruleset is a ruleset which selects an option based on a _AST Expression_, instead of a CST one (as a Ruleset does).

@@ -180,9 +180,9 @@ namespace langmaker::cli {
         const peg::Grammar* peg_ast = peg::build(*read_peg.cst, peg_text);
         delete read_peg.cst;
 
-        // the tree of an ast is destroyed at its root, which owns the nodes below it
+        // a node of an ast owns the nodes it holds, so a tree is deleted at its root
         out.syntax.reset(new syntax::Compiled(syntax::compile(*peg_ast, peg_text)));
-        peg_ast->destroy();
+        delete peg_ast;
 
         if (!out.syntax->ok) {
             out.error = peg_path + " is not a peg a parser is written of";
@@ -211,7 +211,7 @@ namespace langmaker::cli {
 
         // the ast of the gsf is read as the tables of it, which hold nothing of it
         out.semantics.reset(new semantics::Compiled(*gsf_ast, gsf_text));
-        gsf_ast->destroy();
+        delete gsf_ast;
 
         return out;
     }
