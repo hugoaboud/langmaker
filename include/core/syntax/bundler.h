@@ -362,9 +362,9 @@ namespace langmaker::syntax {
 
                 body << "    // The code the rules of the grammar are read by, written by the bundler\n\n";
                 for (const auto& range : ranges) {
-                    body << "    syntax::Reading " << alts_name(range.first, range.second) << "(syntax::Parser& p, size_t pos);\n";
+                    body << "    bool " << alts_name(range.first, range.second) << "(syntax::Parser& p, size_t& it, uint32_t& index);\n";
                     for (const auto& one : this->alternatives(range.first, range.second)) {
-                        body << "    syntax::Reading " << seq_name(one.first, one.second) << "(syntax::Parser& p, size_t pos);\n";
+                        body << "    bool " << seq_name(one.first, one.second) << "(syntax::Parser& p, size_t& it, uint32_t& index);\n";
                     }
                 }
                 body << "\n";
@@ -391,41 +391,32 @@ namespace langmaker::syntax {
                 const std::vector<std::pair<uint32_t, uint32_t>> alts = this->alternatives(from, to);
 
                 body << "    /** The terms " << from << ".." << to << " of the grammar, by the alternatives of them. */\n";
-                body << "    syntax::Reading " << alts_name(from, to) << "(syntax::Parser& p, size_t pos) {\n";
-                body << "        syntax::Reading best = {};\n";
-                body << "        bool any = false;\n";
-                for (size_t at = 0; at < alts.size(); at++) {
-                    const std::string name = seq_name(alts[at].first, alts[at].second);
+                body << "    bool " << alts_name(from, to) << "(syntax::Parser& p, size_t& it, uint32_t& index) {\n";
+                body << "        const size_t pos = it;\n";
+                body << "        syntax::Parser::Alternative best = p.alternatives_begin();\n";
+                for (const auto& alt : alts) {
                     // the alternative which got the furthest into the text is what a text being
                     // written is told of, which is why a text is not read
                     body << "        {\n";
                     body << "            const uint32_t mark = p.level_size();\n";
-                    body << "            syntax::Reading one = " << name << "(p, pos);\n";
-                    body << "            if (one.ok) return one;\n";
-                    body << "            p.alternative_lost(best, any, one, mark);\n";
+                    body << "            if (" << seq_name(alt.first, alt.second) << "(p, it, index)) return true;\n";
+                    body << "            p.alternative_lost(best, it, pos, mark);\n";
                     body << "        }\n";
                 }
-                body << "        (void) any;\n";
-                body << "        return best;\n";
+                body << "        return p.alternatives_end(best, it, pos);\n";
                 body << "    }\n\n";
             }
 
             /** Writes one alternative of a range of terms, which reads the terms of it. */
             void write_seq(const uint32_t from, const uint32_t to, const uint32_t base) {
                 body << "    /** The terms " << from << ".." << to << " of the grammar, as one alternative of it. */\n";
-                body << "    syntax::Reading " << seq_name(from, to) << "(syntax::Parser& p, size_t pos) {\n";
-                body << "        syntax::Reading out;\n";
-                body << "        out.ok = true;\n";
-                body << "        size_t it = pos;\n";
-                body << "        size_t index = " << (from - base) << ";\n";
+                body << "    bool " << seq_name(from, to) << "(syntax::Parser& p, size_t& it, uint32_t& index) {\n";
                 body << "        const uint32_t nodes = p.level_size();\n";
+                body << "        index = " << (from - base) << ";\n";
 
                 for (uint32_t at = from; at < to; at++) this->write_term(at);
 
-                body << "\n        out.len = (uint32_t) (it - pos);\n";
-                body << "        p.read_nodes(out, nodes);\n";
-                body << "        (void) index;\n";
-                body << "        return out;\n";
+                body << "        return true;\n";
                 body << "    }\n\n";
             }
 
@@ -443,6 +434,13 @@ namespace langmaker::syntax {
 
                 body << "\n        // term " << at << ", " << comment(term) << "\n";
 
+                // where the sequence read the term is what it is told to have wanted, and not
+                // where the term stopped reading
+                if (run || (plain && (term.kind == syntax::Term::LITERAL || term.kind == syntax::Term::CHARMAP
+                    || term.kind == syntax::Term::END))) {
+                    body << "        const size_t pos_" << at << " = it;\n";
+                }
+
                 if (run) return this->write_run(at, needed);
                 if (plain && term.kind == syntax::Term::LITERAL) return this->write_literal(at, needed);
                 if (plain && term.kind == syntax::Term::CHARMAP) return this->write_charmap(at, needed);
@@ -450,7 +448,7 @@ namespace langmaker::syntax {
                 if (plain && term.kind == syntax::Term::END) {
                     // the end of the text reads nothing, and a term which reads nothing ends a
                     // repetition of itself, so what it reads is where the text ends
-                    if (needed) body << "        if (it < p.len) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
+                    if (needed) body << "        if (it < p.len) { p.stopped_at(nodes, pos_" << at << ", it, " << at << "); return false; }\n";
                     body << "        index += 1;\n";
                     return;
                 }
@@ -473,7 +471,7 @@ namespace langmaker::syntax {
                     body << "        index += 1;\n";
                     return;
                 }
-                body << "        if (!(" << test << ")) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
+                body << "        if (!(" << test << ")) { p.stopped_at(nodes, pos_" << at << ", it, " << at << "); return false; }\n";
                 body << "        p.push(p.text_node(index, it, it + " << size << "));\n";
                 body << "        it += " << size << ";\n";
                 body << "        index += 1;\n";
@@ -493,7 +491,7 @@ namespace langmaker::syntax {
                     body << "        index += 1;\n";
                     return;
                 }
-                body << "        if (!(" << test << ")) { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
+                body << "        if (!(" << test << ")) { p.stopped_at(nodes, pos_" << at << ", it, " << at << "); return false; }\n";
                 body << "        p.push(p.text_node(index, it, it + 1));\n";
                 body << "        it++;\n";
                 body << "        index += 1;\n";
@@ -518,7 +516,7 @@ namespace langmaker::syntax {
                 }
 
                 body << "            if (it == start) {\n";
-                if (needed) body << "                { p.stopped(out, nodes, it, pos, " << at << "); return out; }\n";
+                if (needed) body << "                { p.stopped_at(nodes, pos_" << at << ", it, " << at << "); return false; }\n";
                 body << "            }\n";
                 body << "            else p.push(p.text_node(index, start, it));\n";
                 body << "        }\n";
@@ -534,64 +532,77 @@ namespace langmaker::syntax {
                 const auto found = this->rules_by_name.find(term.text);
                 const bool named = term.kind == syntax::Term::RULE && found != this->rules_by_name.end();
                 const bool code = named && this->direct[found->second];
+                const std::string slot = "_" + std::to_string(at);
+                // the term of a reading which one read of the term reads, which is the term of
+                // the rule the term is, and not one for each time it is read
+                const std::string inner = code ? "inner" + slot : "index" + slot;
+                const std::string count = code ? "1" : inner + " - index";
+                const std::string stop = "p.stop_at(nodes, pos_" + std::to_string(at) + ", " + std::to_string(at) + ");";
 
-                // what one read of the term is, and what it is where it reads nothing: a rule
-                // the code of which reads it keeps what it read as the node of the rule, and
-                // says so of the rule where the text being written is
-                std::string read = "p.step(" + std::to_string(at) + ", index, it)";
+                // a rule the code of which reads it reads the terms of it as a rule of its own,
+                // and keeps what it read as the node of the rule; every other term is read by
+                // the parser, which reads it where the text is
+                std::string read = "p.step(" + std::to_string(at) + ", " + inner + ", it)";
+                std::string before = "uint32_t " + inner + " = " + (code ? "0" : "index") + ";\n";
+                before += "                const size_t pos" + slot + " = it;\n";
                 std::string keep = "";
-                std::string fail = "{ p.stop(out, nodes, it, pos, " + std::to_string(at) + ", one); return out; }";
-                std::string lost = needed ? "failed = std::move(one);" : "";
+                std::string fail = stop;
+                std::string lost = "";
                 if (code) {
                     const syntax::Rule& rule = grammar.rules[found->second];
                     const std::string name = write(rule.name);
-                    read = alts_name(rule.from, rule.to) + "(p, it)";
-                    keep = "p.rule_node(" + name + ", index, it, one);";
-                    fail = "{ syntax::Reading said = p.rule_failed(" + name + ", index, it, one);"
-                        + " p.stop(out, nodes, it, pos, " + std::to_string(at) + ", said); return out; }";
-                    lost = needed ? "failed = p.rule_failed(" + name + ", index, it, one);" : "";
+                    before += "                const uint32_t mark" + slot + " = p.level_size();\n";
+                    read = alts_name(rule.from, rule.to) + "(p, it, inner" + slot + ")";
+                    keep = "p.rule_node(" + name + ", index, pos" + slot + ", it, mark" + slot + ");";
+                    fail = "p.rule_failed(" + name + ", index, pos" + slot + ", it, mark" + slot + "); " + stop;
+                    lost = "p.rule_failed(" + name + ", index, pos" + slot + ", it, mark" + slot + ");";
                 }
 
+                // the term of a reading is the term of the rule the term is: a rule the code
+                // of which reads a term keeps the terms of that rule, and the terms of the
+                // rule which reads it are the ones of its own
+                const std::string advance = code ? "index += 1;" : "index = " + inner + ";";
                 if (!many) {
                     body << "        {\n";
-                    body << "            syntax::Reading one = " << read << ";\n";
+                    body << "            " << before;
                     if (needed) {
-                        body << "            if (!one.ok) " << fail << "\n";
+                        body << "            if (!" << read << ") { " << fail << " return false; }\n";
                         if (!keep.empty()) body << "            " << keep << "\n";
-                        body << "            it += one.len;\n";
-                        body << "            index += one.terms;\n";
+                        body << "            " << advance << "\n";
                     }
                     else {
-                        body << "            if (one.ok) {\n";
+                        body << "            if (" << read << ") {\n";
                         if (!keep.empty()) body << "                " << keep << "\n";
-                        body << "                it += one.len;\n";
-                        body << "                index += one.terms;\n";
+                        body << "                " << advance << "\n";
                         body << "            }\n";
-                        body << "            else index += 1;\n";
+                        body << "            else { it = pos" << slot << "; index += 1; }\n";
                     }
                     body << "        }\n";
                     return;
                 }
 
-                // a term which reads as much of the text as it reads, which `*` and `+` write
+                // a term which reads as much of the text as it reads, which `*` and `+` write:
+                // what it read is the node of the term it is, and not a node for each time it
+                // read it
                 body << "        {\n";
                 body << "            unsigned count = 0;\n";
-                body << "            size_t terms = 1;\n";
-                if (needed) body << "            syntax::Reading failed;\n";
+                body << "            size_t done = it;\n";
+                body << "            uint32_t last = 1;\n";
                 body << "            while (true) {\n";
-                body << "                syntax::Reading one = " << read << ";\n";
-                body << "                if (!one.ok) {\n";
-                if (needed) body << "                    " << lost << "\n";
-                body << "                    break;\n";
-                body << "                }\n";
-                if (!keep.empty()) body << "                " << keep << "\n";
-                body << "                it += one.len;\n";
-                body << "                terms = one.terms;\n";
+                body << "                const size_t start" << slot << " = it;\n";
+                body << "                " << before;
+                body << "                if (!" << read << ") { " << lost << " break; }\n";
+                if (code) body << "                " << keep << "\n";
+                body << "                last = " << count << ";\n";
+                body << "                done = it;\n";
                 body << "                count++;\n";
-                body << "                if (one.len == 0) break;\n";
+                body << "                if (it == start" << slot << ") break;\n";
                 body << "            }\n";
-                if (needed) body << "            if (count == 0) { p.stop(out, nodes, it, pos, " << at << ", failed); return out; }\n";
-                body << "            index += count == 0 ? 1 : terms;\n";
+                // the term is wanted where the repetition of it started, which is where the
+                // text is when it read no term at all
+                if (needed) body << "            if (count == 0) { p.stop_at(nodes, done, " << at << "); return false; }\n";
+                body << "            it = done;\n";
+                body << "            index += count == 0 ? 1 : last;\n";
                 body << "        }\n";
             }
         };

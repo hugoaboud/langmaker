@@ -17,12 +17,12 @@
 namespace langmaker::syntax {
 
     struct Parser;
-    struct Reading;
 
     /** What a rule of a grammar reads at a place, as the code the bundler wrote for it: a rule
-        of a grammar which was written as code is read by the function of it, and a rule of a
-        grammar compiled at run time is read by the terms of it. */
-    typedef Reading (*Body)(Parser&, size_t);
+        of a grammar which was written as code is read by the function of it, which reads the
+        text where the text is and says whether it read it there: what it read is where the
+        text is left, and the term of the reading is where the terms it read are left. */
+    typedef bool (*Body)(Parser&, size_t& it, uint32_t& index);
 
     /** A range of bytes (charmap) */
     struct Range {
