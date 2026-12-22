@@ -194,6 +194,7 @@ export function boot(api: Boot): void {
 ### Languages
 
 | Name | ID | File Extension | Parsers |
+|------|----|----------------|---------|
 {{LANGUAGES}}
 
 ### VSCode Commands

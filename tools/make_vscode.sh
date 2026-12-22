@@ -14,10 +14,14 @@ npm i
 npm run wasm
 npm run compile
 
-# 
+# Cleanup extension dev dependencies
+rm -rf src
+rm -rf node_modules
+
+# Bundle docs
 mkdir docs
 cp ../../docs/vid/*.png docs
-cp ../../docs/NOTATION.md NOTATION.md
+cp ../../docs/NOTATIONS.md NOTATIONS.md
 
 # Run VSCode with live extension
 # codium --extensionDevelopmentPath=/home/aboud/git/langmaker/tools/vscode/ ~/git/langmaker/langs
