@@ -1,4 +1,4 @@
-# Custom Features of an Extension
+# VSCode Extension
 
 `langmaker vscode` writes an extension which reads each language of a manifest with the wasm
 module of it, styles it with its `.lss` sheet, marks what a parser could not read, and goes to

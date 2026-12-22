@@ -1,4 +1,4 @@
-![banner](docs/banner.png)
+![banner](docs/vid/banner.png)
 
 A C++ tool for building language toolkits.
 
@@ -8,4 +8,4 @@ A C++ tool for building language toolkits.
 
 - [CLI](docs/CLI.md)
 - [Meta-Grammars](docs/NOTATIONS.md)
-- [Custom Features](docs/EXTENDING.md)
+- [VSCode](docs/VSCODE.md)

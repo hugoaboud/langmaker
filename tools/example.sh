@@ -1,22 +1,18 @@
 set -e
 
-clear 2>/dev/null || true
-cd build
-cmake ..
-make
-cd ..
+# clear 2>/dev/null || true
+# cd build
+# cmake ..
+# make
+# cd ..
 
-# the manifest of the example names the project, its languages and their files
-rm -rf tmp/cfg
-cp -r examples/cfg tmp/cfg
+rm -rf examples/coc/lang
+valgrind -s --leak-check=full ./build/langmaker examples/coc
 
-valgrind -s --leak-check=full ./build/langmaker tmp/cfg
+cd examples/coc/lang
 
-cd tmp/cfg/lang
-sh build.sh 3
-cd ../../..
+sh build.sh 5
+codium --extensionDevelopmentPath=/home/aboud/git/langmaker/examples/coc/lang /home/aboud/git/langmaker/examples/coc
 
-# a project builds one CLI for every language it declares
-CLI=$(ls tmp/cfg/lang/build/*-cli | head -1)
-
-valgrind -s --leak-check=full "./$CLI" cfg "$(cat examples/cfg/examples/simple.cfg)"
+# sh build.sh 3
+# ./build/calculus-of-constructions-cli coc "$(cat ../examples/data_types.coc)"
