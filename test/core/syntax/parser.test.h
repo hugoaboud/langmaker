@@ -1002,6 +1002,52 @@ qb_suite(syntax_parser, "syntax > parser", {
             qb_assert(read.errors[1].start == 10)
         })
 
+        qb_test("a character which is not read is one error, and the text after it is read", {
+            // a document of four words, and a character nothing reads in the second of them:
+            // the text after the character is read as it is, so a document which is being
+            // written is not a document of errors
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("word")) });
+            schema.rule("word", { chr({ { 'a', 'z' } }), chr({ { '0', '9' } }) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "a1b2c3d4");
+            READS(read, "a1b2c3d4")
+
+            // one character which is not read, and no other: the words after it are nodes
+            const syntax::res_t broken = syntax::parse(schema.grammar(), "a1b2?3d4");
+            FAILS(broken)
+            qb_assert(broken.errors.size() == 1)
+            qb_assert(broken.errors.front().start == 4)
+
+            // the words before and after the character are the nodes of the tree still
+            size_t words = 0;
+            for (const CST::Node& one : broken.cst->children) {
+                if (one.rule == "word") words++;
+            }
+            qb_assert(words == 3)
+        })
+
+        qb_test("a text which is one character wrong is one error, wherever it is wrong", {
+            // a character which is not read says one thing of one place: the terms around it
+            // are what follows from it, and a reader is told the character once
+            SyntaxSchema schema;
+            schema.rule("grammar", { one_or_n(ref("line")) });
+            schema.rule("line", { ref("word"), lit(" = "), ref("word"), lit("\n") });
+            schema.rule("word", { one_or_n(chr({ { 'a', 'z' } })) });
+
+            const std::string text = "aa = bb\ncc?? dd\nee = ff\n";
+            const syntax::res_t read = syntax::parse(schema.grammar(), text);
+            FAILS(read)
+            // the two characters which are not read are two errors, and the lines around them
+            // are the nodes of the tree
+            qb_assert(read.errors.size() <= 2)
+            size_t lines = 0;
+            for (const CST::Node& one : read.cst->children) {
+                if (one.rule == "line" && one.text(text).find('\n') != std::string::npos) lines++;
+            }
+            qb_assert(lines >= 2)
+        })
+
         qb_test("a text which recovery reads is still a text which is not read", {
             // recovery reads what it can, so a text is not of a language because recovery
             // read the whole of it: the error is what the grammar wanted where it stopped

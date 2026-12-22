@@ -246,6 +246,18 @@ namespace langmaker::syntax {
             /** The rules of the grammar by the names their terms are written with. */
             std::unordered_map<std::string, uint32_t> rules_by_name = {};
 
+            /** The ranges of terms the code of the grammar reads, which are the ranges of the
+                rules of it and of the groups it holds, which are read as rules are. */
+            std::vector<std::pair<uint32_t, uint32_t>> held_ranges = {};
+
+            /** Whether a range of terms is one the code of the grammar reads. */
+            bool has_range(const uint32_t from, const uint32_t to) const {
+                for (const auto& one : this->held_ranges) {
+                    if (one.first == from && one.second == to) return true;
+                }
+                return false;
+            }
+
             /** Whether each rule of the grammar is read by the code of it where a term names
                 it: a rule which reads no stack, and no rule which does, reads the same text
                 wherever it stands, so the code of a term reads it where it is written. A rule
@@ -359,6 +371,7 @@ namespace langmaker::syntax {
                 for (uint32_t at = 0; at < grammar.rule_count; at++) {
                     this->hold_readings(grammar.rules[at].from, grammar.rules[at].to, ranges);
                 }
+                this->held_ranges = ranges;
 
                 body << "    // The code the rules of the grammar are read by, written by the bundler\n\n";
                 for (const auto& range : ranges) {
@@ -532,18 +545,28 @@ namespace langmaker::syntax {
                 const auto found = this->rules_by_name.find(term.text);
                 const bool named = term.kind == syntax::Term::RULE && found != this->rules_by_name.end();
                 const bool code = named && this->direct[found->second];
+                // a group of terms is read by the code of its terms, which is what a group is
+                // written as: a group is read as a rule is, and no term of it is read here
+                const bool grouped = !code && term.kind == syntax::Term::GROUP
+                    && term.predicate == syntax::Term::NONE && this->has_range(term.from, term.to);
                 const std::string slot = "_" + std::to_string(at);
                 // the term of a reading which one read of the term reads, which is the term of
                 // the rule the term is, and not one for each time it is read
-                const std::string inner = code ? "inner" + slot : "index" + slot;
-                const std::string count = code ? "1" : inner + " - index";
+                const std::string inner = code || grouped ? "inner" + slot : "index" + slot;
+                const std::string count = code || grouped ? "1" : inner + " - index";
                 const std::string stop = "p.stop_at(nodes, pos_" + std::to_string(at) + ", " + std::to_string(at) + ");";
 
                 // a rule the code of which reads it reads the terms of it as a rule of its own,
                 // and keeps what it read as the node of the rule; every other term is read by
                 // the parser, which reads it where the text is
+                // the kind of term the code of a grammar does not read itself is read by the
+                // function of it, and not by a switch of the kind at every term it reads
                 std::string read = "p.step(" + std::to_string(at) + ", " + inner + ", it)";
-                std::string before = "uint32_t " + inner + " = " + (code ? "0" : "index") + ";\n";
+                if (term.kind == syntax::Term::RULE) read = "p.step_rule(" + std::to_string(at) + ", " + inner + ", it)";
+                else if (term.kind == syntax::Term::GROUP || term.kind == syntax::Term::PARAMETER) read = "p.step_group(" + std::to_string(at) + ", " + inner + ", it)";
+                else if (term.kind == syntax::Term::MACRO) read = "p.step_macro(" + std::to_string(at) + ", " + inner + ", it)";
+                else if (term.kind == syntax::Term::STACK) read = "p.step_stack(" + std::to_string(at) + ", " + inner + ", it)";
+                std::string before = "uint32_t " + inner + " = " + (code || grouped ? "0" : "index") + ";\n";
                 before += "                const size_t pos" + slot + " = it;\n";
                 std::string keep = "";
                 std::string fail = stop;
@@ -552,16 +575,23 @@ namespace langmaker::syntax {
                     const syntax::Rule& rule = grammar.rules[found->second];
                     const std::string name = write(rule.name);
                     before += "                const uint32_t mark" + slot + " = p.level_size();\n";
-                    read = alts_name(rule.from, rule.to) + "(p, it, inner" + slot + ")";
+                    // a rule which reads no byte of the text where it is read reads nothing
+                    // there, so the code of it is no reading of the text at all
+                    read = "(p.reads_it_at(" + std::to_string(found->second) + ", it) && " + alts_name(rule.from, rule.to) + "(p, it, inner" + slot + "))";
                     keep = "p.rule_node(" + name + ", index, pos" + slot + ", it, mark" + slot + ");";
                     fail = "p.rule_failed(" + name + ", index, pos" + slot + ", it, mark" + slot + "); " + stop;
                     lost = "p.rule_failed(" + name + ", index, pos" + slot + ", it, mark" + slot + ");";
+                }
+                else if (grouped) {
+                    before += "                const uint32_t mark" + slot + " = p.level_size();\n";
+                    read = alts_name(term.from, term.to) + "(p, it, inner" + slot + ")";
+                    keep = "p.group_node(index, pos" + slot + ", it, mark" + slot + ");";
                 }
 
                 // the term of a reading is the term of the rule the term is: a rule the code
                 // of which reads a term keeps the terms of that rule, and the terms of the
                 // rule which reads it are the ones of its own
-                const std::string advance = code ? "index += 1;" : "index = " + inner + ";";
+                const std::string advance = code || grouped ? "index += 1;" : "index = " + inner + ";";
                 if (!many) {
                     body << "        {\n";
                     body << "            " << before;
@@ -592,7 +622,7 @@ namespace langmaker::syntax {
                 body << "                const size_t start" << slot << " = it;\n";
                 body << "                " << before;
                 body << "                if (!" << read << ") { " << lost << " break; }\n";
-                if (code) body << "                " << keep << "\n";
+                if (code || grouped) body << "                " << keep << "\n";
                 body << "                last = " << count << ";\n";
                 body << "                done = it;\n";
                 body << "                count++;\n";

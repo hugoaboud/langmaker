@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <ostream>
@@ -14,6 +15,73 @@
 namespace langmaker::CST {
 
     struct Node;
+
+    /** A list of values which is a range of bytes of its own, which grows twice the room it
+        had where it is full: the lists a reading of a text is read with are read and written
+        with every term of the grammar, and a list of a kind is no list which holds them. */
+    template <typename T>
+    struct Raw {
+        T* at = nullptr;
+        uint32_t count = 0;
+        uint32_t capacity = 0;
+
+        Raw() = default;
+        Raw(const Raw&) = delete;
+        Raw& operator=(const Raw&) = delete;
+        Raw(Raw&& other) noexcept: at(other.at), count(other.count), capacity(other.capacity) {
+            other.at = nullptr;
+            other.count = 0;
+            other.capacity = 0;
+        }
+        Raw& operator=(Raw&& other) noexcept {
+            if (this == &other) return *this;
+            std::free(this->at);
+            this->at = other.at;
+            this->count = other.count;
+            this->capacity = other.capacity;
+            other.at = nullptr;
+            other.count = 0;
+            other.capacity = 0;
+            return *this;
+        }
+        ~Raw() { std::free(this->at); }
+
+        T& operator[](const size_t one) { return this->at[one]; }
+        const T& operator[](const size_t one) const { return this->at[one]; }
+        T* begin() { return this->at; }
+        const T* begin() const { return this->at; }
+        T* end() { return this->at + this->count; }
+        const T* end() const { return this->at + this->count; }
+        uint32_t size() const { return this->count; }
+        bool empty() const { return this->count == 0; }
+        T& back() { return this->at[this->count - 1]; }
+        const T& back() const { return this->at[this->count - 1]; }
+        void clear() { this->count = 0; }
+        void pop() { this->count--; }
+        void assign(const uint32_t many, const T& value) {
+            this->count = 0;
+            this->resize(many);
+            for (uint32_t one = 0; one < many; one++) this->at[one] = value;
+        }
+        void resize(const uint32_t many) {
+            this->room(many);
+            this->count = many;
+        }
+        void push(const T& value) { const uint32_t one = this->room(this->count + 1); this->at[one] = value; this->count++; }
+        /** Where the value `many` of the list is read, which grows the list where it holds no
+            room for it. */
+        uint32_t room(const uint32_t many) {
+            if (many > this->capacity) {
+                uint32_t capacity = this->capacity == 0 ? 64 : this->capacity;
+                while (capacity < many) capacity *= 2;
+                T* grown = (T*) std::realloc(this->at, capacity * sizeof(T));
+                if (grown == nullptr) std::abort();
+                this->at = grown;
+                this->capacity = capacity;
+            }
+            return this->count;
+        }
+    };
 
     /** The name of the rule a node was read by. It is the name a grammar holds, and not a
         text of the node: a node holds where the name is, and two names are the same name
@@ -221,17 +289,24 @@ namespace langmaker::CST {
             are read into before another block is made. */
         static constexpr uint32_t BLOCK = 1u << 14;
 
-        /* The nodes of the tree, which are no range of a level. */
+        /* The nodes of the tree, which are no range of a level: a block of them, the room left
+           in it, and the blocks which were made before it, which are freed where the store is. */
+        Node* block = nullptr;
+        uint32_t block_left = 0;
         std::vector<Node*> blocks = {};
-        uint32_t in_block = BLOCK;
-        uint32_t block_size = BLOCK;
 
         /* The nodes a rule reads the terms of it into, which are a stack: a level is a range
            of it, and where the rule ends, the range is the tree and the stack is read into
            again. No node of a tree points into the level: a node which holds nodes holds
            them as a range of the tree, so a level which grows moves them where it reads them,
-           and a range of a level is a range of nodes next to each other. */
-        std::vector<Node> level = {};
+           and a range of a level is a range of nodes next to each other.
+
+           The level is read and written with every term of every rule, so it is a range of
+           bytes of its own and no list of a kind: a node is read into it where it stands,
+           and reading it again where a term is read is no call of a kind which grows. */
+        Node* level = nullptr;
+        uint32_t level_count = 0;
+        uint32_t level_capacity = 0;
 
         /* The errors a node of the tree holds, which are kept as a list of them: a list is
            the number of them and the errors after it, on their own boundary. */
@@ -252,7 +327,17 @@ namespace langmaker::CST {
         /** Where a number of nodes are kept, which are a range of the store until it is
             freed: a range is a range of one block, so a block which holds no room for it is
             made for it. */
-        Node* nodes(const uint32_t count);
+        Node* nodes(const uint32_t count) {
+            if (count > this->block_left) return this->nodes_block(count);
+            Node* out = this->block;
+            this->block += count;
+            this->block_left -= count;
+            return out;
+        }
+
+        /** Where a block of the store is made, which is where a range of nodes which the room
+            of the block being read does not hold is read. */
+        Node* nodes_block(const uint32_t count);
 
         /** A node of the level being read, which is where a reading of it keeps the nodes of
             it, and where a node reads one of them. */
@@ -261,15 +346,23 @@ namespace langmaker::CST {
 
         /** Reads a node into the level being read, which is where the terms of a rule read
             the nodes of them. */
-        void level_push(Node&& node) { this->level.push_back(std::move(node)); }
+        void level_push(const Node& node) { const uint32_t at = this->level_room(); this->level[at] = node; this->level_count++; }
 
         /** Where a node of the level being read is written: a node of a tree is built where
             it is read, and is no node which is read and then moved. */
-        Node& level_emplace() { return this->level.emplace_back(); }
+        Node& level_emplace() { const uint32_t at = this->level_room(); this->level_count++; return this->level[at]; }
 
         /** How many nodes the level being read holds, and where it is read into again. */
-        uint32_t level_size() const { return (uint32_t) this->level.size(); }
-        void level_rewind(const uint32_t at) { this->level.resize(at); }
+        uint32_t level_size() const { return this->level_count; }
+        void level_rewind(const uint32_t at) { this->level_count = at; }
+
+        /** Where the next node of the level is read, which is where it stands where there is
+            room for it, and where the level grows where there is none. */
+        uint32_t level_room() {
+            if (this->level_count == this->level_capacity) this->level_grow();
+            return this->level_count;
+        }
+        void level_grow();
 
         /** Where a number of errors are kept, which a node of the tree holds: the count of
             them is kept before them. */
@@ -300,18 +393,30 @@ namespace langmaker::CST {
         for (const auto& [at, count] : this->error_lists) {
             for (uint32_t one = 0; one < count; one++) at[one].~Error();
         }
-        for (Node* block : this->blocks) delete[] block;
-        for (uint32_t* block : this->error_blocks) delete[] block;
+        for (Node* one : this->blocks) delete[] one;
+        for (uint32_t* one : this->error_blocks) delete[] one;
+        std::free(this->level);
     }
 
-    inline Node* Store::nodes(const uint32_t count) {
-        if (this->blocks.empty() || this->in_block + count > this->block_size) {
-            this->block_size = count > BLOCK ? count : BLOCK;
-            this->blocks.push_back(new Node[this->block_size]);
-            this->in_block = 0;
-        }
-        Node* out = this->blocks.back() + this->in_block;
-        this->in_block += count;
+    /** Where the level of the reading grows, which is twice the room it had, and where it is
+        read into where it stands: a level is a stack of the nodes a rule reads, and it is
+        read into and rewound with every term the grammar reads. */
+    inline void Store::level_grow() {
+        const uint32_t capacity = this->level_capacity == 0 ? 1024 : this->level_capacity * 2;
+        Node* grown = (Node*) std::realloc(this->level, capacity * sizeof(Node));
+        if (grown == nullptr) std::abort();
+        this->level = grown;
+        this->level_capacity = capacity;
+    }
+
+    inline Node* Store::nodes_block(const uint32_t count) {
+        const uint32_t size = count > BLOCK ? count : BLOCK;
+        this->block = new Node[size];
+        this->block_left = size;
+        this->blocks.push_back(this->block);
+        Node* out = this->block;
+        this->block += count;
+        this->block_left -= count;
         return out;
     }
 
