@@ -14,6 +14,8 @@
 //         .vscodeignore         what is not bundled, which is what the build reads
 //         scripts/wasm.js       builds the modules, with Emscripten and CMake
 //         src/                  the sources of the extension, and the typings of each language
+//         src/impl/             with `--impl`: the sources of each custom feature of the
+//                               extension, which `src/boot.ts` boots when it activates
 //         syntaxes/             the TextMate grammar of each language, and its configuration
 //         style/                the style sheet of each language, as json
 //         wasm/                 the project which builds the module of each language, and the
@@ -601,6 +603,131 @@ namespace langmaker::cli {
             return save(path, text);
         }
 
+        // The custom features of the extension
+
+        /** A folder of a custom feature of the extension: the name it is written into the
+            sources of it as, the name the boot of it is called by, and where it is read from. */
+        struct Impl {
+            std::string name = {};
+            std::string id = {};
+            std::string path = {};
+        };
+
+        /** Whether a source exports a `boot`, which is what the extension calls of a custom
+            feature when it activates: a source which writes an export and the `boot` of it on
+            one line is a source which is booted. */
+        bool exports_boot(const std::string& text) {
+            std::istringstream input(text);
+            std::string line = {};
+            while (std::getline(input, line)) {
+                if (line.find("export") != std::string::npos && line.find("boot") != std::string::npos) return true;
+            }
+            return false;
+        }
+
+        /** The folders a command line named as the custom features of an extension. A feature
+            is a folder which holds an `index.ts`, and the `boot` of that file is what the
+            extension calls when it activates: a folder which is no such folder is an error,
+            and not a feature the extension boots nothing of. */
+        bool impls_of(const std::vector<std::string>& folders, std::vector<Impl>& out, std::string& error) {
+            for (const auto& folder : folders) {
+                const std::filesystem::path path(folder);
+                const std::string name = extension_id(path.filename().string());
+                if (name.empty()) {
+                    error = folder + " names no folder of a custom feature of the extension";
+                    return false;
+                }
+                if (!std::filesystem::is_directory(path)) {
+                    error = folder + " is no folder of a custom feature of the extension";
+                    return false;
+                }
+
+                const std::string index = (path / "index.ts").string();
+                const std::string text = load(index);
+                if (text.empty()) {
+                    error = "cannot read " + index + ": a custom feature of the extension is a folder which holds the index.ts of it";
+                    return false;
+                }
+                if (!exports_boot(text)) {
+                    error = index + " exports no boot: a custom feature of the extension is booted by one";
+                    return false;
+                }
+
+                // a feature is imported by the name of the folder of it, so no two of them are
+                // named alike
+                for (const auto& one : out) {
+                    if (one.name != name) continue;
+                    error = folder + " and " + one.path + " are both named " + name + ": a custom feature of the extension is named by the folder of it";
+                    return false;
+                }
+
+                Impl impl = {};
+                impl.name = name;
+                impl.id = {};
+                for (const char it : name) impl.id += it == '-' ? '_' : it;
+                impl.path = folder;
+                out.push_back(impl);
+            }
+            return true;
+        }
+
+        /** Writes the sources of a custom feature into the extension: the folder of it as it is
+            written, and not the packages a build of it holds, nor the history of it. */
+        bool write_impl(const std::filesystem::path& from, const std::filesystem::path& to, std::string& error) {
+            std::error_code none = {};
+
+            std::filesystem::create_directories(to, none);
+            if (none) {
+                error = "cannot write " + to.string();
+                return false;
+            }
+
+            for (const auto& entry : std::filesystem::directory_iterator(from, none)) {
+                if (none) break;
+
+                const std::string name = entry.path().filename().string();
+                if (entry.is_directory(none)) {
+                    if (name == "node_modules" || name == ".git") continue;
+                    if (!write_impl(entry.path(), to / name, error)) return false;
+                    continue;
+                }
+                if (!entry.is_regular_file(none)) continue;
+
+                std::filesystem::copy_file(entry.path(), to / name, std::filesystem::copy_options::overwrite_existing, none);
+                if (none) {
+                    error = "cannot write " + (to / name).string();
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** `src/boot.ts`, as the extension boots the custom features it was written with: each
+            of them is imported by the name of the folder it was read from, and its `boot` is
+            called when the extension activates. An extension of no custom feature boots none. */
+        std::string boot_ts(const std::vector<Impl>& impls) {
+            std::string imports = {};
+            std::string boots = {};
+
+            for (const auto& impl : impls) {
+                imports += "\nimport * as impl_" + impl.id + " from \"./impl/" + impl.name + "/index\";";
+                boots += std::string(boots.empty() ? "" : "\n") + "    impl_" + impl.id + ".boot(api);";
+            }
+            if (impls.empty()) {
+                imports = "\n// this extension holds no custom feature: `-i, --impl <folder>` writes one in";
+                boots = "    // a custom feature of the extension registers what it offers of a document here";
+            }
+
+            // the imports of the features are read apart from the ones of the extension, and a
+            // line is left after them, as it is written between two groups of imports
+            imports += "\n";
+
+            std::string out = assets::BOOT_TS;
+            out = substitute(out, "IMPORTS", imports);
+            out = substitute(out, "BOOTS", boots);
+            return out;
+        }
+
         /** The features the README of the extension says it has, as the languages of it allow. */
         std::string features_of(const Manifest& manifest, const bool live) {
             bool ast = false;
@@ -650,15 +777,15 @@ namespace langmaker::cli {
                     out += (at > 0 ? ", " : "") + std::string("`") + language.extensions[at] + "`";
                 }
                 out += " | ";
-                if (language.peg.empty()) out += "its text only";
-                else out += language.gsf.empty() ? "its syntax" : "its syntax and its ast";
+                if (language.peg.empty()) out += "None";
+                else out += language.gsf.empty() ? "Syntax" : "Syntax + Semantics";
                 out += " |\n";
             }
             return out;
         }
 
         /** The extension of a manifest, written where it is asked for. */
-        int write_extension(const Manifest& manifest, const std::string& folder, const bool live) {
+        int write_extension(const Manifest& manifest, const std::string& folder, const bool live, const std::vector<std::string>& impl_dirs) {
             std::vector<Language> languages = manifest.languages;
 
             // the spec of a language is where the tests of it are written: the live server of
@@ -666,6 +793,14 @@ namespace langmaker::cli {
             for (const auto& language : languages) {
                 if (language.lspec.empty()) continue;
                 if (!std::filesystem::exists(language.lspec)) return fail("cannot read " + language.lspec);
+            }
+
+            // the custom features of the extension are read before anything is written: a
+            // folder which is no feature of one writes no extension at all
+            std::vector<Impl> impls = {};
+            {
+                std::string error = {};
+                if (!impls_of(impl_dirs, impls, error)) return fail(error);
             }
 
             // what each language is read by: the tables of a language are what a pattern of a
@@ -793,6 +928,23 @@ namespace langmaker::cli {
                 const std::string path = (std::filesystem::path(folder) / "src" / "live.ts").string();
                 if (!write(path, assets::LIVE_TS)) return fail("cannot write " + path);
             }
+
+            // the custom features of the extension: the sources of each are written into the
+            // extension whole, and the boot of it is called by the one of the extension. What
+            // an extension written before holds is written again, so a feature no command line
+            // names anymore is booted no more, and is not compiled either
+            const std::filesystem::path impl_folder = std::filesystem::path(folder) / "src" / "impl";
+            {
+                std::error_code none = {};
+                std::filesystem::remove_all(impl_folder, none);
+
+                for (const auto& impl : impls) {
+                    std::string error = {};
+                    if (!write_impl(std::filesystem::path(impl.path), impl_folder / impl.name, error)) return fail(error);
+                }
+            }
+            const std::string boot_path = (std::filesystem::path(folder) / "src" / "boot.ts").string();
+            if (!write(boot_path, boot_ts(impls))) return fail("cannot write " + boot_path);
 
             const std::string live_field = live
                 ? "    /** The id of the language of the live server, which the documents of a language of the\n        workspace are read as while the server reads it. */\n    live: string;\n"
@@ -951,7 +1103,7 @@ namespace langmaker::cli {
             ? (std::filesystem::path(folder) / "vscode").string()
             : (names_file(args.output) ? std::filesystem::path(args.output).parent_path().string() : args.output);
 
-        const int code = write_extension(manifest, out, args.live);
+        const int code = write_extension(manifest, out, args.live, args.impl);
         if (code != 0) return code;
 
         std::cout << out << std::endl;

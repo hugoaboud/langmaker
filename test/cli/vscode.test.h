@@ -146,6 +146,11 @@ static std::string file_of(const std::string& folder, const std::string& path) {
     return load((std::filesystem::path(folder) / path).string());
 }
 
+/** A folder of a custom feature of an extension, as the example of the project writes one. */
+static std::string example_impl() {
+    return (root() / "examples" / "impl" / "go-to-definition").string();
+}
+
 qb_suite(cli_vscode, "cli > vscode", {
 
     qb_describe("The extension of a project", {
@@ -643,6 +648,152 @@ qb_suite(cli_vscode, "cli > vscode", {
 
             qb_assert(run.code == 0)
             qb_assert(says(run.out, "compile: {\"ok\":false"))
+        })
+    })
+
+    qb_describe("The custom features of an extension", {
+
+        qb_test("a folder of a feature is written into the extension, and booted by it", {
+            const std::string folder = folder_of("impl");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl.langmaker", MANIFEST))
+                + " -o " + quote(folder) + " --impl " + quote(example_impl()));
+
+            qb_assert(run.code == 0)
+            qb_assert(run.err.empty())
+
+            // what the command line named is written into the sources of the extension as it is,
+            // under the name of the folder of the feature
+            const std::string source = load((std::filesystem::path(example_impl()) / "index.ts").string());
+            const std::string copied = file_of(folder, "src/impl/go-to-definition/index.ts");
+            qb_assert(copied.empty() == false)
+            qb_assert(copied == source)
+
+            // the boot of the feature is called by the one of the extension, which is given the
+            // languages of it
+            const std::string boot = file_of(folder, "src/boot.ts");
+            qb_assert(says(boot, "import * as impl_go_to_definition from \"./impl/go-to-definition/index\";"))
+            qb_assert(says(boot, "impl_go_to_definition.boot(api);"))
+            qb_assert(says(boot, "export interface Boot {"))
+            qb_assert(says(boot, "state_of(document: vscode.TextDocument): State | null;"))
+
+            // the extension boots what was written for it once its languages are read
+            const std::string extension = file_of(folder, "src/extension.ts");
+            qb_assert(says(extension, "import { boot } from \"./boot\";"))
+            qb_assert(says(extension, "register_impl(context);"))
+            qb_assert(says(extension, "boot({"))
+        })
+
+        qb_test("an extension of no feature boots none", {
+            const std::string folder = folder_of("impl-none");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-none.langmaker", MANIFEST)) + " -o " + quote(folder));
+
+            qb_assert(run.code == 0)
+
+            // the source which boots the features of an extension is written for every one of
+            // them, and an extension of none boots nothing and imports nothing beside it
+            const std::string boot = file_of(folder, "src/boot.ts");
+            qb_assert(says(boot, "this extension holds no custom feature"))
+            qb_assert(says(boot, "impl_") == false)
+            qb_assert(says(boot, "export function boot(api: Boot): void {"))
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "impl") == false)
+        })
+
+        qb_test("the sources of a feature are written whole, and the packages of it are not", {
+            const std::string feature = (scratch() / "features" / "checker").string();
+            written("features/checker/index.ts", "export function boot(api: any): void {}\n");
+            written("features/checker/rules/check.ts", "export const check = 1;\n");
+            written("features/checker/node_modules/pkg/index.ts", "export const pkg = 1;\n");
+            written("features/checker/.git/HEAD", "ref: refs/heads/main\n");
+
+            const std::string folder = folder_of("impl-whole");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-whole.langmaker", MANIFEST))
+                + " -o " + quote(folder) + " -i " + quote(feature));
+
+            qb_assert(run.code == 0)
+
+            // a feature is a folder of TypeScript, so what a build of it holds and what the
+            // history of it is are no part of the extension
+            qb_assert(file_of(folder, "src/impl/checker/index.ts").empty() == false)
+            qb_assert(file_of(folder, "src/impl/checker/rules/check.ts").empty() == false)
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "impl" / "checker" / "node_modules") == false)
+            qb_assert(std::filesystem::exists(std::filesystem::path(folder) / "src" / "impl" / "checker" / ".git") == false)
+
+            const std::string boot = file_of(folder, "src/boot.ts");
+            qb_assert(says(boot, "import * as impl_checker from \"./impl/checker/index\";"))
+            qb_assert(says(boot, "impl_checker.boot(api);"))
+        })
+
+        qb_test("each folder of a feature is booted by its own name", {
+            written("features-a/lint/index.ts", "export function boot(api: any): void {}\n");
+            written("features-b/go-to-def/index.ts", "export function boot(api: any): void {}\n");
+
+            const std::string folder = folder_of("impl-many");
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-many.langmaker", MANIFEST))
+                + " -o " + quote(folder)
+                + " -i " + quote((scratch() / "features-a" / "lint").string())
+                + " " + quote((scratch() / "features-b" / "go-to-def").string()));
+
+            qb_assert(run.code == 0)
+
+            const std::string boot = file_of(folder, "src/boot.ts");
+            qb_assert(says(boot, "import * as impl_lint from \"./impl/lint/index\";"))
+            qb_assert(says(boot, "import * as impl_go_to_def from \"./impl/go-to-def/index\";"))
+            qb_assert(says(boot, "impl_lint.boot(api);"))
+            qb_assert(says(boot, "impl_go_to_def.boot(api);"))
+        })
+
+        qb_test("a folder of no index.ts is refused", {
+            written("empties/feature/notes.md", "nothing is written here\n");
+
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-empty.langmaker", MANIFEST))
+                + " -o " + quote(folder_of("impl-empty"))
+                + " -i " + quote((scratch() / "empties" / "feature").string()));
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "cannot read"))
+            qb_assert(says(run.err, "index.ts"))
+        })
+
+        qb_test("an index.ts which exports no boot is refused", {
+            written("silent/feature/index.ts", "export function start(): void {}\n");
+
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-silent.langmaker", MANIFEST))
+                + " -o " + quote(folder_of("impl-silent"))
+                + " -i " + quote((scratch() / "silent" / "feature").string()));
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "exports no boot"))
+        })
+
+        qb_test("a path which is no folder is refused", {
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-nofolder.langmaker", MANIFEST))
+                + " -o " + quote(folder_of("impl-nofolder"))
+                + " -i " + quote((scratch() / "nowhere").string()));
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "is no folder of a custom feature"))
+        })
+
+        qb_test("two folders of one name are refused", {
+            written("twice-a/same/index.ts", "export function boot(api: any): void {}\n");
+            written("twice-b/same/index.ts", "export function boot(api: any): void {}\n");
+
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-twice.langmaker", MANIFEST))
+                + " -o " + quote(folder_of("impl-twice"))
+                + " -i " + quote((scratch() / "twice-a" / "same").string())
+                + " " + quote((scratch() / "twice-b" / "same").string()));
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "are both named same"))
+        })
+
+        qb_test("a flag of features with no folder is refused", {
+            const Run run = checked(command() + " vscode " + quote(manifest_of("impl-none.langmaker", MANIFEST))
+                + " -o " + quote(folder_of("impl-noarg"))
+                + " --impl");
+
+            qb_assert(run.code == 1)
+            qb_assert(says(run.err, "no folder after --impl"))
         })
     })
 

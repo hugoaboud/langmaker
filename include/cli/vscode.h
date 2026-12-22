@@ -11,7 +11,7 @@ namespace langmaker::cli {
     /** What the cli says of the command. */
     inline const Command vscode_command = {
         "vscode",
-        "langmaker vscode <path/.langmaker> [-o <path>] [--live]",
+        "langmaker vscode <path/.langmaker> [-o <path>] [--live] [-i <folder>...]",
         "Write a VS Code extension for the languages of a manifest.\n"
         "        The extension reads each language with the parser langmaker compiles of it,\n"
         "        as a wasm module, and styles it with its `.lss` sheet: it holds the grammar\n"
@@ -22,7 +22,11 @@ namespace langmaker::cli {
         "                             language it is written for by default\n"
         "        -l, --live            include the live language server, which reads a language\n"
         "                             of the workspace as it is written; off by default, since\n"
-        "                             it is a tool for writing the language, not for using it",
+        "                             it is a tool for writing the language, not for using it\n"
+        "        -i, --impl <folder>...  write the custom features of the folders into the\n"
+        "                             extension: each holds an `index.ts`, whose `boot` is\n"
+        "                             called when the extension activates, which registers\n"
+        "                             what the feature offers of a document",
         1,
         run_vscode
     };

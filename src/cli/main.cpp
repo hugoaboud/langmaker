@@ -62,6 +62,15 @@ namespace {
                 else out.output = argv[++at];
                 continue;
             }
+            // a feature of an extension is a folder of a name of its own, and the flag reads
+            // every word after it which is no option of its own: the words of a command line
+            // which name the folders of an extension come after the ones which name a project
+            if (arg == "-i" || arg == "--impl") {
+                const size_t first = out.impl.size();
+                while (at + 1 < argc && argv[at + 1][0] != '-') out.impl.push_back(argv[++at]);
+                if (out.impl.size() == first) out.error = "no folder after " + arg;
+                continue;
+            }
             if (arg.size() > 1 && arg.front() == '-') { out.error = "no option " + arg; continue; }
             out.words.push_back(arg);
         }

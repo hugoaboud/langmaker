@@ -157,7 +157,7 @@ writes, or tests, or says what it was asked for.
 ```
 langmaker header <lang.peg> [lang.gsf] [-o <path>] [-e]
 langmaker wasm   <lang.peg> [lang.gsf] [-o <path>] [-e]
-langmaker vscode <path/.langmaker> [-o <path>] [--live]
+langmaker vscode <path/.langmaker> [-o <path>] [--live] [-i <folder>...]
 langmaker test   <lang.peg> [lang.gsf] <lang.lspec>
 langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 ```
@@ -166,7 +166,7 @@ langmaker parse  <lang.peg> [lang.gsf] [--json] <input>
 | --- | --- |
 | `header` | Writes the parser of a language as one header, which holds its tables, and the ast of its gsf when one is given. |
 | `wasm` | Writes the parser of a language as the module a wasm host reads, `<lang>.wasm.cpp`, which includes `<lang>.h`, and the typings of the ast it says of a document, `<lang>.ts`. `-e` writes the header inside the module, so one file holds the language whole. |
-| `vscode` | Writes a VS Code extension for the languages a manifest lists, beside the manifest: the TextMate grammar of each notation, its style as semantic tokens, the modules which read them, an inspector of their trees, and an output channel which says what it loaded and what it could not read. `--live` adds the live language server, which is a tool for writing a language and is off by default. |
+| `vscode` | Writes a VS Code extension for the languages a manifest lists, beside the manifest: the TextMate grammar of each notation, its style as semantic tokens, the modules which read them, an inspector of their trees, and an output channel which says what it loaded and what it could not read. `--live` adds the live language server, which is a tool for writing a language and is off by default. `-i, --impl` writes the custom features the folders it names hold into the extension. |
 | `test` | Runs the tests of an lspec with the tables of the language, and says what they found of it. |
 | `parse` | Reads a text, and says the tree of it: the ast of the gsf, or the cst of a language which holds none. A text which is not one of the language answers with `-1`. |
 
@@ -191,6 +191,8 @@ vscode/
     README.md         what it is, and how it is built
     tsconfig.json     how its sources are compiled
     src/              the sources of the extension, and the typings of each language
+    src/impl/         with `-i, --impl`: the sources of each custom feature of the extension,
+                      which `src/boot.ts` boots when it activates
     syntaxes/         the TextMate grammar of each language, and its configuration
     style/            the style sheet of each language, as json
     wasm/             the project which builds the module of each language
@@ -215,3 +217,9 @@ A document of a language is drawn in the colors of the style sheet of it, and no
 of the theme: a token of a document is a token of the language it is of, which the extension
 names by that language, so the editor holds no token of it which a theme colors, and the sheet
 which is read where the language is written draws the document as it says.
+
+What a language does not say of a document — a check of its own, a definition of a text its
+semantics does not resolve, a completion of it — is written in TypeScript, in folders which
+`-i, --impl` names: each is copied into `src/impl/` of the extension, and the `boot` of its
+`index.ts` is called when the extension activates, which registers what the feature offers of
+the editor. See [EXTENDING.md](EXTENDING.md).

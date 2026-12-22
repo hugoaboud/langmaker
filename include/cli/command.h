@@ -40,6 +40,8 @@ namespace langmaker::cli {
     /** What a command line says: the words of it, the flags, and what is wrong with it. */
     struct Args {
         std::vector<std::string> words = {};
+        /** The folders which hold the custom features of an extension, which `-i, --impl` names. */
+        std::vector<std::string> impl = {};
         std::string gsf = {};
         std::string output = {};
         bool embed = false;

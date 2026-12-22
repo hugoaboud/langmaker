@@ -24,8 +24,9 @@ namespace langmaker::vscode::assets {
     inline const char* const EXTENSION_TS = R"TS(import * as path from "path";
 import * as vscode from "vscode";
 
+import { boot } from "./boot";
 import { EXTENSION } from "./config";
-import { Language, read_style } from "./language";
+import { Language, State, read_style } from "./language";
 import { Hover } from "./hover";
 import { Inspector } from "./inspector";
 // #ifdef LIVE
@@ -99,6 +100,32 @@ function language_of(document: vscode.TextDocument): Language | null {
         if (language.id === document.languageId) return language;
     }
     return null;
+}
+
+/** What the language of a document said of the tree of it, or nothing when no language of the
+    extension reads the document: a document of a language is read once for each version of it,
+    so a feature which walks the tree of a document reads what the extension read of it. */
+function state_of(document: vscode.TextDocument): State | null {
+    const language = language_of(document);
+    if (language === null || !language.parsed) return null;
+    return language.state_of(document);
+}
+
+/** Boots the custom features of the extension, which register what they offer of a document:
+    what a feature registers is disposed when the languages of the extension are read again, so
+    a feature is booted as many times as they are loaded. */
+function register_impl(context: vscode.ExtensionContext): void {
+    safely("could not boot the custom features of the extension", () => {
+        boot({
+            context,
+            languages,
+            language_of,
+            state_of,
+            register: (...disposables) => registrations.push(...disposables),
+            log,
+            warn
+        });
+    });
 }
 
 /** What a language could not read of a document, marked in the editor. */
@@ -363,6 +390,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
 
     for (const document of vscode.workspace.textDocuments) refresh(document);
     draw_all();
+
+    // the custom features of the extension are booted once the languages are read: they are
+    // read again when the extension restarts, so they are booted again as well
+    register_impl(context);
 }
 
 function stop(): void {

@@ -16,7 +16,7 @@ namespace langmaker::vscode::assets {
   "name": "{{ID}}",
   "icon": "./docs/logo.png",
   "displayName": "{{DISPLAY}}",
-  "description": "{{DISPLAY}} language support, powered by langmaker",
+  "description": "{{DISPLAY}} language support",
   "version": "{{VERSION}}",
   "publisher": "{{PUBLISHER}}",
   "engines": {
@@ -139,20 +139,61 @@ export interface ExtensionConfig {
 export const EXTENSION: ExtensionConfig = {{CONFIG}};
 )TS";
 
+    /** `src/boot.ts`: what the extension boots of the folders `-i, --impl` names. The `boot` of
+        each of them is called when the extension activates, and again when the languages of it
+        are loaded again, which is where a custom feature of it registers what it offers of a
+        document. */
+    inline const char* const BOOT_TS = R"TS(/**
+ * The custom features of the extension, written by langmaker: do not edit.
+ *
+ * A feature is a folder of TypeScript which the `vscode` command was given with `--impl`: the
+ * folder is written into `src/impl/<name>` of the extension, and the `boot` of it is called
+ * when the extension activates, and again when the languages of it are loaded again. What a
+ * feature offers of a document is registered there: a checker of its own, a definition of a
+ * text the language of it does not resolve, or a completion of it.
+ *
+ * A feature is edited in the folder the command line named, and written into the extension
+ * again: what the editor reads is the copy which langmaker wrote into `src/impl`.
+ */
+
+import * as vscode from "vscode";
+
+import { Language, State } from "./language";
+{{IMPORTS}}
+/** What a custom feature of the extension is given when it boots: the languages of the
+    extension, which read a document as the language of it says, and what they say of it. */
+export interface Boot {
+    /** The context of the extension, which a feature holds for as long as the editor holds
+        the extension. */
+    context: vscode.ExtensionContext;
+    /** The languages of the extension, which are read again when it restarts. */
+    readonly languages: Language[];
+    /** The language a document is written in, or nothing when no language of the extension
+        reads it. */
+    language_of(document: vscode.TextDocument): Language | null;
+    /** What the language of a document said of it: the tree of it, which is read once for
+        each version of the document, and what it could not read of it. */
+    state_of(document: vscode.TextDocument): State | null;
+    /** Registers what a feature offers of a document, which is disposed when the languages of
+        the extension are read again. */
+    register(...disposables: vscode.Disposable[]): void;
+    /** Says what a feature did, in the output channel of the extension. */
+    log(message: string): void;
+    /** Says what a feature could not do, which the editor shows as well. */
+    warn(message: string): void;
+}
+
+/** Boots the custom features of the extension, which register what they offer of a document. */
+export function boot(api: Boot): void {
+{{BOOTS}}
+}
+)TS";
+
     /** `README.md`: what the extension is, and how it is built. */
     inline const char* const README_MD = R"MD(
-![banner](./docs/banner.png)
+### Languages
 
-Language support for {{DISPLAY}}.
-
-### Features
-
-- WASM parsers for optimal performance
-- Static checking
-- Language Server
-  - Semantic Highlighting
-  - Go to Definition
-
+| Name | ID | File Extension | Parsers |
 {{LANGUAGES}}
 
 ### VSCode Commands
