@@ -27,7 +27,7 @@ ast_step <- any_parent / parent / self / ast_key
 any_parent <- '^*'
 ast_key <- name
 ast_node <- name
-text <- ['] [\t !-&(-~]* [']
+#text <- ['] [\t !-&(-~]* [']
 
 cst_value <- '$' ws* ('.' ws* selector)?
 enum_option <- '#' ws* name
@@ -56,10 +56,10 @@ parent <- '^'
 self <- '$'
 at <- number
 named <- name (ws* '[' ws* number ws* ']')?
-name <- (letter / '_') (letter / digit / '_' / '-')*
-letter <- [a-zA-Z]
-digit <- [0-9]
-number <- digit+
-comment <- '//' [\t -~]*
-eol <- '\r'? '\n' / '\r'
-ws <- [\t ] / comment
+#name <- (letter / '_') (letter / digit / '_' / '-')*
+#letter <- [a-zA-Z]
+#digit <- [0-9]
+#number <- digit+
+#comment <- '//' [\t -~]*
+#eol <- '\r'? '\n' / '\r'
+#ws <- [\t ] / comment

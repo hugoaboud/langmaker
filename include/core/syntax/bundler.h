@@ -250,6 +250,15 @@ namespace langmaker::syntax {
                 rules of it and of the groups it holds, which are read as rules are. */
             std::vector<std::pair<uint32_t, uint32_t>> held_ranges = {};
 
+            /** Whether a range of terms is the terms of a rule written `#name`, which is read
+                as the text of it and as no node of it. */
+            bool terminal_range(const uint32_t from, const uint32_t to) const {
+                for (uint32_t at = 0; at < grammar.rule_count; at++) {
+                    if (grammar.rules[at].from == from && grammar.rules[at].to == to) return grammar.rules[at].terminal;
+                }
+                return false;
+            }
+
             /** Whether a range of terms is one the code of the grammar reads. */
             bool has_range(const uint32_t from, const uint32_t to) const {
                 for (const auto& one : this->held_ranges) {
@@ -405,6 +414,9 @@ namespace langmaker::syntax {
 
                 body << "    /** The terms " << from << ".." << to << " of the grammar, by the alternatives of them. */\n";
                 body << "    bool " << alts_name(from, to) << "(syntax::Parser& p, size_t& it, uint32_t& index) {\n";
+                // a rule written `#name` reads the text of it as a node of its own, and no node
+                // below it, which is what the terms of it read
+                if (this->terminal_range(from, to)) body << "        const syntax::Parser::NoCollect no_collect(p);\n";
                 body << "        const size_t pos = it;\n";
                 body << "        syntax::Parser::Alternative best = p.alternatives_begin();\n";
                 for (const auto& alt : alts) {

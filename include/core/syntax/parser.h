@@ -64,7 +64,7 @@
 #define __SYNTAX_ERROR_NODE(TERM, START, END) __SYNTAX_NODE(SYNTAX_ERROR, "", TERM, START, END)
 #define __SYNTAX_STEP_NODE(STEP, START, END) \
     CST::Node { \
-        .rule = (STEP).rule.c_str(), \
+        .rule = (STEP).rule, \
         .start = (uint32_t) (START), \
         .end = (uint32_t) (END), \
         .kind = (STEP).node_kind, \
@@ -278,6 +278,17 @@ namespace langmaker::syntax {
         /* Whether the nodes a rule reads are the nodes of the tree: a rule written `#name`
            reads the text of it as a node of its own, and no node below it. */
         bool collect = true;
+
+        /** A rule written `#name` reads the text of it as a node of its own, and no node
+            below it: the terms of it are read while no node of them is read. */
+        struct NoCollect {
+            Parser& parser;
+            bool outer;
+            explicit NoCollect(Parser& parser): parser(parser), outer(parser.collect) { parser.collect = false; }
+            ~NoCollect() { this->parser.collect = outer; }
+            NoCollect(const NoCollect&) = delete;
+            NoCollect& operator=(const NoCollect&) = delete;
+        };
 
         Parser(const Grammar& grammar, const std::string& input, Context context):
             grammar(grammar),
@@ -1616,7 +1627,7 @@ namespace langmaker::syntax {
                 if (one[at].kind != other[at].kind) return false;
                 if (one[at].term != other[at].term) return false;
                 if (one[at].node_kind != other[at].node_kind) return false;
-                if (one[at].rule != other[at].rule) return false;
+                if (std::strcmp(one[at].rule, other[at].rule) != 0) return false;
                 if (one[at].text != other[at].text) return false;
             }
             return true;

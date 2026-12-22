@@ -72,14 +72,16 @@ namespace syntax_bundler_test {
         }
 
         void rule(const std::string& name, const uint32_t from, const uint32_t to, const bool is_macro = false,
-                  const bool is_stack = false, const bool root_permanent = false) {
+                  const bool is_stack = false, const bool root_permanent = false,
+                  const bool terminal = false) {
             this->rules.push_back({
                 .name = this->hold(name),
                 .from = from,
                 .to = to,
                 .is_macro = is_macro,
                 .is_stack = is_stack,
-                .root_permanent = root_permanent
+                .root_permanent = root_permanent,
+                .terminal = terminal
             });
         }
 
@@ -309,6 +311,20 @@ qb_suite(syntax_bundler, "syntax > bundler", {
 
             const std::string code = written(schema);
             qb_assert(holds(code, "{ .name = \"@verb\", .from = 1, .to = 2, .is_macro = true, .is_stack = false, .root_permanent = false, .terminal = false },"))
+        })
+
+        qb_test("a rule written #name is written as one, and reads no node below it", {
+            Schema schema;
+            schema.term(syntax::Term::RULE, "digit");
+            schema.rule("grammar", 0, 1);
+            schema.charmap({ { '0', '9' } });
+            schema.rule("digit", 1, 2, false, false, false, true);
+
+            const std::string code = written(schema);
+            qb_assert(holds(code, "{ .name = \"digit\", .from = 1, .to = 2, .is_macro = false, .is_stack = false, .root_permanent = false, .terminal = true },"))
+            // the code of a rule which reads no node below it reads no node of the terms of it
+            qb_assert(holds(code, "bool alts_1_2(syntax::Parser& p, size_t& it, uint32_t& index) {"))
+            qb_assert(holds(code, "const syntax::Parser::NoCollect no_collect(p);"))
         })
 
         qb_test("a rule declared as a stack is written as one", {

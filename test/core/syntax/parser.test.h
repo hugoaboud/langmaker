@@ -147,7 +147,8 @@ struct SyntaxSchema {
 
     /** A rule, and the terms of it, as the range of the list a parser reads. */
     SyntaxSchema& rule(const char* name, const std::vector<T>& body, const bool is_macro = false,
-                       const bool is_stack = false, const bool root_permanent = false) {
+                       const bool is_stack = false, const bool root_permanent = false,
+                       const bool terminal = false) {
         const uint32_t from = (uint32_t) terms.size();
 
         std::vector<std::pair<uint32_t, const T*>> held = {};
@@ -158,7 +159,8 @@ struct SyntaxSchema {
             .to = (uint32_t) terms.size(),
             .is_macro = is_macro,
             .is_stack = is_stack,
-            .root_permanent = root_permanent
+            .root_permanent = root_permanent,
+            .terminal = terminal
         });
 
         for (const auto& [at, node] : held) write(at, *node);
@@ -341,6 +343,22 @@ qb_suite(syntax_parser, "syntax > parser", {
             NODE(read.cst->children[0], LITERAL, 0, 0, 1)
             NODE(read.cst->children[1], LITERAL, 1, 1, 2)
             NODE(read.cst->children[2], LITERAL, 2, 2, 3)
+        })
+
+        qb_test("a rule written #name reads the text of its terms, and holds no node below it", {
+            // `grammar <- word`, `#word <- letter+`: the node of a word is the text of it, and
+            // the letters it read are no nodes of the tree
+            SyntaxSchema schema;
+            schema.rule("grammar", { ref("word") });
+            schema.rule("word", { one_or_n(ref("letter")) }, false, false, false, true);
+            schema.rule("letter", { chr({ { 'a', 'z' } }) });
+
+            const syntax::res_t read = syntax::parse(schema.grammar(), "abc");
+            READS(read, "abc")
+            qb_assert(read.cst->children.size() == 1)
+            RULE_NODE(read.cst->children[0], "word", 0, 0, 3)
+            qb_assert(read.cst->children[0].children.size() == 0)
+            qb_assert(read.cst->children[0].text("abc") == "abc")
         })
 
         qb_test("the end of the text is where a rule stops reading", {

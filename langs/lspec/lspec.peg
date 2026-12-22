@@ -8,14 +8,14 @@ test <- '-' ws* tag? ws* text nl+ code
 tag <- '`' ('syntax error' / 'semantics error') '`'
 code <- '```' nl code_lines nl? '```'
 code_lines <- code_line (nl code_line)*
-code_line <- !'```' [\t -~]*
+#code_line <- !'```' [\t -~]*
 
-text <- [\t -~]+
+#text <- [\t -~]+
 
-nl <- ws* comment? eol
-comment <- '//' [\t -~]*
-eol <- '\r'? '\n' / '\r' / '\0'
-ws <- [\t ]
+#nl <- ws* comment? eol
+#comment <- '//' [\t -~]*
+#eol <- '\r'? '\n' / '\r' / '\0'
+#ws <- [\t ]
 
 // A section is read at the level it is written at: the first one is a `#` title, and a section
 // of it is the level below it, which is its title and one more `#`, so a title of the level of

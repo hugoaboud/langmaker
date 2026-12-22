@@ -2,16 +2,16 @@
 grammar <- (nl* line)*
 
 line <- %iden name ws* ':' ws* text? nl (nl* line)*
-text <- [\t -~]+
+#text <- [\t -~]+
 
-name <- (letter / '_') (letter / digit / '_' / '-')*
-letter <- [a-zA-Z]
-digit <- [0-9]
-number <- digit+
+#name <- (letter / '_') (letter / digit / '_' / '-')*
+#letter <- [a-zA-Z]
+#digit <- [0-9]
+#number <- digit+
 
-nl <- ws* comment? eol
-comment <- '//' [\t -~]*
-eol <- '\r\n' / '\n' / '\0'
-ws <- [\t ]
+#nl <- ws* comment? eol
+#comment <- '//' [\t -~]*
+#eol <- '\r\n' / '\n' / '\0'
+#ws <- [\t ]
 
 %%iden <- ws* >> ws+

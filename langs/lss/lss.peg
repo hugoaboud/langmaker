@@ -18,19 +18,19 @@ ref_selector <- 'ref' ws* '<' ws* term ws* '>'
 
 scope <- 'semantics' / 'regex'
 modifier <- ws* '[' ws* term ws* ']'
-term <- (letter / number / spchar)+
-letter <- [a-zA-Z]
-number <- [0-9]+
-spchar <- '_' / '-' / '#'
+#term <- (letter / number / spchar)+
+#letter <- [a-zA-Z]
+#number <- [0-9]+
+#spchar <- '_' / '-' / '#'
 
 // a value is a term, or any text quoted with double quotes
-pvalue <- quoted / term
-quoted <- ["] qtext* [""]
-qtext <- [\t\n-!#-~]
+#pvalue <- quoted / term
+#quoted <- ["] qtext* [""]
+#qtext <- [\t\n-!#-~]
 
 // line comments; comment-only and empty lines are plain eols
-comment <- '/' '/' text*
-text <- [\t -~]
+#comment <- '/' '/' text*
+#text <- [\t -~]
 
-eol <- ws* comment? [\n\r\0]
-ws <- [\t ]
+#eol <- ws* comment? [\n\r\0]
+#ws <- [\t ]

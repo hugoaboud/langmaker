@@ -3,6 +3,7 @@
 #include "tree.h"
 
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -125,7 +126,9 @@ namespace langmaker::syntax {
         } kind = Kind::TEXT;
         CST::Node::Kind node_kind = CST::Node::Kind::LITERAL;
         uint8_t term = 0;
-        std::string rule = {};
+        // the name of the rule the step is of, which is the name of a rule of the grammar and
+        // is no text of the step which is freed with it: a node of a tree names it
+        const char* rule = "";
         std::string text = {};
     };
 
